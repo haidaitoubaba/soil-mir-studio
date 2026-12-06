@@ -1,6 +1,6 @@
 # Soil MIR Studio v0.7.1
 
-The app is now called Soil MIR Studio, and download packages are named `soil-mir-studio-...`. Saved folders, settings, and models keep working without changes.
+The app is now called Soil MIR Studio, and download packages are named `soil-mir-studio-...`. Saved folders, settings, and models keep working without changes. The project page moved to https://github.com/haidaitoubaba/soil-mir-studio, and the old address forwards there.
 
 ## Icon-only menu
 
