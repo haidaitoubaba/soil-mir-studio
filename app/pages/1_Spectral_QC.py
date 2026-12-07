@@ -146,7 +146,7 @@ def metric_guide(cross=False):
         st.markdown(guide_markdown(criteria, cross=cross))
 
 
-def metric_table(frame, colour=False):
+def metric_table(frame, colour=False, height="auto"):
     """Metric tables with header help; optional ratio-band colouring."""
     config = {column: st.column_config.Column(help=text) for column in frame.columns
               if (text := column_help(column))}
@@ -157,7 +157,7 @@ def metric_table(frame, colour=False):
             return [f"background-color: {fill}" if fill and name in (RATIO_COLUMN, BAND_COLUMN)
                     else "" for name in row.index]
         shown = frame.style.apply(paint, axis=1)
-    st.dataframe(shown, hide_index=True, column_config=config)
+    st.dataframe(shown, hide_index=True, column_config=config, height=height)
 
 
 INSTRUMENT_COLORS = {"Bruker": "tab:blue", "PerkinElmer": "tab:orange"}
@@ -981,7 +981,8 @@ elif section == "Diagnostics":
             methods = comparison_table(data, window, poly, compute=compare)
             if methods is not None:
                 sg = ["SG window", "SG polynomial order"]
-                metric_table(methods.astype({c: object for c in sg}).fillna({c: "—" for c in sg}))
+                metric_table(methods.astype({c: object for c in sg}).fillna({c: "—" for c in sg}),
+                             height=36 * (len(methods) + 1) + 3)  # every method visible
                 st.caption(
                     f"SG window {window} points and polynomial order {poly} where applicable. "
                     "The ratio compares the difference between instruments with the difference "

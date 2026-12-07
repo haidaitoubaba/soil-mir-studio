@@ -655,13 +655,17 @@ def cross_method_comparison(batch: Batch, window: int = 11, polyorder: int = 2) 
                 per_sample = (replicate.groupby("Sample ID")["Pearson r (%)"].median()
                               if not replicate.empty else pd.Series(dtype=float))
                 medians[REPLICATE_R_COLUMN] = per_sample.median() if len(per_sample) else None
+        # The ratio and replicate agreement come first so they fit without scrolling.
         rows.append({
             "Preprocessing": method,
+            MEDIAN_RATIO_COLUMN: medians[MEDIAN_RATIO_COLUMN],
+            REPLICATE_R_COLUMN: medians[REPLICATE_R_COLUMN],
+            **{key: value for key, value in medians.items()
+               if key not in (MEDIAN_RATIO_COLUMN, REPLICATE_R_COLUMN)},
             "SG window": window if method not in NO_SG_METHODS else None,
             "SG polynomial order": polyorder if method not in NO_SG_METHODS else None,
             "Samples": int(ratios.count()),
             "Cross-instrument pairs": int(pairs.sum()),
-            **medians,
             "Status": status,
         })
     return pd.DataFrame(rows).astype({"SG window": "Int64", "SG polynomial order": "Int64"})

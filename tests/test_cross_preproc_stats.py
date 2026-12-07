@@ -99,11 +99,11 @@ def test_comparison_summarizes_sample_medians_in_display_order(tmp_path, monkeyp
     batch = _batch(tmp_path, monkeypatch, raw, expected=None)
     comparison = spectral_qc.cross_method_comparison(batch, window=13, polyorder=3)
     assert list(comparison) == [
-        "Preprocessing", "SG window", "SG polynomial order", "Samples", "Cross-instrument pairs",
+        "Preprocessing", "Median cross ÷ replicate NRMSE", "Median replicate Pearson r (%)",
         "Median cross-instrument NRMSE (%)", "Median Bruker replicate NRMSE (%)",
-        "Median PerkinElmer replicate NRMSE (%)", "Median cross ÷ replicate NRMSE",
-        "Median cross-instrument Pearson r (%)", "Median replicate Pearson r (%)",
-        "Median cross-instrument SAM (degrees)", "Status",
+        "Median PerkinElmer replicate NRMSE (%)", "Median cross-instrument Pearson r (%)",
+        "Median cross-instrument SAM (degrees)", "SG window", "SG polynomial order", "Samples",
+        "Cross-instrument pairs", "Status",
     ]
     assert comparison["Preprocessing"].tolist() == METHODS
     assert comparison["Status"].eq("").all()
@@ -116,7 +116,7 @@ def test_comparison_summarizes_sample_medians_in_display_order(tmp_path, monkeyp
     summary = spectral_qc.cross_instrument_tables(batch, "SG Smoothing", 13, 3)[SUMMARY]
     assert row["Samples"] == 2
     assert row["Cross-instrument pairs"] == 9
-    for column in comparison.columns[5:-1]:
+    for column in comparison.columns[1:8]:
         if column == "Median replicate Pearson r (%)":
             continue
         source = RATIO_COLUMN if column == MEDIAN_RATIO_COLUMN else column
