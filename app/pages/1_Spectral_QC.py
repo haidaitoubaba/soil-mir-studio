@@ -32,7 +32,7 @@ from soil_mir.services.spectral_qc import (
 )
 
 from soil_mir.services.metric_guide import (
-    BAND_COLORS, BAND_COLUMN, MEDIAN_RATIO_COLUMN, RATIO_COLUMN, column_help, guide_markdown,
+    BAND_COLORS, BAND_COLUMN, RATIO_COLUMN, column_help, guide_markdown,
 )
 from soil_mir.services.qc_manifest import (
     DECISION_ORDER, apply_review_edits, batch_instruments, build_manifest,
@@ -146,8 +146,8 @@ def metric_guide(cross=False):
         st.markdown(guide_markdown(criteria, cross=cross))
 
 
-def metric_table(frame, colour=False, highlight_row=None):
-    """Metric tables with header help and optional styling."""
+def metric_table(frame, colour=False):
+    """Metric tables with header help; optional ratio-band colouring."""
     config = {column: st.column_config.Column(help=text) for column in frame.columns
               if (text := column_help(column))}
     shown = frame
@@ -157,11 +157,6 @@ def metric_table(frame, colour=False, highlight_row=None):
             return [f"background-color: {fill}" if fill and name in (RATIO_COLUMN, BAND_COLUMN)
                     else "" for name in row.index]
         shown = frame.style.apply(paint, axis=1)
-    elif highlight_row is not None:
-        shown = frame.style.apply(
-            lambda row: ["font-weight: bold" if row.name == highlight_row else ""] * len(row),
-            axis=1,
-        )
     st.dataframe(shown, hide_index=True, column_config=config)
 
 
@@ -985,11 +980,14 @@ elif section == "Diagnostics":
             compare = st.button("Compare all preprocessing methods")
             methods = comparison_table(data, window, poly, compute=compare)
             if methods is not None:
-                ratios = methods[MEDIAN_RATIO_COLUMN].dropna()
-                metric_table(methods, highlight_row=ratios.idxmin() if len(ratios) else None)
+                metric_table(methods)
                 st.caption(
                     f"SG window {window} points and polynomial order {poly} where applicable. "
-                    "A lower ratio means the instruments differ less relative to repeat-scan noise."
+                    "The ratio compares the difference between instruments with the difference "
+                    "between repeat scans. Read it together with the replicate Pearson r: when "
+                    "repeat scans no longer agree, as with derivatives over a short SG window, "
+                    "both differences are mostly noise and the ratio moves toward 1 without the "
+                    "instruments agreeing better. A wider SG window reduces this noise."
                 )
             show_cross_instrument_plots(data)
         st.subheader("Sample inspector")

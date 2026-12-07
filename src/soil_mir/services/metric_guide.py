@@ -30,6 +30,7 @@ BAND_EXCEL_FILLS = {
 }
 RATIO_COLUMN = "Cross ÷ replicate NRMSE"
 MEDIAN_RATIO_COLUMN = "Median cross ÷ replicate NRMSE"
+REPLICATE_R_COLUMN = "Median replicate Pearson r (%)"
 BAND_COLUMN = "Ratio band"
 CROSS_UNITS_NOTE = (
     "RMSE and mean difference use preprocessed units, with AU for Raw Spectra and SG Smoothing. "
@@ -131,7 +132,7 @@ def replicate_thresholds(criteria):
     return rows
 
 
-def guide_table(criteria, cross=True):
+def guide_table(criteria, cross=False):
     """One table for the report sheet "How to read"."""
     rows = [{"Section": "Metric", "Item": name, "Meaning": meaning,
              "Better": better, "If it looks wrong": check}
@@ -211,8 +212,10 @@ _HELP = {
     "SG polynomial order": "Polynomial order used by the Savitzky–Golay filter.",
     "Samples": "Number of samples with a cross ÷ replicate NRMSE ratio.",
     "Cross-instrument pairs": "Number of Bruker–PerkinElmer pairs with computed metrics.",
-    MEDIAN_RATIO_COLUMN: "Median of the sample-level ratios. Lower means better agreement "
-                         "relative to repeat-scan noise.",
+    MEDIAN_RATIO_COLUMN: "Median of the sample-level ratios. Meaningful only when repeat "
+                         "scans still agree (high replicate Pearson r).",
+    REPLICATE_R_COLUMN: "Median shape match between repeat scans after this preprocessing; "
+                        "low values mean the method mostly amplifies noise.",
     "Status": "Error that prevented the method from running on the batch.",
 }
 _REGION_LABEL = re.compile(r"^RMSE (-?\d+)–(-?\d+) cm⁻¹ \((?:AU|preprocessed units)\)$")

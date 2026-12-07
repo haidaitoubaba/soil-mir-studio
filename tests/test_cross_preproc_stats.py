@@ -102,8 +102,8 @@ def test_comparison_summarizes_sample_medians_in_display_order(tmp_path, monkeyp
         "Preprocessing", "SG window", "SG polynomial order", "Samples", "Cross-instrument pairs",
         "Median cross-instrument NRMSE (%)", "Median Bruker replicate NRMSE (%)",
         "Median PerkinElmer replicate NRMSE (%)", "Median cross ÷ replicate NRMSE",
-        "Median cross-instrument Pearson r (%)", "Median cross-instrument SAM (degrees)",
-        "Status",
+        "Median cross-instrument Pearson r (%)", "Median replicate Pearson r (%)",
+        "Median cross-instrument SAM (degrees)", "Status",
     ]
     assert comparison["Preprocessing"].tolist() == METHODS
     assert comparison["Status"].eq("").all()
@@ -117,8 +117,14 @@ def test_comparison_summarizes_sample_medians_in_display_order(tmp_path, monkeyp
     assert row["Samples"] == 2
     assert row["Cross-instrument pairs"] == 9
     for column in comparison.columns[5:-1]:
+        if column == "Median replicate Pearson r (%)":
+            continue
         source = RATIO_COLUMN if column == MEDIAN_RATIO_COLUMN else column
         assert row[column] == pytest.approx(summary[source].median())
+    pairs = spectral_qc.cross_instrument_tables(batch, "SG Smoothing", 13, 3)["Cross-instrument QC"]
+    replicate = pairs[pairs["Comparison"] != "Cross-instrument"]
+    assert row["Median replicate Pearson r (%)"] == pytest.approx(
+        replicate.groupby("Sample ID")["Pearson r (%)"].median().median())
 
 
 def test_sg_failure_preserves_sample_rows_and_original_pair_errors(tmp_path, monkeypatch):

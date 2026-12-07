@@ -18,7 +18,8 @@ from soil_mir.io.opus import resample_spectrum, validate_wavenumbers
 from soil_mir.quick_compare import REPLICATE_1, SAMPLE_AVERAGE, read_scan_weights, score_group
 from soil_mir.preprocessing import NO_SG_METHODS, PREPROCESSING_NAMES, fit_transform_preprocessor
 from soil_mir.services.metric_guide import (
-    BAND_COLUMN, BAND_EXCEL_FILLS, MEDIAN_RATIO_COLUMN, RATIO_COLUMN, guide_table, ratio_band,
+    BAND_COLUMN, BAND_EXCEL_FILLS, MEDIAN_RATIO_COLUMN, RATIO_COLUMN, REPLICATE_R_COLUMN,
+    guide_table, ratio_band,
 )
 from soil_mir.services.qc_manifest import (
     BRUKER, PERKINELMER, decision_source, digest_file, group_instrument, resolve_expected,
@@ -619,7 +620,12 @@ def cross_instrument_tables(
 
 
 def cross_method_comparison(batch: Batch, window: int = 11, polyorder: int = 2) -> pd.DataFrame:
-    """Compare the medians of the sample-level cross-instrument statistics."""
+    """Compare the medians of the sample-level cross-instrument statistics.
+
+    The replicate Pearson r column shows when a method leaves repeat scans dominated by
+    noise; then cross and replicate differences are both large and the ratio approaches 1
+    without the instruments agreeing better.
+    """
     metrics = [
         "Median cross-instrument NRMSE (%)", "Median Bruker replicate NRMSE (%)",
         "Median PerkinElmer replicate NRMSE (%)", RATIO_COLUMN,
@@ -627,9 +633,8 @@ def cross_method_comparison(batch: Batch, window: int = 11, polyorder: int = 2) 
     ]
     rows = []
     for method in DISPLAY_METHODS:
-        summary = cross_instrument_tables(batch, method, window, polyorder)[
-            "Cross-instrument summary"
-        ]
+        frames = cross_instrument_tables(batch, method, window, polyorder)
+        summary, pairs_frame = frames["Cross-instrument summary"], frames["Cross-instrument QC"]
         ratios = summary.get(RATIO_COLUMN, pd.Series(dtype=float))
         pairs = summary.get("Cross-instrument pairs", pd.Series(dtype=int))
         status = ""
@@ -642,6 +647,14 @@ def cross_method_comparison(batch: Batch, window: int = 11, polyorder: int = 2) 
             values = summary.get(column, pd.Series(dtype=float)).dropna()
             label = MEDIAN_RATIO_COLUMN if column == RATIO_COLUMN else column
             medians[label] = values.median() if not values.empty else None
+            if column == "Median cross-instrument Pearson r (%)":
+                # Shows whether repeat scans still agree after this preprocessing.
+                replicate = pairs_frame.loc[
+                    pairs_frame["Comparison"].ne("Cross-instrument"), ["Sample ID", "Pearson r (%)"]
+                ].dropna() if not pairs_frame.empty else pd.DataFrame()
+                per_sample = (replicate.groupby("Sample ID")["Pearson r (%)"].median()
+                              if not replicate.empty else pd.Series(dtype=float))
+                medians[REPLICATE_R_COLUMN] = per_sample.median() if len(per_sample) else None
         rows.append({
             "Preprocessing": method,
             "SG window": window if method not in NO_SG_METHODS else None,
