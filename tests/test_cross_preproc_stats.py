@@ -209,7 +209,11 @@ def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
         exported = pd.read_excel(book, sheet_name="Cross-instrument methods", keep_default_na=False)
         for column in ("SG window", "SG polynomial order"):
             exported[column] = pd.to_numeric(exported[column]).astype("Int64")
-        pd.testing.assert_frame_equal(exported, methods, check_dtype=False)
+        sg = ["SG window", "SG polynomial order"]
+        assert methods[sg].isin(["—"]).sum().sum() == 2 * 3  # Raw, SNV, MSC show a dash.
+        pd.testing.assert_frame_equal(exported.drop(columns=sg), methods.drop(columns=sg),
+                                      check_dtype=False)
+        assert exported[sg].isna().sum().sum() == 2 * 3
     with report.open("rb") as stream:
         workbook = load_workbook(stream)
     sheet = workbook[PAIRS]

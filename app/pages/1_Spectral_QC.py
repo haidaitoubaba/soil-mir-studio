@@ -980,7 +980,8 @@ elif section == "Diagnostics":
             compare = st.button("Compare all preprocessing methods")
             methods = comparison_table(data, window, poly, compute=compare)
             if methods is not None:
-                metric_table(methods)
+                sg = ["SG window", "SG polynomial order"]
+                metric_table(methods.astype({c: object for c in sg}).fillna({c: "—" for c in sg}))
                 st.caption(
                     f"SG window {window} points and polynomial order {poly} where applicable. "
                     "The ratio compares the difference between instruments with the difference "
