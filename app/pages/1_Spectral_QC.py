@@ -23,15 +23,16 @@ from soil_mir.ui_state import (
 from soil_mir.io.spectra import csv_identities
 from soil_mir.qc import match_filename, plan_completeness
 from soil_mir.qc import COMPARISON_METHODS, DECISION_STRATEGIES, Criteria, REGIONS, group_issues
-from soil_mir.preprocessing import NO_SG_METHODS, PREPROCESSING_NAMES
+from soil_mir.preprocessing import NO_SG_METHODS
 from soil_mir.services.local_paths import choose_local_path, open_local_folder
 from soil_mir.services.spectral_qc import (
-    cross_instrument_spectra, evaluate_batch, file_inventory, instrument_mean_difference,
-    prepare_batch, preview_spectra, recommended_reviews, report_bytes,
+    DISPLAY_METHODS, cross_instrument_spectra, cross_instrument_tables, cross_method_comparison,
+    cross_unit, evaluate_batch, file_inventory, instrument_mean_difference, prepare_batch,
+    preview_spectra, recommended_reviews, report_bytes,
 )
 
 from soil_mir.services.metric_guide import (
-    BAND_COLORS, BAND_COLUMN, RATIO_COLUMN, column_help, guide_markdown,
+    BAND_COLORS, BAND_COLUMN, MEDIAN_RATIO_COLUMN, RATIO_COLUMN, column_help, guide_markdown,
 )
 from soil_mir.services.qc_manifest import (
     DECISION_ORDER, apply_review_edits, batch_instruments, build_manifest,
@@ -44,7 +45,6 @@ from soil_mir.services.qc_manifest import (
 SCORE_COLUMNS = (
     "USDA score (%)", "USDA min score (%)", "USDA-style min similarity (%)",
 )
-DISPLAY_METHODS = ["Raw Spectra"] + [m for m in PREPROCESSING_NAMES if m != "Raw Spectra"]
 
 
 def score_format(frame):
@@ -146,8 +146,8 @@ def metric_guide(cross=False):
         st.markdown(guide_markdown(criteria, cross=cross))
 
 
-def metric_table(frame, colour=False):
-    """Metric tables with header help; optional ratio-band colouring."""
+def metric_table(frame, colour=False, highlight_row=None):
+    """Metric tables with header help and optional styling."""
     config = {column: st.column_config.Column(help=text) for column in frame.columns
               if (text := column_help(column))}
     shown = frame
@@ -157,6 +157,11 @@ def metric_table(frame, colour=False):
             return [f"background-color: {fill}" if fill and name in (RATIO_COLUMN, BAND_COLUMN)
                     else "" for name in row.index]
         shown = frame.style.apply(paint, axis=1)
+    elif highlight_row is not None:
+        shown = frame.style.apply(
+            lambda row: ["font-weight: bold" if row.name == highlight_row else ""] * len(row),
+            axis=1,
+        )
     st.dataframe(shown, hide_index=True, column_config=config)
 
 
@@ -164,9 +169,11 @@ INSTRUMENT_COLORS = {"Bruker": "tab:blue", "PerkinElmer": "tab:orange"}
 LINE_STYLES = ("-", "--", ":", "-.")
 
 
-def display_controls(container, prefix: str, disabled: bool = False) -> tuple[str, int, int]:
+def display_controls(
+    container, prefix: str, disabled: bool = False, *, label: str = "Display preprocessing",
+) -> tuple[str, int, int]:
     method = remember_widget(
-        container, "selectbox", "Display preprocessing", key=f"{prefix}_method",
+        container, "selectbox", label, key=f"{prefix}_method",
         options=DISPLAY_METHODS, disabled=disabled,
     )
     window, poly = 11, 2
@@ -177,6 +184,53 @@ def display_controls(container, prefix: str, disabled: bool = False) -> tuple[st
         poly = remember_widget(poly_column, "number_input", "SG polynomial order",
                                key=f"{prefix}_poly", min_value=1, value=2)
     return method, window, poly
+
+
+def statistics_settings() -> tuple[str, int, int]:
+    state = st.session_state
+    method = state.get("rc6_value_qc_cross_stats_method", "Raw Spectra")
+    if method in NO_SG_METHODS:
+        return method, 11, 2
+    return (method, state.get("rc6_value_qc_cross_stats_window", 11),
+            state.get("rc6_value_qc_cross_stats_poly", 2))
+
+
+def statistics_tables(data, tables, method, window, poly):
+    if method == "Raw Spectra":
+        return {name: tables[name] for name in (
+            "Cross-instrument summary", "Cross-instrument QC", "Cross-instrument mean diff",
+        )}
+    cache = st.session_state.setdefault("qc_cross_statistics_cache", {})
+    key = (id(data), method, window, poly)
+    if key not in cache:
+        cache[key] = cross_instrument_tables(data, method, window, poly)
+    return cache[key]
+
+
+def comparison_table(data, window, poly, *, compute):
+    cache = st.session_state.setdefault("qc_cross_comparison_cache", {})
+    key = (id(data), window, poly)
+    if compute and key not in cache:
+        cache[key] = cross_method_comparison(data, window, poly)
+    return cache.get(key)
+
+
+def report_tables(data, tables):
+    if not data.cross_instrument:
+        return tables
+    method, window, poly = statistics_settings()
+    setting = method
+    if method not in NO_SG_METHODS:
+        setting += f" (SG window {window}, polynomial order {poly})"
+    settings = pd.DataFrame([{
+        "Field": "Cross-instrument statistics preprocessing", "Value": setting,
+    }])
+    return {
+        **tables,
+        **statistics_tables(data, tables, method, window, poly),
+        "Cross-instrument methods": comparison_table(data, window, poly, compute=True),
+        "Settings": pd.concat([tables["Settings"], settings], ignore_index=True),
+    }
 
 
 def display_unit(method: str) -> str:
@@ -229,7 +283,8 @@ def show_cross_instrument_plots(data):
         f"Both plots use the wavenumber range the two instruments share "
         f"({axis.min():.0f}–{axis.max():.0f} cm⁻¹). The QC report lists the mean "
         "difference by region for every sample in the sheet Cross-instrument mean diff. "
-        "Preprocessing changes the display only. The tables use raw absorbance. "
+        "Display preprocessing changes these plots only. The tables above use the "
+        "Statistics preprocessing. "
         "MSC uses the mean of all scans shown."
     )
 
@@ -623,6 +678,8 @@ if section == "Setup":
             if data.inventory != inventory or file_inventory(directory, laboratory) != inventory:
                 raise ValueError("Input files changed during QC. Run QC again.")
             completed_batch(st.session_state)
+            st.session_state.pop("qc_cross_statistics_cache", None)
+            st.session_state.pop("qc_cross_comparison_cache", None)
             st.session_state.qc_data = data
             st.session_state.qc_config = config
             st.session_state.qc_reviews = {}
@@ -897,8 +954,7 @@ elif section == "Diagnostics":
                 ax.set_ylabel("Samples")
                 col.pyplot(fig)
                 plt.close(fig)
-        cross_summary = tables.get("Cross-instrument summary")
-        if cross_summary is not None:
+        if "Cross-instrument summary" in tables:
             st.subheader("Cross-instrument comparison")
             st.caption(
                 "Samples scanned on both Bruker (OPUS .0) and PerkinElmer (.sp). Each sample's "
@@ -907,11 +963,34 @@ elif section == "Diagnostics":
                 "These values are for comparison only and do not affect pass/fail results."
             )
             metric_guide(cross=True)
+            method, window, poly = display_controls(
+                st, "qc_cross_stats", label="Statistics preprocessing",
+            )
+            st.caption(
+                f"The tables use {method}. "
+                "MSC uses the mean of all aligned scans of each sample from both instruments. "
+                f"RMSE and mean difference for this method are in {cross_unit(method)}, so use "
+                "NRMSE, Pearson r, SAM and the cross ÷ replicate ratio to compare methods."
+            )
+            cross_tables = statistics_tables(data, tables, method, window, poly)
             colour = remember_widget(st, "toggle", "Colour ratio bands", key="qc_cross_colour",
                                      value=True)
-            metric_table(cross_summary, colour)
+            metric_table(cross_tables["Cross-instrument summary"], colour)
+            if method != "Raw Spectra":
+                with st.expander("Cross-instrument mean differences"):
+                    metric_table(cross_tables["Cross-instrument mean diff"])
             with st.expander("Cross-instrument and replicate pairs"):
-                metric_table(tables["Cross-instrument QC"], colour)
+                metric_table(cross_tables["Cross-instrument QC"], colour)
+            st.subheader("Preprocessing method comparison")
+            compare = st.button("Compare all preprocessing methods")
+            methods = comparison_table(data, window, poly, compute=compare)
+            if methods is not None:
+                ratios = methods[MEDIAN_RATIO_COLUMN].dropna()
+                metric_table(methods, highlight_row=ratios.idxmin() if len(ratios) else None)
+                st.caption(
+                    f"SG window {window} points and polynomial order {poly} where applicable. "
+                    "A lower ratio means the instruments differ less relative to repeat-scan noise."
+                )
             show_cross_instrument_plots(data)
         st.subheader("Sample inspector")
         sample = remember_widget(st, "selectbox", "Sample ID", key="qc_sample",
@@ -1232,7 +1311,7 @@ elif section == "Export":
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / f"Spectral_QC_Report_{timestamp}.xlsx"
             with path.open("xb") as stream:
-                stream.write(report_bytes(tables, criteria))
+                stream.write(report_bytes(report_tables(data, tables), criteria))
             st.success(f"Saved {path}")
             st.session_state.qc_saved_folder = str(folder)
         except (OSError, ValueError) as exc:
@@ -1293,7 +1372,9 @@ elif section == "Export":
             folder.mkdir(parents=True, exist_ok=False)
             payload = build_manifest(data, criteria, tables, st.session_state.qc_reviews)
             save_manifest(folder / "QC_Manifest.json", payload)
-            (folder / "Spectral_QC_Report.xlsx").write_bytes(report_bytes(tables, criteria))
+            (folder / "Spectral_QC_Report.xlsx").write_bytes(
+                report_bytes(report_tables(data, tables), criteria)
+            )
             st.session_state.qc_saved_folder = str(folder)
             st.success(f"Review saved in {folder}")
         except Exception as exc:
@@ -1415,7 +1496,9 @@ elif section == "Calibration":
             folder = Path(output).expanduser() / f"QC_Frozen_{timestamp}"
             folder.mkdir(parents=True, exist_ok=False)
             path = save_manifest(folder / "QC_Manifest.json", payload)
-            (folder / "Spectral_QC_Report.xlsx").write_bytes(report_bytes(tables, criteria))
+            (folder / "Spectral_QC_Report.xlsx").write_bytes(
+                report_bytes(report_tables(data, tables), criteria)
+            )
             selection = payload["selection"]
             pd.DataFrame([
                 {"File Name": name, "Sample": payload["groups"][name]["sample"]}

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from io import BytesIO
 from itertools import combinations
@@ -16,9 +16,9 @@ from soil_mir.io.scan_sources import scan_inventory, source_hashes
 from soil_mir.io.spectra import csv_identities, load_spectra_cached, read_spectrum
 from soil_mir.io.opus import resample_spectrum, validate_wavenumbers
 from soil_mir.quick_compare import REPLICATE_1, SAMPLE_AVERAGE, read_scan_weights, score_group
-from soil_mir.preprocessing import fit_transform_preprocessor
+from soil_mir.preprocessing import NO_SG_METHODS, PREPROCESSING_NAMES, fit_transform_preprocessor
 from soil_mir.services.metric_guide import (
-    BAND_COLUMN, BAND_EXCEL_FILLS, RATIO_COLUMN, guide_table, ratio_band,
+    BAND_COLUMN, BAND_EXCEL_FILLS, MEDIAN_RATIO_COLUMN, RATIO_COLUMN, guide_table, ratio_band,
 )
 from soil_mir.services.qc_manifest import (
     BRUKER, PERKINELMER, decision_source, digest_file, group_instrument, resolve_expected,
@@ -231,6 +231,7 @@ def prepare_batch(
 
 
 _INSTRUMENT_ORDER = {BRUKER: 0, PERKINELMER: 1}
+DISPLAY_METHODS = ["Raw Spectra", *(m for m in PREPROCESSING_NAMES if m != "Raw Spectra")]
 
 
 def _cross_instrument(groups, raw, invalid, lower, upper, exclude_co2, regions):
@@ -521,31 +522,136 @@ def _add_cross_ratios(pair_rows, summary_rows):
             row.update({RATIO_COLUMN: ratio, BAND_COLUMN: ratio_band(ratio)})
 
 
-def _cross_instrument_mean_differences(batch):
-    """Regional mean of (Bruker mean − PerkinElmer mean) raw absorbance per sample."""
+def _cross_instrument_mean_differences(batch, failed_samples=()):
+    """Regional mean of (Bruker mean − PerkinElmer mean) per sample."""
     rows = []
     regions = [used for _, used, _ in _cross_regions(batch) if used is not None]
     for sample in sorted(batch.cross_instrument):
         try:
             axis, spectra, instruments = cross_instrument_spectra(batch, sample)
-            difference = instrument_mean_difference(spectra, instruments)
+            difference = (None if sample in failed_samples
+                          else instrument_mean_difference(spectra, instruments))
         except ValueError:
+            continue
+        if len(set(instruments.values())) < 2:
             continue
         for low, high in ((float(axis.min()), float(axis.max())), *regions):
             mask = _region_mask(axis, (low, high))
             if mask is None:
                 continue
-            values = difference[mask]
+            values = difference[mask] if difference is not None else None
             rows.append({
                 "Sample ID": sample, "Lower": low, "Upper": high,
                 "Bruker scans": sum(k == BRUKER for k in instruments.values()),
                 "PerkinElmer scans": sum(k == PERKINELMER for k in instruments.values()),
-                "Mean difference (AU)": float(values.mean()),
-                "RMS difference (AU)": float(np.sqrt(np.mean(values ** 2))),
-                "Largest absolute difference (AU)": float(np.max(np.abs(values))),
+                "Mean difference (AU)": float(values.mean()) if values is not None else None,
+                "RMS difference (AU)": float(np.sqrt(np.mean(values ** 2)))
+                if values is not None else None,
+                "Largest absolute difference (AU)": float(np.max(np.abs(values)))
+                if values is not None else None,
                 "Points": int(mask.sum()),
             })
     return rows
+
+
+def _preprocessed_cross_batch(batch, method, window, polyorder):
+    cross = {}
+    failed_samples = set()
+    for sample, (entries, error, (grid, aligned)) in batch.cross_instrument.items():
+        if grid is None or not aligned:
+            cross[sample] = (entries, error, (grid, aligned))
+            continue
+        try:
+            _, spectra, _ = cross_instrument_spectra(batch, sample, method, window, polyorder)
+            # The display transform runs high to low. Metrics use the original grid order.
+            aligned = {name: values[::-1] for name, values in spectra.items()}
+        except ValueError as exc:
+            error = str(exc)
+            failed_samples.add(sample)
+
+        pairs = []
+        for a, b, metrics, reason, pair_grid in entries:
+            if metrics is not None:
+                metrics = None
+                if sample in failed_samples:
+                    reason = error
+                else:
+                    try:
+                        metrics = pair_metrics(
+                            aligned[a.filename], aligned[b.filename], pair_grid,
+                            exclude_co2=batch.exclude_co2, regions=batch.regions,
+                        )
+                    except ValueError as exc:
+                        reason = str(exc)
+            pairs.append((a, b, metrics, reason, pair_grid))
+        cross[sample] = (pairs, error, (grid, aligned))
+    return replace(batch, cross_instrument=cross), failed_samples
+
+
+def cross_unit(method: str) -> str:
+    return "AU" if method in ("Raw Spectra", "SG Smoothing") else "preprocessed units"
+
+
+def cross_instrument_tables(
+    batch: Batch, method: str = "Raw Spectra", window: int = 11, polyorder: int = 2,
+) -> dict[str, pd.DataFrame]:
+    """Cross-instrument diagnostics on each sample's shared grid."""
+    failed_samples = set()
+    if method != "Raw Spectra":
+        batch, failed_samples = _preprocessed_cross_batch(batch, method, window, polyorder)
+    pair_rows, summary_rows = _cross_instrument_tables(batch)
+    tables = {
+        "Cross-instrument summary": pd.DataFrame(summary_rows),
+        "Cross-instrument QC": pd.DataFrame(pair_rows),
+        "Cross-instrument mean diff": pd.DataFrame(
+            _cross_instrument_mean_differences(batch, failed_samples), columns=[
+                "Sample ID", "Lower", "Upper", "Bruker scans", "PerkinElmer scans",
+                "Mean difference (AU)", "RMS difference (AU)",
+                "Largest absolute difference (AU)", "Points",
+            ]),
+    }
+    unit = cross_unit(method)
+    if unit != "AU":
+        for frame in tables.values():
+            frame.columns = [f"{column.removesuffix(' (AU)')} ({unit})"
+                             if column.endswith(" (AU)") else column for column in frame]
+    return tables
+
+
+def cross_method_comparison(batch: Batch, window: int = 11, polyorder: int = 2) -> pd.DataFrame:
+    """Compare the medians of the sample-level cross-instrument statistics."""
+    metrics = [
+        "Median cross-instrument NRMSE (%)", "Median Bruker replicate NRMSE (%)",
+        "Median PerkinElmer replicate NRMSE (%)", RATIO_COLUMN,
+        "Median cross-instrument Pearson r (%)", "Median cross-instrument SAM (degrees)",
+    ]
+    rows = []
+    for method in DISPLAY_METHODS:
+        summary = cross_instrument_tables(batch, method, window, polyorder)[
+            "Cross-instrument summary"
+        ]
+        ratios = summary.get(RATIO_COLUMN, pd.Series(dtype=float))
+        pairs = summary.get("Cross-instrument pairs", pd.Series(dtype=int))
+        status = ""
+        if method != "Raw Spectra" and not summary.empty:
+            errors = summary.loc[summary["Aligned minimum"].notna(), "Reason"]
+            if not errors.empty and errors.ne("").all():
+                status = "; ".join(errors.unique())
+        medians = {}
+        for column in metrics:
+            values = summary.get(column, pd.Series(dtype=float)).dropna()
+            label = MEDIAN_RATIO_COLUMN if column == RATIO_COLUMN else column
+            medians[label] = values.median() if not values.empty else None
+        rows.append({
+            "Preprocessing": method,
+            "SG window": window if method not in NO_SG_METHODS else None,
+            "SG polynomial order": polyorder if method not in NO_SG_METHODS else None,
+            "Samples": int(ratios.count()),
+            "Cross-instrument pairs": int(pairs.sum()),
+            **medians,
+            "Status": status,
+        })
+    return pd.DataFrame(rows).astype({"SG window": "Int64", "SG polynomial order": "Int64"})
 
 
 def _extreme(metrics, key, function, multiplier=1.):
@@ -1191,15 +1297,7 @@ def evaluate_batch(batch, criteria, decisions=None):
     }
     # Added only when the batch has the data, so other batches keep the same report.
     if batch.cross_instrument:
-        pair_rows, summary_rows = _cross_instrument_tables(batch)
-        tables["Cross-instrument summary"] = pd.DataFrame(summary_rows)
-        tables["Cross-instrument QC"] = pd.DataFrame(pair_rows)
-        tables["Cross-instrument mean diff"] = pd.DataFrame(
-            _cross_instrument_mean_differences(batch), columns=[
-                "Sample ID", "Lower", "Upper", "Bruker scans", "PerkinElmer scans",
-                "Mean difference (AU)", "RMS difference (AU)",
-                "Largest absolute difference (AU)", "Points",
-            ])
+        tables.update(cross_instrument_tables(batch))
     warnings = _metadata_warnings(batch)
     if warnings:
         tables["Spectrum metadata warnings"] = pd.DataFrame(
@@ -1211,7 +1309,9 @@ def report_bytes(tables, criteria=None):
     """Excel QC report; with criteria it also explains the metrics in "How to read"."""
     buffer = BytesIO()
     if criteria is not None:
-        tables = {**tables, "How to read": guide_table(criteria)}
+        tables = {**tables, "How to read": guide_table(
+            criteria, cross="Cross-instrument summary" in tables,
+        )}
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
         for name, frame in tables.items():
             if len(frame) > 1_048_575:

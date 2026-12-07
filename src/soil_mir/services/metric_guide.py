@@ -29,7 +29,12 @@ BAND_EXCEL_FILLS = {
     "Consistent": "C6EFCE", "Systematic offset": "FFEB9C", "Large difference": "FFC7CE",
 }
 RATIO_COLUMN = "Cross ÷ replicate NRMSE"
+MEDIAN_RATIO_COLUMN = "Median cross ÷ replicate NRMSE"
 BAND_COLUMN = "Ratio band"
+CROSS_UNITS_NOTE = (
+    "RMSE and mean difference use preprocessed units, with AU for Raw Spectra and SG Smoothing. "
+    "Compare preprocessing methods using NRMSE, Pearson r, SAM and the cross ÷ replicate ratio."
+)
 
 REGION_NOTES = {
     (3600, 4000): "O–H stretching, mainly hydroxyl in clay minerals.",
@@ -126,7 +131,7 @@ def replicate_thresholds(criteria):
     return rows
 
 
-def guide_table(criteria):
+def guide_table(criteria, cross=True):
     """One table for the report sheet "How to read"."""
     rows = [{"Section": "Metric", "Item": name, "Meaning": meaning,
              "Better": better, "If it looks wrong": check}
@@ -145,6 +150,9 @@ def guide_table(criteria):
                  "Meaning": "App rules of thumb, not a published standard. Cross-instrument "
                             "values never change pass/fail results.",
                  "Better": "", "If it looks wrong": ""})
+    if cross:
+        rows.append({"Section": "Note", "Item": "Cross-instrument preprocessing units",
+                     "Meaning": CROSS_UNITS_NOTE, "Better": "", "If it looks wrong": ""})
     return pd.DataFrame(rows)
 
 
@@ -160,6 +168,7 @@ def guide_markdown(criteria, cross=False):
     lines += [f"- **{low:g}–{high:g} cm⁻¹:** {note}"
               for (low, high), note in sorted(REGION_NOTES.items(), reverse=True)]
     if cross:
+        lines += ["", CROSS_UNITS_NOTE]
         lines += ["", f"**{RATIO_COLUMN} bands** — app rules of thumb, not a published "
                       "standard; they never change pass/fail results.", ""]
         lines += [f"- **{name} ({text}):** {meaning}" for name, text, meaning in band_ranges()]
@@ -171,10 +180,17 @@ _HELP = {
     "Similarity (%)": "Shape similarity used for pass/fail; higher is better.",
     "All-pairwise Pearson (%)": "Shape similarity used for pass/fail; higher is better.",
     "RMSE (AU)": "Typical absorbance difference across the spectrum; lower is better.",
+    "RMSE (preprocessed units)": "Typical difference across the preprocessed spectrum.",
     "NRMSE (%)": "RMSE as a % of the sample's overall signal strength; lower is better.",
     "SAM (degrees)": "Spectral angle, peak pattern regardless of intensity; lower is better.",
     "Mean difference (AU)": "File A minus File B; negative cross-instrument values mean "
                             "PerkinElmer reads higher.",
+    "Mean difference (preprocessed units)": "Average of File A minus File B, or Bruker minus "
+                                            "PerkinElmer for the instrument means.",
+    "RMS difference (preprocessed units)": "Root mean square of the difference between "
+                                           "instrument means in preprocessed units.",
+    "Largest absolute difference (preprocessed units)": "Largest pointwise difference between "
+                                                        "instrument means in preprocessed units.",
     RATIO_COLUMN: "Cross-instrument NRMSE ÷ repeat-scan NRMSE; near 1 matches repeat scans.",
     BAND_COLUMN: "; ".join(f"{text} {name.lower()}" for name, text, _ in band_ranges()) + ".",
     "Replicate basis": "Whether the ratio uses this sample's repeat scans or the batch median.",
@@ -190,8 +206,16 @@ _HELP = {
     "Median replicate NRMSE (%)": "Median difference between repeat scans, both instruments.",
     "Cross ÷ replicate SAM": "Cross-instrument SAM ÷ repeat-scan SAM; near 1 matches repeats.",
     "Median replicate SAM (degrees)": "Median spectral angle between repeat scans.",
+    "Preprocessing": "Preprocessing applied to each sample's aligned scans.",
+    "SG window": "Savitzky–Golay window length in spectral points.",
+    "SG polynomial order": "Polynomial order used by the Savitzky–Golay filter.",
+    "Samples": "Number of samples with a cross ÷ replicate NRMSE ratio.",
+    "Cross-instrument pairs": "Number of Bruker–PerkinElmer pairs with computed metrics.",
+    MEDIAN_RATIO_COLUMN: "Median of the sample-level ratios. Lower means better agreement "
+                         "relative to repeat-scan noise.",
+    "Status": "Error that prevented the method from running on the batch.",
 }
-_REGION_LABEL = re.compile(r"^RMSE (\d+)–(\d+) cm⁻¹ \(AU\)$")
+_REGION_LABEL = re.compile(r"^RMSE (-?\d+)–(-?\d+) cm⁻¹ \((?:AU|preprocessed units)\)$")
 
 
 def column_help(column):
