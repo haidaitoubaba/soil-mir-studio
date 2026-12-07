@@ -37,7 +37,7 @@ Spectral QC shows a warning, without changing any QC result, when:
 
 ## Verification
 
-The full automated suite passed 531 tests. One optional test that needs the local spectra was skipped there and passed when run with them. Locally, all 247 `.sp` files with a matching PerkinElmer CSV export gave the same wavenumbers and the same absorbance to the four decimals of the CSV. Spectral QC of the 147 Bruker OPUS scans gave identical tables before and after this change.
+The full automated suite passed 549 tests. One optional test that needs the local spectra was skipped there and passed when run with them. Locally, all 247 `.sp` files with a matching PerkinElmer CSV export gave the same wavenumbers and the same absorbance to the four decimals of the CSV. Spectral QC of the 147 Bruker OPUS scans gave identical tables before and after this change.
 
 ## Downloads
 
