@@ -432,7 +432,8 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     assert chart_positions[2] < table_positions[0] < chart_positions[3]
     assert chart_positions[3] < table_positions[1]
     assert full_stats[0]["Pairs"].tolist() == [6, 3, 1]
-    assert any(m.value.startswith("Cross ÷ replicate NRMSE for Bruker vs PerkinElmer in this range: ") for m in app.markdown)
+    ratio_text = "Cross ÷ replicate NRMSE for Bruker vs PerkinElmer in this range: "
+    assert any(m.value.startswith(ratio_text) for m in app.markdown)
     cross_charts = {name for name in full_axes if name.startswith("NSDA-1")}
     sample_charts = set(full_axes) - cross_charts
     assert len(cross_charts) == len(sample_charts) == 2

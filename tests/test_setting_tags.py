@@ -135,7 +135,8 @@ def test_custom_pattern_without_setting_uses_the_automatic_rule():
     assert set(groups) == {"NSDA-1030 [PerkinElmer]", "NSDA-1030 [PerkinElmer · noCO2]"}
 
 
-@pytest.mark.parametrize("template", ["{sample}{setting}XS{rep}", "{sample}-{setting}-{setting}_{rep}"])
+@pytest.mark.parametrize("template", [
+    "{sample}{setting}XS{rep}", "{sample}-{setting}-{setting}_{rep}"])
 def test_invalid_setting_templates(template):
     with pytest.raises(ValueError):
         group_filenames(["25333noCO2XS01.0"], template)

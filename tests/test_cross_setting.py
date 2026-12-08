@@ -160,8 +160,8 @@ def test_method_comparison_has_rows_per_pair(batches):
     two, three = batches
     comparison = spectral_qc.cross_method_comparison(three)
     methods = spectral_qc.DISPLAY_METHODS
-    assert list(zip(comparison["Setting A"], comparison["Setting B"], comparison["Preprocessing"])) \
-        == [(a, b, method) for a, b in PAIRS for method in methods]
+    keys = comparison[["Setting A", "Setting B", "Preprocessing"]].itertuples(index=False)
+    assert [tuple(row) for row in keys] == [(a, b, method) for a, b in PAIRS for method in methods]
     golden = pd.DataFrame(json.loads(GOLDEN.read_text())["methods"]).rename(columns=RENAMES)
     first = _pair(comparison, BRUKER, PE)
     for column in golden:
@@ -174,7 +174,8 @@ def test_method_comparison_has_rows_per_pair(batches):
 
 def test_overlay_and_mean_difference_for_any_settings(batches):
     _, three = batches
-    axis, spectra, settings = spectral_qc.cross_setting_spectra(three, "NSDA-2", [BRUKER, PE, NOCO2])
+    axis, spectra, settings = spectral_qc.cross_setting_spectra(
+        three, "NSDA-2", [BRUKER, PE, NOCO2])
     assert list(settings.values()) == [BRUKER] * 3 + [PE] * 3 + [NOCO2] * 2
     assert axis[0] > axis[-1] and all(len(v) == len(axis) for v in spectra.values())
     pair_axis, pair_spectra, pair_settings = spectral_qc.cross_setting_spectra(

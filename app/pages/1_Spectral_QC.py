@@ -33,7 +33,8 @@ from soil_mir.setting_tags import setting_sort_key
 from soil_mir.preprocessing import NO_SG_METHODS
 from soil_mir.services.local_paths import choose_local_path, open_local_folder
 from soil_mir.services.spectral_qc import (
-    DISPLAY_METHODS, PAIR_COLUMN, cross_method_comparison, cross_setting_pairs, cross_setting_spectra,
+    DISPLAY_METHODS, PAIR_COLUMN, cross_method_comparison, cross_setting_pairs,
+    cross_setting_spectra,
     cross_setting_tables, cross_unit, evaluate_batch, file_inventory, prepare_batch,
     preview_spectra, recommended_reviews, report_bytes, setting_list, setting_mean_difference,
 )

@@ -147,7 +147,8 @@ def test_setup_mixed_targets_and_edits(tmp_path, monkeypatch):
     pe = app.number_input(key=f"{EXPECTED_KEY}_perkinelmer")
     assert (bruker.label, bruker.value) == ("Expected replicates per sample — Bruker", 3)
     assert (pe.label, pe.value) == ("Expected replicates per sample — PerkinElmer", 2)
-    assert {"For Bruker, most samples have 3 scans.", "For PerkinElmer, most samples have 2 scans."} <= {
+    assert {"For Bruker, most samples have 3 scans.",
+            "For PerkinElmer, most samples have 2 scans."} <= {
         caption.value for caption in app.caption
     }
 
