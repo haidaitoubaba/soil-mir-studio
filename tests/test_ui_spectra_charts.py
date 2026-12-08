@@ -4,7 +4,8 @@ import pytest
 from soil_mir.qc import pair_metrics
 from soil_mir.services.metric_guide import REGION_NOTES
 from soil_mir.ui_spectra_charts import (
-    SAMPLE_AVERAGE, clip_spectra, difference_chart, range_cross_summary, range_pair_stats,
+    SAMPLE_AVERAGE, clip_spectra, cross_overlay_chart, difference_chart, range_cross_summary,
+    range_pair_stats,
     region_ranges, sample_overlay_chart, spectra_frame,
 )
 
@@ -107,3 +108,22 @@ def test_theme_coloured_spectra_use_svg_to_inherit_text_colour():
     assert "usermeta" not in sample_overlay_chart(
         spectrum, "Sample", "Absorbance (AU)", ["File"], None,
     ).to_dict()
+
+
+def test_legends_sit_below_plots_without_truncation():
+    frame = spectra_frame({"a": (np.array([1000.0, 900.0]), np.array([1.0, 2.0])),
+                           "b": (np.array([1000.0, 900.0]), np.array([1.5, 2.5]))})
+    charts = [
+        sample_overlay_chart(frame, "t", "u", ["a", "b"], None),
+        difference_chart(frame, "t", "u", by_file=True),
+        cross_overlay_chart(frame, "t", "u", {"a": "Bruker", "b": "PerkinElmer"}),
+    ]
+    for chart in charts:
+        legends = [layer["encoding"]["color"]["legend"] for layer in chart.to_dict()["layer"]
+                   if "field" in layer.get("encoding", {}).get("color", {})]
+        assert legends
+        assert all(layer["encoding"]["y"]["axis"]["minExtent"] == 64
+                   for layer in chart.to_dict()["layer"] if "y" in layer.get("encoding", {})
+                   and "field" in layer["encoding"]["y"])
+        assert all(legend["orient"] == "bottom" and legend["labelLimit"] == 0
+                   for legend in legends)

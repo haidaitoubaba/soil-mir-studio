@@ -19,6 +19,7 @@ TABLEAU_10 = (
 REPLICATE_DASHES = ([1, 0], [6, 3], [1, 3], [6, 3, 1, 3])
 SAMPLE_AVERAGE = "Quick Compare sample average"
 RANGE_STATS_MIN_POINTS = 10
+Y_AXIS_MIN_EXTENT = 64
 
 WavenumberRange = tuple[float, float]
 
@@ -141,6 +142,12 @@ def region_ranges(
     return options
 
 
+# Legends sit below the plot so paired charts keep the same plot width and long
+# file names are not cut off.
+def _bottom_legend() -> alt.Legend:
+    return alt.Legend(orient="bottom", direction="vertical", columns=2, labelLimit=0)
+
+
 def _zoom() -> alt.Parameter:
     return alt.selection_interval(name="zoom", bind="scales", clear="dblclick")
 
@@ -159,7 +166,9 @@ def _spectra_chart(
     base = alt.Chart(frame).encode(
         x=alt.X("Wavenumber:Q", title=WAVENUMBER_TITLE,
                 scale=alt.Scale(reverse=True, zero=False, nice=False)),
-        y=alt.Y("Value:Q", title=unit, scale=alt.Scale(zero=False)),
+        # A fixed minimum width for the value axis keeps stacked plots aligned.
+        y=alt.Y("Value:Q", title=unit, scale=alt.Scale(zero=False),
+                axis=alt.Axis(minExtent=Y_AXIS_MIN_EXTENT)),
     )
     lines = base.mark_line(clip=True, strokeWidth=1.5).encode(
         detail="File:N",
@@ -207,7 +216,7 @@ def cross_overlay_chart(
     }
     return _spectra_chart(
         frame.assign(Instrument=frame["File"].map(instruments)), title, unit,
-        color=alt.Color("Instrument:N", scale=alt.Scale(
+        color=alt.Color("Instrument:N", legend=_bottom_legend(), scale=alt.Scale(
             domain=list(INSTRUMENT_COLORS), range=list(INSTRUMENT_COLORS.values()),
         )),
         dash=alt.StrokeDash("File:N", legend=None, scale=alt.Scale(
@@ -224,7 +233,8 @@ def sample_overlay_chart(
     shown = {name: colors[name] for name in frame["File"].unique()}
     return _spectra_chart(
         frame, title, unit, suspect=suspect, theme_text=SAMPLE_AVERAGE in shown,
-        color=alt.Color("File:N", scale=alt.Scale(domain=list(shown), range=list(shown.values()))),
+        color=alt.Color("File:N", legend=_bottom_legend(),
+                        scale=alt.Scale(domain=list(shown), range=list(shown.values()))),
         dash=alt.condition(alt.datum.File == SAMPLE_AVERAGE, alt.value([6, 3]), alt.value([1, 0])),
     )
 
@@ -233,7 +243,7 @@ def difference_chart(
     frame: pd.DataFrame, title: str, unit: str, *, by_file: bool = False,
 ) -> alt.LayerChart:
     color = (
-        alt.Color("File:N", scale=alt.Scale(range=list(TABLEAU_10)))
+        alt.Color("File:N", legend=_bottom_legend(), scale=alt.Scale(range=list(TABLEAU_10)))
         if by_file else alt.ColorValue("currentColor")
     )
     return _spectra_chart(
