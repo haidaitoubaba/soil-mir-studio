@@ -9,7 +9,7 @@ from soil_mir.qc import Criteria
 from soil_mir.services import spectral_qc
 from soil_mir.services.qc_manifest import (
     build_manifest, filter_reference, read_manifest, read_mapping, resolve_groups,
-    save_manifest, validate_manifest,
+    review_matches_inputs, save_manifest, validate_manifest,
 )
 
 
@@ -41,7 +41,6 @@ def test_mapping_and_frozen_selection(tmp_path, monkeypatch):
     payload = build_manifest(batch, criteria, tables, decisions, freeze=True)
     path = save_manifest(tmp_path / "QC_Manifest.json", payload)
     restored = read_manifest(path)
-    from soil_mir.services.qc_manifest import review_matches_inputs
     assert review_matches_inputs(restored, batch)
     old_preset = {**restored, "input": {**restored["input"], "pattern": "NSSH"}}
     assert review_matches_inputs(old_preset, batch)
@@ -62,6 +61,30 @@ def test_mapping_and_frozen_selection(tmp_path, monkeypatch):
     (tmp_path / names[0]).write_bytes(b"changed")
     with pytest.raises(ValueError, match="content changed"):
         validate_manifest(restored, tmp_path, frozen=True)
+
+
+def test_manifest_round_trips_tagged_identities_and_disabled_tags(tmp_path, monkeypatch):
+    names = ["A_1.0", "A-wet_1.0", "A-dry_1.0"]
+    axis = np.linspace(600, 4000, 341)
+    raw = {name: (np.sin(axis / 100), axis) for name in names}
+    for name in names:
+        (tmp_path / name).write_bytes(name.encode())
+    monkeypatch.setattr(spectral_qc, "load_spectra_cached", lambda *args, **kwargs: (raw, None))
+    batch = spectral_qc.prepare_batch(tmp_path, disabled_tags=["wet"], expected=None)
+    criteria = Criteria()
+    payload = build_manifest(batch, criteria, spectral_qc.evaluate_batch(batch, criteria), {})
+    restored = read_manifest(save_manifest(tmp_path / "tagged.json", payload))
+    assert restored["input"]["disabled_tags"] == ["wet"]
+    assert restored["groups"] == {
+        "A_1.0": {"sample": "A", "replicate": 1, "well": ""},
+        "A-wet_1.0": {"sample": "A-wet", "replicate": 1, "well": ""},
+        "A-dry_1.0": {"sample": "A", "replicate": 1, "well": "", "tag": "dry"},
+    }
+    assert review_matches_inputs(restored, batch)
+    del restored["groups"]["A-dry_1.0"]["tag"]
+    assert not review_matches_inputs(restored, batch)
+    enabled = spectral_qc.prepare_batch(tmp_path, expected=None)
+    assert not review_matches_inputs(payload, enabled)
 
 
 def test_mapping_missing_id_and_multiple_batches():

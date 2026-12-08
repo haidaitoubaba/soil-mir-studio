@@ -35,6 +35,7 @@ class Scan:
     sample: str
     replicate: int
     well: str = ""
+    tag: str = ""
     rule: str = field(default="", compare=False)
 
 
@@ -92,18 +93,27 @@ def _identity_expression(rule):
             raise ValueError("Pattern must contain named sample and replicate groups.")
         return expression, True
 
-    fields = {"sample": ".+", "rep": "[0-9]+", "well": "[A-Za-z]+[0-9]+"}
+    parsed = list(Formatter().parse(template))
+    has_setting = any(name == "setting" for _, name, _, _ in parsed)
+    fields = {
+        "sample": ".+?" if has_setting else ".+", "rep": "[0-9]+",
+        "well": "[A-Za-z]+[0-9]+", "setting": "[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*",
+    }
+    previous = None
+    previous_width = ""
+    prefix = ""
     parts = []
     used = set()
-    adjacent_variable = False
-    for literal, name, width, conversion in Formatter().parse(template):
-        parts.append(re.escape(literal))
-        adjacent_variable = adjacent_variable and not literal
+    for literal, name, width, conversion in parsed:
+        # Escaped braces can split the literal before a field into several chunks.
+        prefix += re.escape(literal)
         if name is None:
             continue
         if name not in fields or name in used or conversion:
-            raise ValueError("Use {sample}, {rep}, and optionally {well}, each once.")
-        if adjacent_variable and not width:
+            raise ValueError("Use {sample}, {rep}, and optionally {well} and {setting}, each once.")
+        if not prefix and "setting" in (name, previous):
+            raise ValueError("Separate the setting field from adjacent fields with a literal.")
+        if previous and not prefix and not previous_width and not width:
             raise ValueError("Separate adjacent fields or specify a width such as {rep:02}.")
         group = "replicate" if name == "rep" else name
         value = fields[name]
@@ -111,12 +121,18 @@ def _identity_expression(rule):
             if name != "rep" or not re.fullmatch("0?[1-9][0-9]?", width):
                 raise ValueError("Only the replicate field accepts a width, for example {rep:02}.")
             value = f"[0-9]{{{int(width)}}}"
-        parts.append(f"(?P<{group}>{value})")
+        part = f"{prefix}(?P<{group}>{value})"
+        parts.append(f"(?:{part})?" if name == "setting" else part)
         used.add(name)
-        adjacent_variable = not width
+        previous, previous_width, prefix = name, width, ""
+    parts.append(prefix)
     if not {"sample", "rep"} <= used:
         raise ValueError("Filename template must contain {sample} and {rep}.")
     return re.compile("".join(parts)), False
+
+
+def pattern_has_setting(pattern: str) -> bool:
+    return pattern != "Auto" and "setting" in _identity_expression(pattern)[0].groupindex
 
 
 def _scan_name_parts(filename):
@@ -144,7 +160,8 @@ def _rule_matches(filename, name, stem, rule):
         if match.end("replicate") > len(stem):
             continue
         well = match.groupdict().get("well") or ""
-        return Scan(filename, sample, int(replicate), well, rule)
+        tag = match.groupdict().get("setting") or ""
+        return Scan(filename, sample, int(replicate), well, tag, rule)
     return None
 
 
