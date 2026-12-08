@@ -206,6 +206,8 @@ _HELP = {
     RATIO_COLUMN: "Cross-setting NRMSE ÷ repeat-scan NRMSE; near 1 matches repeat scans.",
     BAND_COLUMN: "; ".join(f"{text} {name.lower()}" for name, text, _ in band_ranges()) + ".",
     "Replicate basis": "Whether the ratio uses this sample's repeat scans or the batch median.",
+    "Settings compared": "The two settings this row belongs to; replicate pairs of a setting "
+                         "appear under each pair that includes it.",
     "Setting A": "First setting of the pair: instrument and file-name tag, if any.",
     "Setting B": "Second setting of the pair: instrument and file-name tag, if any.",
     "Scans A": "Scans of this sample measured with Setting A.",

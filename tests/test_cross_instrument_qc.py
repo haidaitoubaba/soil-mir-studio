@@ -314,7 +314,7 @@ def test_mixed_fixture_range_cross_summary_medians_and_ratio(tmp_path, monkeypat
     )
     assert message is None
     comparisons = ["Cross-setting", "Bruker replicate", "PerkinElmer replicate"]
-    assert summary["Comparison"].tolist() == ["Cross-instrument", *comparisons[1:]]
+    assert summary["Comparison"].tolist() == comparisons
     assert summary["Pairs"].tolist() == [6, 3, 1]
     assert summary.columns[-1] == "Median mean difference (preprocessed units)"
     np.testing.assert_allclose(
@@ -362,7 +362,7 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
         assert not app.exception, method
         assert not [w.value for w in app.warning if "Cannot plot" in w.value], method
     # The caption follows both plots and reports the shared range.
-    assert any("Both plots use the wavenumber range" in c.value and "450–3998" in c.value
+    assert any("Overlay range: 450–3998" in c.value and "Difference range: 450–3998" in c.value
                for c in app.caption)
     # Both panels explain the metrics; the ratio colouring can be switched off.
     guides = [e for e in app.expander if e.label == "How to read these metrics"]
@@ -432,7 +432,7 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     assert chart_positions[2] < table_positions[0] < chart_positions[3]
     assert chart_positions[3] < table_positions[1]
     assert full_stats[0]["Pairs"].tolist() == [6, 3, 1]
-    assert any(m.value.startswith("Cross ÷ replicate NRMSE in this range: ") for m in app.markdown)
+    assert any(m.value.startswith("Cross ÷ replicate NRMSE for Bruker vs PerkinElmer in this range: ") for m in app.markdown)
     cross_charts = {name for name in full_axes if name.startswith("NSDA-1")}
     sample_charts = set(full_axes) - cross_charts
     assert len(cross_charts) == len(sample_charts) == 2

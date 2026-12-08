@@ -147,13 +147,13 @@ def test_setup_mixed_targets_and_edits(tmp_path, monkeypatch):
     pe = app.number_input(key=f"{EXPECTED_KEY}_perkinelmer")
     assert (bruker.label, bruker.value) == ("Expected replicates per sample — Bruker", 3)
     assert (pe.label, pe.value) == ("Expected replicates per sample — PerkinElmer", 2)
-    assert {"Most Bruker samples have 3 scans.", "Most PerkinElmer samples have 2 scans."} <= {
+    assert {"For Bruker, most samples have 3 scans.", "For PerkinElmer, most samples have 2 scans."} <= {
         caption.value for caption in app.caption
     }
 
     next(button for button in app.button if button.label == "Run QC").click().run()
     assert not app.exception
-    assert any("Targets Bruker 3 · PerkinElmer 2" in caption.value for caption in app.caption)
+    assert any("Targets Bruker 3; PerkinElmer 2" in caption.value for caption in app.caption)
     app.button(key=section_key("qc", "Setup")).click().run()
     app.number_input(key=f"{EXPECTED_KEY}_perkinelmer").set_value(4).run()
     app.run()
@@ -163,7 +163,7 @@ def test_setup_mixed_targets_and_edits(tmp_path, monkeypatch):
     assert any("Inputs or files have changed" in warning.value for warning in app.warning)
     next(button for button in app.button if button.label == "Run QC").click().run()
     assert not app.exception
-    assert any("Targets Bruker 3 · PerkinElmer 4" in caption.value for caption in app.caption)
+    assert any("Targets Bruker 3; PerkinElmer 4" in caption.value for caption in app.caption)
 
 
 def test_setup_single_target_resets_for_new_folder(tmp_path):

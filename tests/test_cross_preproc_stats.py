@@ -21,7 +21,7 @@ METHODS = ["Raw Spectra", *(m for m in PREPROCESSING_NAMES if m != "Raw Spectra"
 SUMMARY = "Cross-setting summary"
 PAIRS = "Cross-setting QC"
 DIFFERENCES = "Cross-setting mean diff"
-SETTING = "Cross-instrument statistics preprocessing"
+SETTING = "Cross-setting statistics preprocessing"
 PREPROCESSED = " (preprocessed units)"
 
 
@@ -203,12 +203,12 @@ def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
     _click(app, "Save Excel QC report")
     report, = output.glob("Spectral_QC_Report_*.xlsx")
     with pd.ExcelFile(report) as book:
-        assert set(book.sheet_names) >= CROSS_TABLES | {"Cross-instrument methods"}
+        assert set(book.sheet_names) >= CROSS_TABLES | {"Cross-setting methods"}
         settings = pd.read_excel(book, sheet_name="Settings").set_index("Field")
         assert settings.loc[SETTING, "Value"] == "SNV"
         assert "RMSE" + PREPROCESSED in pd.read_excel(book, sheet_name=PAIRS)
         assert "Mean difference" + PREPROCESSED in pd.read_excel(book, sheet_name=DIFFERENCES)
-        exported = pd.read_excel(book, sheet_name="Cross-instrument methods", keep_default_na=False)
+        exported = pd.read_excel(book, sheet_name="Cross-setting methods", keep_default_na=False)
         for column in ("SG window", "SG polynomial order"):
             exported[column] = pd.to_numeric(exported[column]).astype("Int64")
         sg = ["SG window", "SG polynomial order"]
@@ -237,7 +237,7 @@ def test_opus_only_excel_report_has_the_original_frames(tmp_path, monkeypatch):
     report, = output.glob("Spectral_QC_Report_*.xlsx")
     with pd.ExcelFile(BytesIO(expected)) as before, pd.ExcelFile(report) as after:
         assert before.sheet_names == after.sheet_names
-        assert not set(after.sheet_names) & (CROSS_TABLES | {"Cross-instrument methods"})
+        assert not set(after.sheet_names) & (CROSS_TABLES | {"Cross-setting methods"})
         for sheet in before.sheet_names:
             pd.testing.assert_frame_equal(pd.read_excel(before, sheet_name=sheet),
                                           pd.read_excel(after, sheet_name=sheet), check_exact=True)

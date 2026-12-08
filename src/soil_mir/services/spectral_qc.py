@@ -467,6 +467,10 @@ def _region_mask(grid, used):
     return mask if mask.sum() >= CROSS_REGION_MIN_POINTS else None
 
 
+# The pair of settings a scan pair belongs to; replicate pairs appear under each pair.
+PAIR_COLUMN = "Settings compared"
+
+
 def _pair_tables(samples, settings_by_file, regions, setting_a, setting_b):
     pair_rows, summary_rows = [], []
     for sample, (entries, error, (_, aligned)) in samples:
@@ -476,8 +480,8 @@ def _pair_tables(samples, settings_by_file, regions, setting_a, setting_b):
             first, second = settings_by_file[a.filename], settings_by_file[b.filename]
             kind = "Cross-setting" if first != second else f"{first} replicate"
             row = {
-                "Sample ID": sample, "Comparison": kind,
-                "Setting A": first, "File A": a.filename,
+                "Sample ID": sample, PAIR_COLUMN: f"{setting_a} vs {setting_b}",
+                "Comparison": kind, "Setting A": first, "File A": a.filename,
                 "Setting B": second, "File B": b.filename,
                 RATIO_COLUMN: None, BAND_COLUMN: None,
                 "Pearson r (%)": m["r"] * 100 if m else None,

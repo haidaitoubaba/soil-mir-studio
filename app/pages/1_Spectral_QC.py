@@ -27,13 +27,13 @@ from soil_mir.ui_state import (
 )
 
 from soil_mir.io.spectra import csv_identities
-from soil_mir.qc import match_filename, plan_completeness
+from soil_mir.qc import match_filename, pattern_has_setting, plan_completeness
 from soil_mir.qc import COMPARISON_METHODS, DECISION_STRATEGIES, Criteria, REGIONS, group_issues
 from soil_mir.setting_tags import setting_sort_key
 from soil_mir.preprocessing import NO_SG_METHODS
 from soil_mir.services.local_paths import choose_local_path, open_local_folder
 from soil_mir.services.spectral_qc import (
-    DISPLAY_METHODS, cross_method_comparison, cross_setting_pairs, cross_setting_spectra,
+    DISPLAY_METHODS, PAIR_COLUMN, cross_method_comparison, cross_setting_pairs, cross_setting_spectra,
     cross_setting_tables, cross_unit, evaluate_batch, file_inventory, prepare_batch,
     preview_spectra, recommended_reviews, report_bytes, setting_list, setting_mean_difference,
 )
@@ -173,7 +173,7 @@ def setting_tag_choices(tags: dict[str, int], pattern: str) -> tuple[str, ...]:
     if not tags:
         return ()
     st.markdown("**Setting tags found in file names**")
-    if "{setting}" in pattern or "(?P<setting>" in pattern:
+    if pattern_has_setting(pattern):
         st.caption("Tags from the custom filename rule: " + "; ".join(
             f"{tag} ({count} {'file' if count == 1 else 'files'})"
             for tag, count in sorted(tags.items(), key=lambda item: item[0].casefold())))
@@ -1158,6 +1158,8 @@ elif section == "Diagnostics":
             def by_pair(frame):
                 if frame.empty or chosen == pairs:
                     return frame
+                if PAIR_COLUMN in frame:
+                    return frame.loc[frame[PAIR_COLUMN].isin([pair_label(p) for p in chosen])]
                 keys = pd.Series(list(zip(frame["Setting A"], frame["Setting B"])),
                                  index=frame.index)
                 return frame.loc[keys.isin(chosen)]

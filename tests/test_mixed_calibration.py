@@ -19,7 +19,7 @@ from soil_mir.services.qc_manifest import (
 )
 
 INSTRUMENTS = ["Bruker", "PerkinElmer"]
-INSTRUMENT_RADIO = "_rc6_value_qc_calibration_instrument"
+INSTRUMENT_RADIO = "_rc6_value_qc_calibration_setting"
 FREEZE = "Freeze reviewed spectra for calibration"
 
 
@@ -221,7 +221,7 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
 
     assert app.radio(key=INSTRUMENT_RADIO).options == INSTRUMENTS
     assert app.radio(key=INSTRUMENT_RADIO).value is None
-    assert any(item.value == "Choose the instrument for calibration." for item in app.info)
+    assert any(item.value == "Choose the setting for calibration." for item in app.info)
     assert any("Retained: 8; excluded: 0; pending: 0" in item.value for item in app.markdown)
     confirm().check().run()
     assert app.radio(key=INSTRUMENT_RADIO).value is None and button(app, FREEZE).disabled
@@ -232,7 +232,7 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
         assert button(app, FREEZE).disabled and not confirm().value
         chosen = sorted(name for name in raw if scan_instrument(name) == instrument)
         omitted = len(raw) - len(chosen)
-        assert any(f"not included (other instrument): {omitted}" in item.value
+        assert any(f"not included (other settings): {omitted}" in item.value
                    for item in app.markdown)
         confirm().check().run()
         button(app, FREEZE).click().run()
@@ -240,7 +240,7 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
         path = Path(app.session_state["qc_frozen"])
         assert path.parent.parent == output and path.name == "QC_Manifest.json"
         payload = json.loads(path.read_text(encoding="utf-8"))
-        assert payload["selection"]["instrument"] == instrument
+        assert payload["selection"]["setting"] == instrument
         reviewed = pd.read_csv(path.with_name("Reviewed_Spectra.csv"))
         assert reviewed["File Name"].tolist() == chosen
         assert reviewed["Sample"].tolist() == [name.split("_")[0] for name in chosen]

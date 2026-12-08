@@ -51,7 +51,9 @@ def test_names_without_a_tagged_counterpart_are_never_split():
     names = ["NSDA-1030_1.sp", "NSDA-1031_1.sp", "253331XS01.0", "25333XS01.0",
              "S-1_1.sp", "S-1-2_1.sp"]
     groups, _, _ = resolve_groups(names, "Auto")
-    assert set(groups) == {"NSDA-1030", "NSDA-1031", "253331", "25333", "S-1", "S-1-2"}
+    # Bruker and PerkinElmer scans in one folder are split by setting, but no tag is found.
+    assert {scan.sample for scans in groups.values() for scan in scans} == {
+        "NSDA-1030", "NSDA-1031", "253331", "25333", "S-1", "S-1-2"}
     assert all(scan.tag == "" for scans in groups.values() for scan in scans)
     assert tag_candidates(names, "Auto") == {}
 
