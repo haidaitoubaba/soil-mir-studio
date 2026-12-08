@@ -4,7 +4,9 @@ from pathlib import Path
 import streamlit
 from streamlit.testing.v1 import AppTest
 
-from soil_mir.ui_navigation import COMPACT_KEY, PAGES, SIDEBAR_SELECTORS, compact_css
+from soil_mir.ui_navigation import (
+    COMPACT_KEY, PAGES, RUNNING_ICON_SELECTORS, SIDEBAR_SELECTORS, compact_css, running_icon_css,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 HOME = ROOT / "app" / "Home.py"
@@ -158,3 +160,21 @@ def test_compact_style_preserves_vertical_spacing():
         if name == "padding":
             # The link's zero padding predates centring and keeps its native height.
             assert value.removesuffix("!important").strip() == "0"
+
+
+def test_running_icon_replaces_the_sports_icons_this_streamlit_renders():
+    static = Path(streamlit.__file__).parent / "static"
+    bundle = "\n".join(path.read_text(encoding="utf-8", errors="ignore")
+                       for path in static.rglob("*.js"))
+    selectors = [RUNNING_ICON_SELECTORS["icon"], *RUNNING_ICON_SELECTORS["hidden"]]
+    ids = [re.search(r'data-testid="([\w-]+)"', selector).group(1) for selector in selectors]
+    missing = [name for name in ids if not re.search(rf"[`\"']{re.escape(name)}[`\"']", bundle)]
+    assert not missing, f"Streamlit no longer renders data-testid {missing}"
+    css = running_icon_css()
+    assert "<script" not in css and all(selector in css for selector in selectors)
+    assert "soil-mir-spectrum" in css and "prefers-reduced-motion: reduce" in css
+    # Streamlit sanitizes st.html; any "<" inside the style block would drop the rule.
+    assert "<" not in css.removeprefix("<style>").removesuffix("</style>")
+    app = _home()
+    # A style-only st.html goes to the event container, so it adds no space on the page.
+    assert [node.proto.body for node in app.get("html")] == [css]
