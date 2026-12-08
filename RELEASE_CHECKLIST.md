@@ -23,7 +23,7 @@ Run these checks from the generated tar.gz artifact, not from the development ch
 
 - [ ] Extract the tar.gz archive into a folder whose path contains spaces.
 - [ ] With Python 3.11+ installed, double-click `run_app.command`.
-- [ ] Confirm the launcher creates or reuses `.venv` and opens Soil MIR in the default browser.
+- [ ] Confirm the launcher creates or reuses `.venv` and opens Soil MIR Studio in the default browser.
 - [ ] Select spectra, reference workbook, and results folders with Finder.
 - [ ] Run preflight on a representative dataset with a complete `Group` column.
 - [ ] With **Use Group for stratification when available** enabled, confirm K-fold and Monte Carlo can use Group when feasible.

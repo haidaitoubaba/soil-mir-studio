@@ -40,7 +40,7 @@ REQUIRED_MODEL_KEYS = {
 def _validate_bundle(bundle: dict) -> None:
     if not isinstance(bundle, dict):
         raise ValueError(
-            "The selected file is not a Soil MIR model bundle."
+            "The selected file is not a Soil MIR Studio model bundle."
         )
     if is_general_a_version(bundle.get("algorithm_version")):
         required = {"quant2_predictor", "wavenumbers", "response_transform",

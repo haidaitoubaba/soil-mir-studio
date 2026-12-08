@@ -33,6 +33,28 @@ def test_tracked_text_uses_current_app_name():
     )
 
 
+SHORT_NAME = re.compile(r"Soil MIR(?! Studio)(?! PLSR)")
+
+
+def user_facing_files():
+    yield from (ROOT / "app").rglob("*.py")
+    yield from (ROOT / "src" / "soil_mir").rglob("*.py")
+    yield from ROOT.glob("run_app*")
+    yield from ROOT.glob("*CHECKLIST.md")
+    yield ROOT / "README.md"
+
+
+def test_user_facing_text_uses_the_full_app_name():
+    misses = [
+        f"{path.relative_to(ROOT)}:{number}: {line.strip()}"
+        for path in user_facing_files() if path.is_file()
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        # Module docstrings are developer notes, not text people see.
+        if SHORT_NAME.search(line) and not line.lstrip().startswith('"""')
+    ]
+    assert not misses, "Write 'Soil MIR Studio' in text people see:\n" + "\n".join(misses)
+
+
 def test_path_preferences_keep_existing_location(tmp_path: Path):
     assert local_paths.path_preferences_file(home=tmp_path) == (
         tmp_path / ".soil_mir_app" / "paths.json"

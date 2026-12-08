@@ -53,7 +53,7 @@ $ExitCode = $LASTEXITCODE
 
 if ($ExitCode -ne 0) {
     Write-Host ""
-    Write-Host "Soil MIR could not start. Exit code: $ExitCode"
+    Write-Host "Soil MIR Studio could not start. Exit code: $ExitCode"
     Write-Host "You can copy this window output when reporting the problem."
     Read-Host "Press Enter to close"
 }

@@ -16,7 +16,7 @@ The app is now called Soil MIR Studio, and download packages are named `soil-mir
 
 ## Verification
 
-The full automated suite passed 575 tests; one optional test that needs the local spectra was skipped. New tests check that every page link stays available in the icon-only menu, that the setting survives page changes and refreshes, that the narrow menu style still matches the Streamlit version the app ships with, that light and dark themes keep readable colours, and that range statistics match the standard pair statistics on the chosen points, and that stacked plots line up.
+The full automated suite passed 576 tests; one optional test that needs the local spectra was skipped. New tests check that every page link stays available in the icon-only menu, that the setting survives page changes and refreshes, that the narrow menu style still matches the Streamlit version the app ships with, that light and dark themes keep readable colours, and that range statistics match the standard pair statistics on the chosen points, and that stacked plots line up.
 
 ## Downloads
 

@@ -23,7 +23,7 @@ Run these checks from the Windows ZIP artifact, not from a development checkout.
 
 - [ ] Extract the ZIP into a folder whose path contains spaces.
 - [ ] Double-click `run_app.bat` on Windows 10 or Windows 11.
-- [ ] Confirm the launcher creates or reuses `.venv` and opens Soil MIR in the default browser.
+- [ ] Confirm the launcher creates or reuses `.venv` and opens Soil MIR Studio in the default browser.
 - [ ] Select spectra, reference workbook, and results folders using the native Windows dialogs.
 - [ ] Run preflight on a representative dataset with a complete `Group` column.
 - [ ] With **Use Group for stratification when available** enabled, confirm K-fold and Monte Carlo can use Group when feasible.

@@ -52,7 +52,7 @@ pause
 exit /b 1
 
 :unsupported_python
-echo Python was found, but Soil MIR requires Python 3.11 or newer.
+echo Python was found, but Soil MIR Studio requires Python 3.11 or newer.
 echo Install a supported Python version, then reopen run_app.bat.
 pause
 exit /b 1
@@ -60,7 +60,7 @@ exit /b 1
 :finish
 if not "%EXIT_CODE%"=="0" (
   echo.
-  echo Soil MIR could not start. Exit code: %EXIT_CODE%
+  echo Soil MIR Studio could not start. Exit code: %EXIT_CODE%
   echo You can copy this window output when reporting the problem.
   pause
 )
