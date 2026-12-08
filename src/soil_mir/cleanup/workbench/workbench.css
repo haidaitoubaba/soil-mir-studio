@@ -24,7 +24,7 @@
   background: var(--surface);
   font: 14px/1.43 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
 }
-.mir[data-theme="night"] {
+.mir[data-theme="dark"] {
   --surface: #1a2428;
   --panel: #222e33;
   --ink: #e7eff0;
@@ -202,8 +202,8 @@
 #session-browse-status { color: var(--muted); }
 #session-browse-status.error { color: var(--excluded); }
 #status { min-width: 0; overflow-wrap: anywhere; }
-.mir { --candidate: #b9710a; }
-.mir[data-theme="night"] { --candidate: #ffc260; }
+.mir { --candidate: #8d5309; }
+.mir[data-theme="dark"] { --candidate: #ffc260; }
 .properties nav button { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
 .property-phase { color: var(--muted); font-size: 11px; font-weight: 500; text-align: right; }
 .calibration-metrics { padding: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }

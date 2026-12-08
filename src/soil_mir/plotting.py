@@ -75,6 +75,7 @@ def measured_vs_predicted_figure(
 
     fig, ax = plt.subplots(
         figsize=(7, 6),
+        facecolor="white",
     )
     ax.scatter(
         measured,
@@ -148,6 +149,7 @@ def residual_figure(
 
     fig, ax = plt.subplots(
         figsize=(7, 6),
+        facecolor="white",
     )
     ax.scatter(
         predicted,
@@ -200,6 +202,7 @@ def residual_distribution_figure(
 
     fig, ax = plt.subplots(
         figsize=(7, 6),
+        facecolor="white",
     )
     bins = min(
         12,

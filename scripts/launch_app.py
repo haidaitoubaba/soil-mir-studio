@@ -13,7 +13,7 @@ import webbrowser
 from pathlib import Path
 
 
-MIN_PYTHON = (3, 10)
+MIN_PYTHON = (3, 11)
 ROOT = Path(__file__).resolve().parents[1]
 STAMP_NAME = ".soil_mir_dependencies"
 
@@ -48,7 +48,7 @@ def environment_is_supported(python_executable: Path) -> bool:
         [
             str(python_executable),
             "-c",
-            "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)",
+            f"import sys; raise SystemExit(sys.version_info[:2] < {MIN_PYTHON!r})",
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -204,7 +204,7 @@ def main() -> int:
     if not version_is_supported(sys.version_info):
         print(
             f"Python {version_text(sys.version_info)} was found, "
-            "but Soil MIR Studio requires Python 3.10 or newer."
+            "but Soil MIR Studio requires Python 3.11 or newer."
         )
         return 1
 

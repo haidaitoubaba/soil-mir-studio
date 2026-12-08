@@ -17,9 +17,9 @@ SPEC.loader.exec_module(LAUNCHER)
 
 
 def test_launcher_version_check():
-    assert LAUNCHER.version_is_supported((3, 10, 0))
+    assert LAUNCHER.version_is_supported((3, 11, 0))
     assert LAUNCHER.version_is_supported((3, 12, 1))
-    assert not LAUNCHER.version_is_supported((3, 9, 18))
+    assert not LAUNCHER.version_is_supported((3, 10, 18))
 
 
 def test_launcher_uses_platform_specific_virtualenv_python(tmp_path: Path):
@@ -65,7 +65,7 @@ def test_platform_wrappers_delegate_to_shared_launcher():
 
 def test_windows_batch_version_check_uses_literal_comparison():
     batch = (ROOT / "run_app.bat").read_text(encoding="utf-8")
-    assert "sys.version_info >= (3, 10)" in batch
+    assert "sys.version_info >= (3, 11)" in batch
     assert "^>=" not in batch
 
 

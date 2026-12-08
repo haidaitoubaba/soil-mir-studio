@@ -3,6 +3,9 @@
 A local-first Streamlit app for soil MIR data import, spectral QC, PLSR calibration and validation,
 model export, and prediction.
 
+Choose **System**, **Light**, or **Dark** under **⋮ → Settings → Theme**.
+The app follows your system appearance by default, including the Cleanup workbench.
+
 ## Spectra sources and replicate QC
 
 Choose a local folder containing Bruker OPUS files, CSV spectra, PerkinElmer `.sp` files, or a
@@ -193,7 +196,7 @@ closed.
 ## Cross-platform launchers
 
 The environment/bootstrap logic now lives in `scripts/launch_app.py` and is shared across platforms.
-It verifies Python 3.10+, creates or repairs a project-local `.venv`, reports first-run dependency
+It verifies Python 3.11+, creates or repairs a project-local `.venv`, reports first-run dependency
 installation progress, installs/updates dependencies when `pyproject.toml` changes, and starts
 Streamlit.
 
@@ -241,7 +244,7 @@ The [latest GitHub release](https://github.com/haidaitoubaba/soil-mir-studio/rel
 - macOS: extract the `-mac.tar.gz` archive and open `run_app.command`.
 - Windows: extract the `-windows.zip` archive and open `run_app.bat`.
 
-Both remain local-first Python distributions that require Python 3.10+ and
+Both remain local-first Python distributions that require Python 3.11+ and
 first-launch internet access. The macOS archive is not a signed/notarized `.app`;
 the Windows archive is not a native installer. Representative Windows and macOS
 manual acceptance checks are described in `WINDOWS_RELEASE_CHECKLIST.md` and

@@ -10,7 +10,7 @@ echo.
 
 if defined PYTHON_BIN goto custom_python
 if exist "%ROOT%.venv\Scripts\python.exe" (
-    "%ROOT%.venv\Scripts\python.exe" -c "import sys; raise SystemExit(sys.version_info < (3, 10))" >nul 2>&1
+    "%ROOT%.venv\Scripts\python.exe" -c "import sys; raise SystemExit(sys.version_info < (3, 11))" >nul 2>&1
     if not errorlevel 1 goto project_python
 )
 
@@ -20,7 +20,7 @@ if not errorlevel 1 goto try_py
 goto try_python
 
 :try_py
-py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
+py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
 if errorlevel 1 goto try_python
 py -3 "%ROOT%scripts\launch_app.py"
 set "EXIT_CODE=%ERRORLEVEL%"
@@ -29,7 +29,7 @@ goto finish
 :try_python
 where python >nul 2>&1
 if errorlevel 1 goto missing_python
-python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
+python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
 if errorlevel 1 goto unsupported_python
 python "%ROOT%scripts\launch_app.py"
 set "EXIT_CODE=%ERRORLEVEL%"
@@ -47,12 +47,12 @@ goto finish
 
 :missing_python
 echo Python 3 was not found.
-echo Install Python 3.10 or newer, then reopen run_app.bat.
+echo Install Python 3.11 or newer, then reopen run_app.bat.
 pause
 exit /b 1
 
 :unsupported_python
-echo Python was found, but Soil MIR requires Python 3.10 or newer.
+echo Python was found, but Soil MIR requires Python 3.11 or newer.
 echo Install a supported Python version, then reopen run_app.bat.
 pause
 exit /b 1

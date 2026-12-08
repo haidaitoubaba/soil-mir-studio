@@ -62,7 +62,6 @@ class Workbench {
     this.stage = "PCA";
     this.selected = new Set();
     this.sort = {column: "file", ascending: true};
-    this.media = matchMedia("(prefers-color-scheme: dark)");
     this.chart = new PcaChart(this.el("pca-chart"), this.el("tooltip"),
       (files, clear) => this.toggleSelection(files, clear));
     this.bind();
@@ -92,20 +91,6 @@ class Workbench {
       settings.hidden = !settings.hidden;
       this.el("settings-button").setAttribute("aria-expanded", String(!settings.hidden));
     });
-    const appearance = this.el("appearance");
-    appearance.value = localStorage.getItem("mir-cleanup-pca-theme") || "light";
-    const theme = () => {
-      this.root.dataset.theme = appearance.value === "system"
-        ? (this.media.matches ? "night" : "light") : appearance.value;
-      this.chart.draw();
-    };
-    appearance.onchange = () => {
-      localStorage.setItem("mir-cleanup-pca-theme", appearance.value);
-      theme();
-    };
-    this.media.addEventListener("change", theme);
-    theme();
-
     for (const id of ["pc-x", "pc-y", "scale", "colour", "subset", "mode"]) {
       this.el(id).onchange = () => this.refreshView();
     }
@@ -117,7 +102,15 @@ class Workbench {
     click("save-plot", () => {
       this.showTab("plot");
       const anchor = document.createElement("a");
-      anchor.href = this.chart.canvas.toDataURL("image/png");
+      const theme = this.root.dataset.theme;
+      try {
+        this.root.dataset.theme = "light";
+        this.chart.draw();
+        anchor.href = this.chart.canvas.toDataURL("image/png");
+      } finally {
+        this.root.dataset.theme = theme;
+        this.chart.draw();
+      }
       anchor.download = this.property + (this.stage === "PCA" ? "-PCA.png" : "-Half-" + this.stage + ".png");
       anchor.click();
     });
@@ -210,6 +203,16 @@ class Workbench {
 
   update(data, sendEvent, setStateValue) {
     this.setStateValue = setStateValue;
+    this.sendEvent = sendEvent;
+    // Streamlit refreshes the component on a theme change without rerunning Python.
+    const scheme = getComputedStyle(this.root.parentElement).colorScheme;
+    const theme = (scheme === "normal" ? data.theme : scheme) === "dark" ? "dark" : "light";
+    const themeChanged = this.root.dataset.theme !== theme;
+    this.root.dataset.theme = theme;
+    if (this.data === data) {
+      if (themeChanged) this.chart.draw();
+      return;
+    }
     if (!this.data) {
       const {newSession = {}, autoOutput = "", dialogs = {}} = data.pathDrafts ?? {};
       for (const field of this.newSession.fields) this.el("new-" + field).value = newSession[field] ?? "";
@@ -218,7 +221,6 @@ class Workbench {
     }
     const switchingSession = this.openRevision !== data.openRevision;
     this.data = data;
-    this.sendEvent = sendEvent;
     this.busy = false;
     this.openRevision = data.openRevision;
     const hasSession = data.mode === "desktop";
