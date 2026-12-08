@@ -9,7 +9,7 @@ from soil_mir.qc import Criteria, Scan
 from soil_mir.services import qc_manifest, spectral_qc
 from soil_mir.services.qc_manifest import (
     ExpectedGuess, build_manifest, detect_expected, resolve_expected, review_matches_inputs,
-    split_instruments,
+    split_settings,
 )
 from soil_mir.ui_navigation import section_key
 from test_cross_instrument_qc import PE_AXIS, _batch, _mixed, _signal
@@ -45,8 +45,8 @@ def test_detect_expected_single_instrument(distribution, target, consistent):
 
 
 @pytest.mark.parametrize(("suffix", "instrument"), [("0", "Bruker"), ("csv", "CSV")])
-def test_detect_expected_split_instruments(suffix, instrument):
-    groups = split_instruments({"X": _scans("X", 3, suffix) + _scans("X", 2, "sp")})
+def test_detect_expected_split_settings(suffix, instrument):
+    groups = split_settings({"X": _scans("X", 3, suffix) + _scans("X", 2, "sp")})
     assert detect_expected(groups) == {
         instrument: ExpectedGuess(3, True, {3: 1}),
         "PerkinElmer": ExpectedGuess(2, True, {2: 1}),
@@ -58,7 +58,7 @@ def test_detect_expected_empty():
 
 
 def test_resolve_expected_precedence():
-    groups = split_instruments({
+    groups = split_settings({
         "Mapped": _scans("Mapped", 3) + _scans("Mapped", 2, "sp"),
         "Edited": _scans("Edited", 3, "sp"),
         "Other": _scans("Other", 2, "sp"),

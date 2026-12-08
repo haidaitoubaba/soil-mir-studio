@@ -9,7 +9,6 @@ import hashlib
 import json
 import shutil
 from collections import Counter, defaultdict
-from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -20,7 +19,10 @@ from soil_mir import __version__
 from soil_mir.quick_compare import read_scan_weights
 from soil_mir.qc import (
     LEGACY_PEARSON_VERSION, QUICK_COMPARE_VERSION, Criteria, Scan, group_filenames,
-    group_issues, validate_expected,
+    group_issues, pattern_has_setting, validate_expected,
+)
+from soil_mir.setting_tags import (
+    BRUKER, CSV_SOURCE, PERKINELMER, detect_tags, setting_label, setting_sort_key, split_setting,
 )
 
 SCHEMA = 2
@@ -79,27 +81,24 @@ def _mapping_expectations(mapping):
 def resolve_expected(
     groups, expected=3, mapping=None, expected_overrides=None, instrument_expected=None,
 ):
-    """Apply instrument defaults, mapping plans and explicit per-sample edits in order."""
+    """Apply setting defaults, mapping plans and explicit per-sample edits in order."""
     validate_expected(expected)
-    instrument_targets = instrument_expected or {}
-    for count in instrument_targets.values():
+    setting_targets = instrument_expected or {}
+    for count in setting_targets.values():
         validate_expected(count)
     plans = _mapping_expectations(mapping)
     for sample, count in (expected_overrides or {}).items():
         if sample not in groups:
             raise ValueError(f"Expected replicates override refers to an absent sample: {sample}")
         validate_expected(count)
-    # An instrument group inherits the mapping plan of its physical sample.
+    # A setting group inherits the mapping plan of its physical sample.
     resolved = {}
     for sample, scans in groups.items():
-        fallback = instrument_targets.get(group_instrument(sample), expected)
+        fallback = setting_targets.get(group_setting(sample), expected)
         physical = scans[0].sample if scans else sample
         resolved[sample] = plans.get(sample, plans.get(physical, fallback))
     resolved.update(expected_overrides or {})
     return resolved
-
-
-BRUKER, PERKINELMER, CSV_SOURCE = "Bruker", "PerkinElmer", "CSV"
 
 
 def scan_instrument(name):
@@ -110,40 +109,33 @@ def scan_instrument(name):
     return BRUKER if suffix[1:].isdigit() else CSV_SOURCE
 
 
-def group_instrument(key: str) -> str | None:
-    """Read the instrument suffix attached by split_instruments."""
-    for instrument in (BRUKER, PERKINELMER, CSV_SOURCE):
-        if key.endswith(f" [{instrument}]"):
-            return instrument
+def group_setting(key: str) -> str | None:
+    """Read a recognized setting from a split QC group key."""
+    _, delimiter, label = key.rpartition(" [")
+    if delimiter and label.endswith("]"):
+        label = label[:-1]
+        if split_setting(label)[0] in (BRUKER, PERKINELMER, CSV_SOURCE):
+            return label
     return None
 
 
-def _splits_instruments(kinds: Iterable[str]) -> bool:
-    kinds = set(kinds)
-    return PERKINELMER in kinds and len(kinds) > 1
+def batch_settings(batch) -> list[str]:
+    settings = {group_setting(key) for key, scans in batch.groups.items()
+                if scans and key != scans[0].sample}
+    return sorted(settings - {None}, key=setting_sort_key)
 
 
-def batch_instruments(batch) -> list[str]:
-    """Return the instrument choices for a batch with split QC groups."""
-    kinds = {scan_instrument(scan.filename)
-             for scans in batch.groups.values() for scan in scans}
-    return sorted(kinds) if _splits_instruments(kinds) else []
-
-
-def split_instruments(groups):
-    """Keep replicate QC within one instrument when PerkinElmer scans join other formats.
-
-    Without PerkinElmer .sp scans, or with .sp scans only, groups are returned unchanged.
-    """
-    kinds = {scan.filename: scan_instrument(scan.filename)
-             for scans in groups.values() for scan in scans}
-    if not _splits_instruments(kinds.values()):
+def split_settings(groups):
+    labels = {scan.filename: setting_label(scan_instrument(scan.filename), scan.tag)
+              for scans in groups.values() for scan in scans}
+    settings = {split_setting(label) for label in set(labels.values())}
+    if len(settings) < 2 or not any(i == PERKINELMER or tag for i, tag in settings):
         return groups
-    split = {}
+    split = defaultdict(list)
     for sample, scans in groups.items():
         for scan in scans:
-            split.setdefault(f"{sample} [{kinds[scan.filename]}]", []).append(scan)
-    return split
+            split[f"{sample} [{labels[scan.filename]}]"].append(scan)
+    return dict(split)
 
 
 class ExpectedGuess(NamedTuple):
@@ -154,28 +146,34 @@ class ExpectedGuess(NamedTuple):
 
 def detect_expected(groups: dict[str, list[Scan]]) -> dict[str | None, ExpectedGuess]:
     """Estimate the planned count from observed sample groups."""
-    split = _splits_instruments(
-        scan_instrument(scan.filename) for scans in groups.values() for scan in scans
-    )
     distributions: dict[str | None, Counter[int]] = defaultdict(Counter)
-    for scans in groups.values():
-        if split and not scans:
-            continue
-        instrument = scan_instrument(scans[0].filename) if split else None
-        distributions[instrument][len(scans)] += 1
+    for key, scans in groups.items():
+        setting = group_setting(key) if scans and key != scans[0].sample else None
+        distributions[setting][len(scans)] += 1
     guesses = {}
-    for instrument, counts in distributions.items():
+    for setting, counts in distributions.items():
         ranked = sorted(counts, key=lambda count: (counts[count], count), reverse=True)
         mode = ranked[0]
         runner_up = counts[ranked[1]] if len(ranked) > 1 else 0
         consistent = mode >= 2 and runner_up < counts[mode] and runner_up * 5 < sum(counts.values())
-        guesses[instrument] = ExpectedGuess(max(2, mode), consistent, dict(counts))
+        guesses[setting] = ExpectedGuess(max(2, mode), consistent, dict(counts))
     return guesses
 
 
-def resolve_groups(names, pattern, mapping=None, *, embedded=None):
+def resolve_groups(names, pattern, mapping=None, *, embedded=None, disabled_tags=()):
     groups, unmatched, detected = _resolve_groups(names, pattern, mapping, embedded=embedded)
-    return split_instruments(groups), unmatched, detected
+    if mapping is None and not pattern_has_setting(pattern):
+        groups, _ = detect_tags(groups, disabled=disabled_tags)
+    return split_settings(groups), unmatched, detected
+
+
+def tag_candidates(names, pattern, mapping=None, *, embedded=None) -> dict[str, int]:
+    if mapping is not None:
+        return {}
+    groups, _, _ = _resolve_groups(names, pattern, embedded=embedded)
+    if pattern_has_setting(pattern):
+        return dict(Counter(scan.tag for scans in groups.values() for scan in scans if scan.tag))
+    return detect_tags(groups)[1]
 
 
 def _resolve_groups(names, pattern, mapping=None, *, embedded=None):
@@ -272,6 +270,7 @@ def input_settings(batch):
         "expected": batch.expected, "lower": batch.lower, "upper": batch.upper,
         **({"instrument_expected": batch.instrument_expected}
            if batch.instrument_expected is not None else {}),
+        **({"disabled_tags": sorted(batch.disabled_tags)} if batch.disabled_tags else {}),
         **({"expected_overrides": batch.expected_overrides} if batch.expected_overrides else {}),
         "exclude_co2": batch.exclude_co2, "regions": [list(r) for r in batch.regions],
         "mapping": batch.mapping, "opus_axis_mode": "native_npt",
@@ -289,11 +288,13 @@ def review_matches_inputs(payload, batch):
     if saved != current:
         return False
     groups = {
-        scan.filename: (scan.sample, scan.replicate, scan.well)
+        scan.filename: (scan.sample, scan.replicate, scan.well, scan.tag)
         for scans in batch.groups.values() for scan in scans
     }
-    old = {name: (row["sample"], row.get("replicate") or 0, row.get("well") or "")
-           for name, row in payload["groups"].items()}
+    old = {
+        name: (row["sample"], row.get("replicate") or 0, row.get("well") or "", row.get("tag", ""))
+        for name, row in payload["groups"].items()
+    }
     return old == groups
 
 
@@ -501,11 +502,11 @@ def export_decision_spectra(batch, tables, decisions, choices, destination, crit
 
 
 def review_selection(batch, tables, decisions, *, freeze=False,
-                     min_retained=2, allow_single=False, instrument=None):
-    instruments = batch_instruments(batch)
-    if ((instrument is not None and instrument not in instruments)
-            or (freeze and instruments and instrument is None)):
-        raise ValueError("Choose the instrument to use for calibration.")
+                     min_retained=2, allow_single=False, setting=None):
+    available_settings = batch_settings(batch)
+    if ((setting is not None and setting not in available_settings)
+            or (freeze and available_settings and setting is None)):
+        raise ValueError("Choose the setting to use for calibration.")
     names = {row[0] for row in batch.inventory}
     if set(decisions) - names:
         raise ValueError("Review contains files outside the batch.")
@@ -515,17 +516,20 @@ def review_selection(batch, tables, decisions, *, freeze=False,
             raise ValueError(f"Invalid review decision for {name}")
         if not isinstance(decision.get("reason", ""), str):
             raise ValueError(f"Invalid review reason for {name}")
-    groups = {scan.filename: {"sample": scan.sample,
-                             "replicate": scan.replicate if scan.replicate > 0 else None,
-                             "well": scan.well}
-              for scans in batch.groups.values() for scan in scans}
+    groups = {
+        scan.filename: {
+            "sample": scan.sample, "replicate": scan.replicate if scan.replicate > 0 else None,
+            "well": scan.well, **({"tag": scan.tag} if scan.tag else {}),
+        }
+        for scans in batch.groups.values() for scan in scans
+    }
     group_of = {scan.filename: key for key, scans in batch.groups.items() for scan in scans}
     statuses = dict(zip(tables["Sample QC"].get("Sample ID", []),
                         tables["Sample QC"].get("Sample QC", [])))
     file_status = dict(zip(tables["File QC"]["File Name"], tables["File QC"]["File Diagnosis"]))
     retained, excluded, pending, not_included = [], [], [], []
     for name in sorted(names):
-        if instrument is not None and scan_instrument(name) != instrument:
+        if setting is not None and group_setting(group_of.get(name, "")) != setting:
             not_included.append(name)
             continue
         decision = decisions.get(name, {})
@@ -542,8 +546,8 @@ def review_selection(batch, tables, decisions, *, freeze=False,
         else:
             pending.append(name)
     counts = {
-        key: 0 for key, scans in batch.groups.items()
-        if instrument is None or any(scan_instrument(scan.filename) == instrument for scan in scans)
+        key: 0 for key in batch.groups
+        if setting is None or group_setting(key) == setting
     }
     for name in retained:
         counts[group_of[name]] += 1
@@ -601,16 +605,16 @@ def review_selection(batch, tables, decisions, *, freeze=False,
         "retained_counts": counts, "min_retained": min_retained,
         "single_exceptions": single_exceptions,
     }
-    if instruments:
-        selection.update(instrument=instrument, not_included=not_included)
+    if available_settings:
+        selection.update(setting=setting, not_included=not_included)
     return groups, selection
 
 
 def build_manifest(batch, criteria, tables, decisions, *, freeze=False,
-                   min_retained=2, allow_single=False, instrument=None):
+                   min_retained=2, allow_single=False, setting=None):
     groups, selection = review_selection(
         batch, tables, decisions, freeze=freeze,
-        min_retained=min_retained, allow_single=allow_single, instrument=instrument,
+        min_retained=min_retained, allow_single=allow_single, setting=setting,
     )
     payload = {
         "schema": SCHEMA, "software_version": __version__,
