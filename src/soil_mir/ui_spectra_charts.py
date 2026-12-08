@@ -1,25 +1,32 @@
-"""Data and Altair charts for the Spectral QC Diagnostics display."""
+"""Data and Plotly figures for the Spectral QC Diagnostics display."""
 from collections.abc import Iterable, Mapping
 from itertools import combinations
 
-import altair as alt
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 from soil_mir.qc import pair_metrics
 from soil_mir.services.metric_guide import REGION_NOTES
 
 WAVENUMBER_TITLE = "Wavenumber (cm⁻¹)"
-ZOOM_CAPTION = "Scroll to zoom, drag to pan, and double-click to reset."
+ZOOM_CAPTION = (
+    "Drag a box to zoom in, scroll or use the + and − buttons to zoom, "
+    "drag with the pan tool to move, and double-click to reset."
+)
+PLOTLY_CONFIG = {
+    "displayModeBar": True, "scrollZoom": True, "doubleClick": "reset+autosize",
+    "displaylogo": False, "modeBarButtonsToRemove": ["select2d", "lasso2d"],
+}
 INSTRUMENT_COLORS = {"Bruker": "#1F77B4", "PerkinElmer": "#FF7F0E"}
 TABLEAU_10 = (
     "#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
     "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF",
 )
-REPLICATE_DASHES = ([1, 0], [6, 3], [1, 3], [6, 3, 1, 3])
+REPLICATE_DASHES = ("solid", "dash", "dot", "dashdot")
 SAMPLE_AVERAGE = "Quick Compare sample average"
 RANGE_STATS_MIN_POINTS = 10
-Y_AXIS_MIN_EXTENT = 64
 
 WavenumberRange = tuple[float, float]
 
@@ -142,125 +149,101 @@ def region_ranges(
     return options
 
 
-# Legends sit below the plot so paired charts keep the same plot width and long
-# file names are not cut off.
-def _bottom_legend() -> alt.Legend:
-    return alt.Legend(orient="bottom", direction="vertical", columns=2, labelLimit=0)
-
-
-def _zoom() -> alt.Parameter:
-    return alt.selection_interval(name="zoom", bind="scales", clear="dblclick")
-
-
-def _spectra_chart(
-    frame: pd.DataFrame,
-    title: str,
-    unit: str,
-    *,
-    color: alt.Color | alt.ColorValue,
-    dash: alt.StrokeDash | dict[str, object] | None = None,
-    suspect: str | None = None,
-    zero: bool = False,
-    theme_text: bool = False,
-) -> alt.LayerChart:
-    base = alt.Chart(frame).encode(
-        x=alt.X("Wavenumber:Q", title=WAVENUMBER_TITLE,
-                scale=alt.Scale(reverse=True, zero=False, nice=False)),
-        # A fixed minimum width for the value axis keeps stacked plots aligned.
-        y=alt.Y("Value:Q", title=unit, scale=alt.Scale(zero=False),
-                axis=alt.Axis(minExtent=Y_AXIS_MIN_EXTENT)),
+def _spectra_figure(
+    overlay_title: str, difference_title: str, difference: pd.DataFrame | None,
+    unit: str, legend_title: str,
+) -> go.Figure:
+    paired = difference is not None and not difference.empty
+    rows = 2 if paired else 1
+    fig = make_subplots(
+        rows=rows, cols=1, shared_xaxes=True, vertical_spacing=0.08,
+        row_heights=[0.55, 0.45] if paired else [1],
+        subplot_titles=(overlay_title, difference_title) if paired else (overlay_title,),
     )
-    lines = base.mark_line(clip=True, strokeWidth=1.5).encode(
-        detail="File:N",
-        color=color,
+    fig.update_layout(
+        height=720 if paired else 420, dragmode="zoom", hovermode="x unified",
+        legend=dict(title_text=legend_title, orientation="h", x=0, y=-0.15, yanchor="top"),
     )
-    if dash is not None:
-        lines = lines.encode(strokeDash=dash)
-    if suspect:
-        lines = lines.encode(strokeWidth=alt.condition(
-            alt.datum.File == suspect, alt.value(3), alt.value(1.5),
-        ))
-    # A line path represents a whole file. Point marks give each reading its own tooltip.
-    tooltips = base.mark_point(clip=True, opacity=0, size=40).encode(tooltip=[
-        alt.Tooltip("File:N"),
-        alt.Tooltip("Wavenumber:Q", title=WAVENUMBER_TITLE, format=".5g"),
-        alt.Tooltip("Value:Q", title=unit, format=".5g"),
-    ])
-    single_points = frame.loc[~frame["File"].duplicated(keep=False), "File"].tolist()
-    if single_points:
-        tooltips = tooltips.encode(
-            color=color,
-            opacity=alt.condition(
-                alt.FieldOneOfPredicate(field="File", oneOf=single_points),
-                alt.value(1), alt.value(0),
-            ),
-        )
-    layers = [lines.add_params(_zoom()), tooltips]
-    if zero:
-        rule = alt.Chart().mark_rule(color="#808080", strokeDash=[5, 3], clip=True)
-        layers.insert(0, rule.encode(y=alt.datum(0)))
-    chart = alt.layer(*layers).properties(title=title)
-    if theme_text:
-        # SVG inherits the app's currentColor. Vega's Canvas renderer does not.
-        chart = chart.properties(usermeta={"embedOptions": {"renderer": "svg"}})
-    return chart
+    fig.update_xaxes(autorange="reversed", showticklabels=True, hoverformat=".5g")
+    fig.update_xaxes(title_text=WAVENUMBER_TITLE, row=rows, col=1)
+    fig.update_yaxes(title_text=unit, row=1, col=1)
+    if paired:
+        fig.update_yaxes(title_text=f"Difference: {unit}", row=2, col=1)
+        fig.add_hline(y=0, line_dash="dash", line_color="#808080", row=2, col=1,
+                      exclude_empty_subplots=False)
+    return fig
 
 
-def cross_overlay_chart(
-    frame: pd.DataFrame, title: str, unit: str, instruments: Mapping[str, str],
-) -> alt.LayerChart:
-    replicates = {
-        name: REPLICATE_DASHES[index % len(REPLICATE_DASHES)]
-        for instrument in INSTRUMENT_COLORS
-        for index, name in enumerate(n for n in instruments if instruments[n] == instrument)
-    }
-    return _spectra_chart(
-        frame.assign(Instrument=frame["File"].map(instruments)), title, unit,
-        color=alt.Color("Instrument:N", legend=_bottom_legend(), scale=alt.Scale(
-            domain=list(INSTRUMENT_COLORS), range=list(INSTRUMENT_COLORS.values()),
-        )),
-        dash=alt.StrokeDash("File:N", legend=None, scale=alt.Scale(
-            domain=list(replicates), range=list(replicates.values()),
-        )),
+def _spectrum(
+    points: pd.DataFrame, filename: str, color: str, *, dash: str = "solid",
+    width: float = 1.5, **legend,
+) -> go.Scatter:
+    return go.Scatter(
+        x=points["Wavenumber"].tolist(), y=points["Value"].tolist(),
+        mode="lines+markers" if len(points) == 1 else "lines",
+        line=dict(color=color, dash=dash, width=width), meta=filename,
+        hovertemplate="%{meta}: %{y:.5g}<extra></extra>", **legend,
     )
 
 
-def sample_overlay_chart(
-    frame: pd.DataFrame, title: str, unit: str, filenames: list[str], suspect: str | None,
-) -> alt.LayerChart:
+def cross_instrument_figure(
+    overlay: pd.DataFrame, difference: pd.DataFrame | None, sample: str, method: str,
+    unit: str, instruments: Mapping[str, str], *, dark: bool,
+) -> go.Figure:
+    fig = _spectra_figure(
+        f"{sample} — Bruker and PerkinElmer scans ({method})",
+        f"{sample} — Bruker mean minus PerkinElmer mean ({method})",
+        difference, unit, "Instrument",
+    )
+    files = overlay.groupby("File", sort=False)
+    for instrument, color in INSTRUMENT_COLORS.items():
+        names = (name for name in instruments if instruments[name] == instrument)
+        show_legend = True
+        for index, name in enumerate(names):
+            if name in files.groups:
+                trace = _spectrum(
+                    files.get_group(name), name, color,
+                    dash=REPLICATE_DASHES[index % len(REPLICATE_DASHES)], name=instrument,
+                    legend="legend", legendgroup=instrument, showlegend=show_legend,
+                )
+                fig.add_trace(trace, row=1, col=1)
+                show_legend = False
+    if difference is not None and not difference.empty:
+        name = difference["File"].iloc[0]
+        fig.add_trace(_spectrum(difference, name, "#E4ECE8" if dark else "#263238",
+                                name=name, showlegend=False), row=2, col=1)
+    return fig
+
+
+def sample_figure(
+    overlay: pd.DataFrame, difference: pd.DataFrame | None, method: str, unit: str,
+    filenames: list[str], suspect: str | None, *, dark: bool,
+) -> go.Figure:
+    fig = _spectra_figure(f"Spectral overlay — {method}", f"Pairwise difference — {method}",
+                          difference, unit, "File")
     colors = {name: TABLEAU_10[i % len(TABLEAU_10)] for i, name in enumerate(filenames)}
-    colors[SAMPLE_AVERAGE] = "currentColor"
-    shown = {name: colors[name] for name in frame["File"].unique()}
-    return _spectra_chart(
-        frame, title, unit, suspect=suspect, theme_text=SAMPLE_AVERAGE in shown,
-        color=alt.Color("File:N", legend=_bottom_legend(),
-                        scale=alt.Scale(domain=list(shown), range=list(shown.values()))),
-        dash=alt.condition(alt.datum.File == SAMPLE_AVERAGE, alt.value([6, 3]), alt.value([1, 0])),
-    )
+    colors[SAMPLE_AVERAGE] = "#E4ECE8" if dark else "#263238"
+    for name, points in overlay.groupby("File", sort=False):
+        fig.add_trace(_spectrum(
+            points, name, colors[name], dash="dash" if name == SAMPLE_AVERAGE else "solid",
+            width=3 if name == suspect else 1.5, name=name, legend="legend", showlegend=True,
+        ), row=1, col=1)
+    if difference is not None and not difference.empty:
+        fig.update_layout(legend2=dict(title_text="Difference", orientation="h",
+                                       x=0, y=-0.30, yanchor="top"))
+        for index, (name, points) in enumerate(difference.groupby("File", sort=False)):
+            fig.add_trace(_spectrum(points, name, TABLEAU_10[index % len(TABLEAU_10)],
+                                    name=name, legend="legend2", showlegend=True), row=2, col=1)
+    return fig
 
 
-def difference_chart(
-    frame: pd.DataFrame, title: str, unit: str, *, by_file: bool = False,
-) -> alt.LayerChart:
-    color = (
-        alt.Color("File:N", legend=_bottom_legend(), scale=alt.Scale(range=list(TABLEAU_10)))
-        if by_file else alt.ColorValue("currentColor")
-    )
-    return _spectra_chart(
-        frame, title, f"Difference: {unit}", color=color, zero=True, theme_text=not by_file,
-    )
-
-
-def histogram_chart(values: pd.Series, metric: str) -> alt.Chart:
+def histogram_chart(values: pd.Series, metric: str) -> go.Figure:
     counts, edges = np.histogram(values, bins=min(20, len(values)))
-    frame = pd.DataFrame({"Lower": edges[:-1], "Upper": edges[1:], "Samples": counts})
-    return alt.Chart(frame).mark_bar(clip=True).encode(
-        x=alt.X("Lower:Q", title=metric, bin="binned", scale=alt.Scale(zero=False)),
-        x2="Upper:Q",
-        y=alt.Y("Samples:Q", axis=alt.Axis(tickMinStep=1)),
-        tooltip=[
-            alt.Tooltip("Lower:Q", title=f"{metric} from", format=".5g"),
-            alt.Tooltip("Upper:Q", title="To", format=".5g"),
-            alt.Tooltip("Samples:Q"),
-        ],
-    ).add_params(_zoom())
+    fig = go.Figure(go.Bar(
+        x=((edges[:-1] + edges[1:]) / 2).tolist(), width=np.diff(edges).tolist(),
+        y=counts.tolist(), customdata=list(zip(edges[:-1], edges[1:])),
+        hovertemplate="%{customdata[0]:.5g}–%{customdata[1]:.5g}: %{y} samples<extra></extra>",
+    ))
+    fig.update_layout(dragmode="zoom", hovermode="x unified", xaxis_title=metric,
+                      yaxis=dict(title_text="Samples", dtick=1 if counts.max() < 10 else None))
+    return fig

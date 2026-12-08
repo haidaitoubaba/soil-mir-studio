@@ -326,7 +326,6 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     import json
     from pathlib import Path
 
-    import pyarrow as pa
     from pe_sp_fixture import write_pe_sp
     from streamlit.testing.v1 import AppTest
 
@@ -370,23 +369,24 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     assert not app.exception
 
     def plotted_axes():
-        charts = app.get("vega_lite_chart")
-        assert len(charts) == 6
-        assert not app.get("imgs")
+        charts = app.get("plotly_chart")
+        assert len(charts) == 4
+        assert not app.get("arrow_vega_lite_chart") and not app.get("vega_lite_chart")
         axes = {}
         for chart in charts:
             assert chart.proto.theme == "streamlit"
+            config = json.loads(chart.proto.config)
+            assert config["scrollZoom"] and config["displayModeBar"]
+            assert config["doubleClick"] == "reset+autosize"
             spec = json.loads(chart.proto.spec)
-            assert spec["params"][0]["bind"] == "scales"
-            assert spec["params"][0]["select"]["clear"] == "dblclick"
-            if "title" not in spec:
+            if spec["data"][0]["type"] == "bar":
                 continue
-            lines = next(layer for layer in spec["layer"] if layer["mark"]["type"] == "line")
-            assert lines["encoding"]["x"]["scale"]["reverse"]
-            for dataset in chart.proto.datasets:
-                frame = pa.ipc.open_stream(dataset.data.data).read_pandas()
-                if "Wavenumber" in frame:
-                    axes[spec["title"]] = frame["Wavenumber"]
+            layout = spec["layout"]
+            assert layout["xaxis"]["matches"] == "x2"
+            for annotation, xaxis in zip(layout["annotations"], ("x", "x2"), strict=True):
+                axes[annotation["text"]] = pd.Series([
+                    x for trace in spec["data"] if trace["xaxis"] == xaxis for x in trace["x"]
+                ])
         assert len(axes) == 4
         return axes
 
@@ -421,11 +421,11 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     main_tables = [frame for frame in tables if not is_range_stats(frame)]
     full_stats = [frame for frame in tables if is_range_stats(frame)]
     elements = list(app.main)
-    chart_positions = [i for i, node in enumerate(elements) if node.type == "vega_lite_chart"]
+    chart_positions = [i for i, node in enumerate(elements) if node.type == "plotly_chart"]
     table_positions = [i for i, node in enumerate(elements)
                        if node.type == "dataframe" and is_range_stats(node.value)]
-    assert chart_positions[3] < table_positions[0] < chart_positions[4]
-    assert chart_positions[5] < table_positions[1]
+    assert chart_positions[2] < table_positions[0] < chart_positions[3]
+    assert chart_positions[3] < table_positions[1]
     assert full_stats[0]["Pairs"].tolist() == [6, 3, 1]
     assert any(m.value.startswith("Cross ÷ replicate NRMSE in this range: ") for m in app.markdown)
     cross_charts = {name for name in full_axes if name.startswith("NSDA-1")}
@@ -460,6 +460,15 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     stats = [element.value for element in app.dataframe if is_range_stats(element.value)]
     assert stats[1][["File A", "File B"]].to_numpy().tolist() == [visible]
     assert "Mean difference (preprocessed units)" in stats[1]
+
+    next(w for w in app.multiselect if w.label == "Show spectra").set_value(visible[:1]).run()
+    assert not app.exception
+    sample = json.loads(app.get("plotly_chart")[-1].proto.spec)
+    assert "xaxis2" not in sample["layout"] and len(sample["data"]) == 1
+    assert any("Pairwise difference needs two selected spectra" in w.value for w in app.info)
+    next(w for w in app.multiselect if w.label == "Show spectra").set_value([]).run()
+    assert not app.exception and len(app.get("plotly_chart")) == 3
+    assert any("No points from the selected spectra" in w.value for w in app.info)
 
 
 def test_ratio_bands_edges_and_help():

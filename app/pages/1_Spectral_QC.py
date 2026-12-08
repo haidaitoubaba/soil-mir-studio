@@ -17,9 +17,9 @@ from soil_mir.ui_qc_source import (
     default_qc_output, effective_directory, guard_source, invalidate_source, source_mode,
 )
 from soil_mir.ui_spectra_charts import (
-    SAMPLE_AVERAGE, ZOOM_CAPTION, WavenumberRange, clip_spectra, cross_overlay_chart,
-    difference_chart, histogram_chart, range_cross_summary, range_pair_stats, region_ranges,
-    sample_overlay_chart, spectra_frame,
+    PLOTLY_CONFIG, SAMPLE_AVERAGE, ZOOM_CAPTION, WavenumberRange, clip_spectra,
+    cross_instrument_figure, histogram_chart, range_cross_summary, range_pair_stats,
+    region_ranges, sample_figure, spectra_frame,
 )
 from soil_mir.ui_state import (
     browse_button, remember_widget, request_section, reset_remembered, section_navigation,
@@ -300,14 +300,13 @@ def show_cross_instrument_plots(data):
     if overlay.empty:
         st.info("No measured points in this wavenumber range.")
     else:
-        st.altair_chart(cross_overlay_chart(
-            overlay, f"{sample} — Bruker and PerkinElmer scans ({method})", unit, instruments,
-        ), theme="streamlit")
         mean = clip_spectra(spectra_frame({"Bruker mean − PerkinElmer mean": (axis, difference)}),
                             bounds)
-        st.altair_chart(difference_chart(
-            mean, f"{sample} — Bruker mean minus PerkinElmer mean ({method})", unit,
-        ), theme="streamlit")
+        fig = cross_instrument_figure(overlay, mean, sample, method, unit, instruments,
+                                      dark=st.context.theme.type == "dark")
+        st.plotly_chart(fig, theme="streamlit", config=PLOTLY_CONFIG, key="qc_cross_spectra")
+        if mean.empty:
+            st.info("No measured points in this wavenumber range.")
         st.caption(
             f"Both plots use the wavenumber range the two instruments share "
             f"({axis.min():.0f}–{axis.max():.0f} cm⁻¹). The QC report lists the mean "
@@ -355,12 +354,7 @@ def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode)
     bounds = wavenumber_range(data.regions, full, "qc_preview_range")
     unit = display_unit(method)
     overlay = clip_spectra(frame.loc[frame["File"].isin([*visible, SAMPLE_AVERAGE])], bounds)
-    if overlay.empty:
-        st.info("No points from the selected spectra in this wavenumber range.")
-    else:
-        st.altair_chart(sample_overlay_chart(
-            overlay, f"Spectral overlay — {method}", unit, filenames, suspect,
-        ), theme="streamlit")
+    difference = None
     if processed:
         shown = {name: processed[name] for name in filenames
                  if name in visible and name in processed}
@@ -368,12 +362,14 @@ def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode)
             f"{a} - {b}": (plot_axis, shown[a] - shown[b])
             for a, b in combinations(shown, 2)
         }), bounds)
-        if difference.empty:
+    if overlay.empty:
+        st.info("No points from the selected spectra in this wavenumber range.")
+    else:
+        fig = sample_figure(overlay, difference, method, unit, filenames, suspect,
+                            dark=st.context.theme.type == "dark")
+        st.plotly_chart(fig, theme="streamlit", config=PLOTLY_CONFIG, key="qc_sample_spectra")
+        if difference is None or difference.empty:
             st.info("Pairwise difference needs two selected spectra with points in this range.")
-        else:
-            st.altair_chart(difference_chart(
-                difference, f"Pairwise difference — {method}", unit, by_file=True,
-            ), theme="streamlit")
     st.caption(ZOOM_CAPTION)
     if processed:
         stats, message = range_pair_stats(
@@ -1041,7 +1037,8 @@ elif section == "Diagnostics":
         for col, metric in [(a, min_score), (b, "Max NRMSE (%)")]:
             values = summary[metric].dropna()
             if not values.empty:
-                col.altair_chart(histogram_chart(values, metric), theme="streamlit")
+                col.plotly_chart(histogram_chart(values, metric), theme="streamlit",
+                                 config=PLOTLY_CONFIG, key=f"qc_histogram_{metric}")
         if "Cross-instrument summary" in tables:
             st.subheader("Cross-instrument comparison")
             st.caption(

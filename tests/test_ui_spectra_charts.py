@@ -1,12 +1,15 @@
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
 import pytest
 
 from soil_mir.qc import pair_metrics
 from soil_mir.services.metric_guide import REGION_NOTES
 from soil_mir.ui_spectra_charts import (
-    SAMPLE_AVERAGE, clip_spectra, cross_overlay_chart, difference_chart, range_cross_summary,
-    range_pair_stats,
-    region_ranges, sample_overlay_chart, spectra_frame,
+    PLOTLY_CONFIG, SAMPLE_AVERAGE, TABLEAU_10, WAVENUMBER_TITLE, clip_spectra,
+    cross_instrument_figure, histogram_chart, range_cross_summary, range_pair_stats,
+    region_ranges, sample_figure, spectra_frame,
 )
 
 
@@ -94,36 +97,91 @@ def test_range_stats_report_failed_pairs_and_omit_ratio_without_replicates():
     assert summary["Pairs"].tolist() == [1, 0, 0]
 
 
-def test_theme_coloured_spectra_use_svg_to_inherit_text_colour():
-    axis = np.array([600., 601.])
-    values = np.array([0.1, 0.2])
-    spectrum = spectra_frame({"File": (axis, values)})
-    average = spectra_frame({"File": (axis, values), SAMPLE_AVERAGE: (axis, values)})
-    specs = [
-        difference_chart(spectrum, "Instrument means", "Absorbance (AU)").to_dict(),
-        sample_overlay_chart(average, "Sample", "Absorbance (AU)", ["File"], None).to_dict(),
-    ]
-    for spec in specs:
-        assert spec["usermeta"]["embedOptions"]["renderer"] == "svg"
-    assert "usermeta" not in sample_overlay_chart(
-        spectrum, "Sample", "Absorbance (AU)", ["File"], None,
-    ).to_dict()
+def assert_paired_axes(fig, legend_title):
+    layout = fig.layout
+    assert layout.dragmode == "zoom" and layout.hovermode == "x unified"
+    assert layout.xaxis.autorange == layout.xaxis2.autorange == "reversed"
+    assert layout.xaxis.matches == "x2"
+    assert layout.xaxis.showticklabels and layout.xaxis2.showticklabels
+    assert layout.xaxis.title.text is None
+    assert layout.xaxis2.title.text == WAVENUMBER_TITLE
+    assert (layout.yaxis.title.text, layout.yaxis2.title.text) == ("AU", "Difference: AU")
+    assert layout.legend.title.text == legend_title
+    assert layout.legend.orientation == "h" and layout.legend.y < 0
+    zero, = layout.shapes
+    assert zero.yref == "y2" and zero.y0 == zero.y1 == 0
+    assert (zero.line.dash, zero.line.color) == ("dash", "#808080")
+    assert all(t.type == "scatter" and "%{y:.5g}" in t.hovertemplate for t in fig.data)
 
 
-def test_legends_sit_below_plots_without_truncation():
-    frame = spectra_frame({"a": (np.array([1000.0, 900.0]), np.array([1.0, 2.0])),
-                           "b": (np.array([1000.0, 900.0]), np.array([1.5, 2.5]))})
-    charts = [
-        sample_overlay_chart(frame, "t", "u", ["a", "b"], None),
-        difference_chart(frame, "t", "u", by_file=True),
-        cross_overlay_chart(frame, "t", "u", {"a": "Bruker", "b": "PerkinElmer"}),
-    ]
-    for chart in charts:
-        legends = [layer["encoding"]["color"]["legend"] for layer in chart.to_dict()["layer"]
-                   if "field" in layer.get("encoding", {}).get("color", {})]
-        assert legends
-        assert all(layer["encoding"]["y"]["axis"]["minExtent"] == 64
-                   for layer in chart.to_dict()["layer"] if "y" in layer.get("encoding", {})
-                   and "field" in layer["encoding"]["y"])
-        assert all(legend["orient"] == "bottom" and legend["labelLimit"] == 0
-                   for legend in legends)
+@pytest.mark.parametrize(("dark", "color"), [(False, "#263238"), (True, "#E4ECE8")])
+def test_cross_figure_groups_replicates_and_shares_wavenumber(dark, color):
+    instruments = {**dict.fromkeys(["a", "b", "c", "d"], "Bruker"), "e": "PerkinElmer"}
+    points = ([800, 700], [0.1, 0.2])
+    overlay = spectra_frame(dict.fromkeys(instruments, points))
+    fig = cross_instrument_figure(overlay, spectra_frame({"mean difference": points}),
+                                  "S1", "Raw Spectra", "AU", instruments, dark=dark)
+    assert_paired_axes(fig, "Instrument")
+    *scans, mean = fig.data
+    assert [t.line.color for t in scans] == ["#1F77B4"] * 4 + ["#FF7F0E"]
+    assert [t.line.dash for t in scans] == ["solid", "dash", "dot", "dashdot", "solid"]
+    assert [t.meta for t in scans] == list(instruments)
+    assert [t.name for t in scans if t.showlegend] == ["Bruker", "PerkinElmer"]
+    assert all(t.mode == "lines" and t.xaxis == "x" for t in scans)
+    assert mean.xaxis == "x2" and mean.line.color == color and not mean.showlegend
+
+
+@pytest.mark.parametrize(("dark", "color"), [(False, "#263238"), (True, "#E4ECE8")])
+def test_sample_figure_styles_files_average_and_pairwise_differences(dark, color):
+    points = ([900, 800], [1, 2])
+    overlay = spectra_frame({"b": ([900], [2]), "a": points, SAMPLE_AVERAGE: points})
+    diff = spectra_frame({"a - b": points})
+    fig = sample_figure(overlay, diff, "Raw Spectra", "AU", ["a", "b"], "b", dark=dark)
+    assert_paired_axes(fig, "File")
+    assert fig.layout.legend2.title.text == "Difference"
+    assert fig.layout.legend2.orientation == "h" and fig.layout.legend2.y < fig.layout.legend.y
+    b, a, average, pair = fig.data
+    assert (b.line.color, b.line.width, b.mode) == (TABLEAU_10[1], 3, "lines+markers")
+    assert (a.line.color, a.line.width, a.mode) == (TABLEAU_10[0], 1.5, "lines")
+    assert (average.line.color, average.line.dash) == (color, "dash")
+    assert [t.name for t in fig.data] == ["b", "a", SAMPLE_AVERAGE, "a - b"]
+    assert [t.legend for t in fig.data] == ["legend", "legend", "legend", "legend2"]
+
+
+@pytest.mark.parametrize("difference", [None, spectra_frame({})])
+def test_missing_difference_keeps_one_row(difference):
+    overlay = spectra_frame({"a": ([600], [1])})
+    for fig in (
+        sample_figure(overlay, difference, "SNV", "AU", ["a"], None, dark=False),
+        cross_instrument_figure(overlay, difference, "S", "SNV", "AU", {"a": "Bruker"}, dark=False),
+    ):
+        assert "xaxis2" not in fig.to_dict()["layout"]
+        assert fig.layout.xaxis.title.text == WAVENUMBER_TITLE
+        assert len(fig.layout.annotations) == len(fig.data) == 1
+        assert not fig.layout.shapes
+
+
+@pytest.mark.parametrize("n", [1, 35])
+def test_histogram_preserves_bin_counts_and_edges(n):
+    values = pd.Series(np.arange(n))
+    fig = histogram_chart(values, "Max NRMSE (%)")
+    bars, = fig.data
+    counts, edges = np.histogram(values, bins=min(n, 20))
+    np.testing.assert_array_equal(bars.y, counts)
+    np.testing.assert_allclose(np.asarray(bars.x) - np.asarray(bars.width) / 2, edges[:-1])
+    np.testing.assert_allclose(np.asarray(bars.x) + np.asarray(bars.width) / 2, edges[1:])
+    assert bars.type == "bar" and fig.layout.dragmode == "zoom"
+    assert fig.layout.xaxis.title.text == "Max NRMSE (%)"
+    assert fig.layout.yaxis.title.text == "Samples"
+
+
+def test_plotly_config_and_no_altair_charts_in_app():
+    assert PLOTLY_CONFIG == {
+        "displayModeBar": True, "scrollZoom": True, "doubleClick": "reset+autosize",
+        "displaylogo": False, "modeBarButtonsToRemove": ["select2d", "lasso2d"],
+    }
+    root = Path(__file__).resolve().parents[1]
+    for directory in ("app", "src"):
+        for path in (root / directory).rglob("*.py"):
+            source = path.read_text(encoding="utf-8")
+            assert "altair_chart" not in source and "import altair" not in source, path
