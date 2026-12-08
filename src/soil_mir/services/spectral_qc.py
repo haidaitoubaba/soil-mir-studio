@@ -418,9 +418,9 @@ def _metadata_warnings(batch):
                     rows.append({
                         "File Name": name, "Sample ID": samples[name],
                         "Warning": "Atmospheric correction differs within the setting",
-                        "Detail": (f"This file records atmospheric correction {state}; "
-                                   f"{counts[value]} of {len(corrected)} scans in the setting "
-                                   f"'{setting}' do. It is grouped by its file name."),
+                        "Detail": (f"This file records atmospheric correction {state}, unlike "
+                                   f"{counts[common]} of the {len(corrected)} scans in the "
+                                   f"setting '{setting}'. It is grouped by its file name."),
                     })
         steps = Counter(spacings.values())
         if len(steps) > 1:

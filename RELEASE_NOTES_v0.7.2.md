@@ -21,7 +21,7 @@ Spectral QC can now compare scans of the same sample measured with different set
 
 ## Verification
 
-VERIFICATION
+The full automated suite passed 618 tests. One optional test that needs local PerkinElmer spectra was skipped. A Bruker and PerkinElmer folder gives exactly the same values as v0.7.1 in every QC and cross-setting table, checked against values saved from v0.7.1 and on the Costa Rica test folder (244 files). With the 97 `-noCO2` files added (341 files), Spectral QC finds 49 samples, 3 settings and 3 pairs of settings for every sample, and the Bruker–PerkinElmer values stay unchanged. New tests cover tag recognition (dash, underscore, USDA names, unticked tags, Custom rules with `{setting}`), every pair of settings, a setting with a single scan, a fourth setting, warnings within one setting and calibration with one setting.
 
 ## Downloads
 

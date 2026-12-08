@@ -217,3 +217,14 @@ def test_calibration_uses_one_setting(batches):
     assert sorted(selection["retained"] + selection["pending"] + selection["excluded"]) == [
         "NSDA-1-noCO2_1.sp", "NSDA-2_noCO2_1.sp", "NSDA-2_noCO2_2.sp"]
     assert len(selection["not_included"]) == 11
+
+
+def test_a_fourth_setting_gives_six_pairs_without_code_changes(tmp_path, monkeypatch):
+    raw = _three_settings()
+    raw.update({f"NSDA-2_well_{i}_C{i}.0": (_signal(BRUKER_AXIS, 1.01, .002 * i), BRUKER_AXIS)
+                for i in (1, 2)})
+    batch = _batch(tmp_path / "four", monkeypatch, raw)
+    pairs = spectral_qc.cross_setting_pairs(batch)
+    assert len(pairs) == 6 and (BRUKER, "Bruker · well") in pairs
+    summary = spectral_qc.cross_setting_tables(batch)["Cross-setting summary"]
+    assert summary.groupby("Sample ID").size().to_dict() == {"NSDA-1": 3, "NSDA-2": 6}
