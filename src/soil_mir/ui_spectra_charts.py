@@ -156,7 +156,7 @@ def _spectra_figure(
     paired = difference is not None and not difference.empty
     rows = 2 if paired else 1
     fig = make_subplots(
-        rows=rows, cols=1, shared_xaxes=True, vertical_spacing=0.08,
+        rows=rows, cols=1, shared_xaxes=True, vertical_spacing=0.14,
         row_heights=[0.55, 0.45] if paired else [1],
         subplot_titles=(overlay_title, difference_title) if paired else (overlay_title,),
     )
@@ -164,7 +164,7 @@ def _spectra_figure(
         height=720 if paired else 420, dragmode="zoom", hovermode="x unified",
         legend=dict(title_text=legend_title, orientation="h", x=0, y=-0.15, yanchor="top"),
     )
-    fig.update_xaxes(autorange="reversed", showticklabels=True, hoverformat=".5g")
+    fig.update_xaxes(showticklabels=True, hoverformat=".5g")
     fig.update_xaxes(title_text=WAVENUMBER_TITLE, row=rows, col=1)
     fig.update_yaxes(title_text=unit, row=1, col=1)
     if paired:
@@ -184,6 +184,18 @@ def _spectrum(
         line=dict(color=color, dash=dash, width=width), meta=filename,
         hovertemplate="%{meta}: %{y:.5g}<extra></extra>", **legend,
     )
+
+
+def _reverse_wavenumbers(fig: go.Figure, *frames: pd.DataFrame | None) -> go.Figure:
+    """Fix the x range high → low on every row.
+
+    A fixed range, not autorange="reversed": Plotly's double-click reset does not restore
+    reversed autorange on shared x-axes, so the reset would leave the plot zoomed.
+    """
+    values = pd.concat([frame["Wavenumber"] for frame in frames
+                        if frame is not None and not frame.empty])
+    fig.update_xaxes(range=[float(values.max()), float(values.min())], autorange=False)
+    return fig
 
 
 def cross_instrument_figure(
@@ -212,7 +224,7 @@ def cross_instrument_figure(
         name = difference["File"].iloc[0]
         fig.add_trace(_spectrum(difference, name, "#E4ECE8" if dark else "#263238",
                                 name=name, showlegend=False), row=2, col=1)
-    return fig
+    return _reverse_wavenumbers(fig, overlay, difference)
 
 
 def sample_figure(
@@ -234,7 +246,7 @@ def sample_figure(
         for index, (name, points) in enumerate(difference.groupby("File", sort=False)):
             fig.add_trace(_spectrum(points, name, TABLEAU_10[index % len(TABLEAU_10)],
                                     name=name, legend="legend2", showlegend=True), row=2, col=1)
-    return fig
+    return _reverse_wavenumbers(fig, overlay, difference)
 
 
 def histogram_chart(values: pd.Series, metric: str) -> go.Figure:

@@ -12,6 +12,7 @@ The app is now called Soil MIR Studio, and download packages are named `soil-mir
 
 - Choose Light, Dark, or System in ⋮ → Settings → Theme. System follows your device's appearance.
 - In Diagnostics, drag a box, scroll, or use the + and − buttons to zoom. The spectra and difference plots share a wavenumber axis, so they zoom and pan together. Double-click to reset. Choose a preset or custom wavenumber range to see statistics for that range.
+- While a page is working, a small moving spectrum line appears in the top-right corner, next to the Stop button.
 - This version needs Python 3.11 or newer. If the app was installed with Python 3.10, install Python 3.11 or newer before opening it.
 
 ## Verification

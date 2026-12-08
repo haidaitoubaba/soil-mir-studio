@@ -100,7 +100,9 @@ def test_range_stats_report_failed_pairs_and_omit_ratio_without_replicates():
 def assert_paired_axes(fig, legend_title):
     layout = fig.layout
     assert layout.dragmode == "zoom" and layout.hovermode == "x unified"
-    assert layout.xaxis.autorange == layout.xaxis2.autorange == "reversed"
+    # A fixed high → low range; double-click reset cannot restore reversed autorange here.
+    assert layout.xaxis.autorange is False and layout.xaxis2.autorange is False
+    assert layout.xaxis2.range[0] > layout.xaxis2.range[1]
     assert layout.xaxis.matches == "x2"
     assert layout.xaxis.showticklabels and layout.xaxis2.showticklabels
     assert layout.xaxis.title.text is None
