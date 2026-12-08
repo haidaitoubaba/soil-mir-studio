@@ -18,7 +18,8 @@ from soil_mir.ui_qc_source import (
 )
 from soil_mir.ui_spectra_charts import (
     SAMPLE_AVERAGE, ZOOM_CAPTION, WavenumberRange, clip_spectra, cross_overlay_chart,
-    difference_chart, histogram_chart, region_ranges, sample_overlay_chart, spectra_frame,
+    difference_chart, histogram_chart, range_cross_summary, range_pair_stats, region_ranges,
+    sample_overlay_chart, spectra_frame,
 )
 from soil_mir.ui_state import (
     browse_button, remember_widget, request_section, reset_remembered, section_navigation,
@@ -263,6 +264,20 @@ def wavenumber_range(
     )
 
 
+def show_range_stats(
+    frame: pd.DataFrame | None, message: str | None, bounds: WavenumberRange, method: str,
+) -> None:
+    if frame is None:
+        st.info(message)
+        return
+    low, high = bounds
+    st.caption(
+        f"Statistics for {low:g}–{high:g} cm⁻¹ of the spectra shown above ({method}); "
+        "the main tables use the full range."
+    )
+    metric_table(frame)
+
+
 def show_cross_instrument_plots(data):
     """Overlay both instruments' scans of one sample and their mean difference."""
     samples = sorted(data.cross_instrument)
@@ -284,23 +299,30 @@ def show_cross_instrument_plots(data):
     }), bounds)
     if overlay.empty:
         st.info("No measured points in this wavenumber range.")
-        return
-    st.altair_chart(cross_overlay_chart(
-        overlay, f"{sample} — Bruker and PerkinElmer scans ({method})", unit, instruments,
-    ), theme="streamlit")
-    mean = clip_spectra(spectra_frame({"Bruker mean − PerkinElmer mean": (axis, difference)}),
-                        bounds)
-    st.altair_chart(difference_chart(
-        mean, f"{sample} — Bruker mean minus PerkinElmer mean ({method})", unit,
-    ), theme="streamlit")
-    st.caption(
-        f"Both plots use the wavenumber range the two instruments share "
-        f"({axis.min():.0f}–{axis.max():.0f} cm⁻¹). The QC report lists the mean "
-        "difference by region for every sample in the sheet Cross-instrument mean diff. "
-        "Display preprocessing changes these plots only. The tables above use the "
-        "Statistics preprocessing. "
-        f"MSC uses the mean of all scans shown. {ZOOM_CAPTION}"
+    else:
+        st.altair_chart(cross_overlay_chart(
+            overlay, f"{sample} — Bruker and PerkinElmer scans ({method})", unit, instruments,
+        ), theme="streamlit")
+        mean = clip_spectra(spectra_frame({"Bruker mean − PerkinElmer mean": (axis, difference)}),
+                            bounds)
+        st.altair_chart(difference_chart(
+            mean, f"{sample} — Bruker mean minus PerkinElmer mean ({method})", unit,
+        ), theme="streamlit")
+        st.caption(
+            f"Both plots use the wavenumber range the two instruments share "
+            f"({axis.min():.0f}–{axis.max():.0f} cm⁻¹). The QC report lists the mean "
+            "difference by region for every sample in the sheet Cross-instrument mean diff. "
+            "Display preprocessing applies to these plots and their range statistics. The tables "
+            "above use the Statistics preprocessing. MSC uses the mean of all scans shown. "
+            f"{ZOOM_CAPTION}"
+        )
+    stats, ratio, message = range_cross_summary(
+        axis, spectra, instruments, bounds, exclude_co2=data.exclude_co2, unit=cross_unit(method),
     )
+    show_range_stats(stats, message, bounds, method)
+    if stats is not None:
+        displayed_ratio = f"{ratio:.2f}" if ratio is not None else "—"
+        st.write(f"Cross ÷ replicate NRMSE in this range: {displayed_ratio}")
 
 
 def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode):
@@ -340,10 +362,11 @@ def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode)
             overlay, f"Spectral overlay — {method}", unit, filenames, suspect,
         ), theme="streamlit")
     if processed:
-        pairs = [name for name in filenames if name in visible and name in processed]
+        shown = {name: processed[name] for name in filenames
+                 if name in visible and name in processed}
         difference = clip_spectra(spectra_frame({
-            f"{a} - {b}": (plot_axis, processed[a] - processed[b])
-            for a, b in combinations(pairs, 2)
+            f"{a} - {b}": (plot_axis, shown[a] - shown[b])
+            for a, b in combinations(shown, 2)
         }), bounds)
         if difference.empty:
             st.info("Pairwise difference needs two selected spectra with points in this range.")
@@ -352,6 +375,11 @@ def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode)
                 difference, f"Pairwise difference — {method}", unit, by_file=True,
             ), theme="streamlit")
     st.caption(ZOOM_CAPTION)
+    if processed:
+        stats, message = range_pair_stats(
+            plot_axis, shown, bounds, exclude_co2=data.exclude_co2, unit=cross_unit(method),
+        )
+        show_range_stats(stats, message, bounds, method)
 
 
 st.title("Spectral QC")

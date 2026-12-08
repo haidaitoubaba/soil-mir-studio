@@ -1,10 +1,12 @@
 """Data and Altair charts for the Spectral QC Diagnostics display."""
 from collections.abc import Iterable, Mapping
+from itertools import combinations
 
 import altair as alt
 import numpy as np
 import pandas as pd
 
+from soil_mir.qc import pair_metrics
 from soil_mir.services.metric_guide import REGION_NOTES
 
 WAVENUMBER_TITLE = "Wavenumber (cm⁻¹)"
@@ -16,6 +18,7 @@ TABLEAU_10 = (
 )
 REPLICATE_DASHES = ([1, 0], [6, 3], [1, 3], [6, 3, 1, 3])
 SAMPLE_AVERAGE = "Quick Compare sample average"
+RANGE_STATS_MIN_POINTS = 10
 
 WavenumberRange = tuple[float, float]
 
@@ -32,6 +35,93 @@ def spectra_frame(spectra: Mapping[str, tuple[np.ndarray, np.ndarray]]) -> pd.Da
 def clip_spectra(frame: pd.DataFrame, bounds: WavenumberRange) -> pd.DataFrame:
     """Keep only measured points inside the inclusive display range."""
     return frame.loc[frame["Wavenumber"].between(*bounds)]
+
+
+def range_pair_stats(
+    axis: np.ndarray, spectra: Mapping[str, np.ndarray], bounds: WavenumberRange, *,
+    exclude_co2: bool, unit: str,
+) -> tuple[pd.DataFrame | None, str | None]:
+    """Compare displayed spectra after clipping their shared grid to the selected range."""
+    low, high = bounds
+    mask = (axis >= low) & (axis <= high)
+    grid = axis[mask]
+    point_count = np.count_nonzero((grid < 2300) | (grid > 2400)) if exclude_co2 else len(grid)
+    if point_count < RANGE_STATS_MIN_POINTS:
+        return None, (
+            f"Choose a range with at least {RANGE_STATS_MIN_POINTS} spectral points "
+            "to compute statistics."
+        )
+
+    columns = ["Pearson r (%)", "NRMSE (%)", "SAM (degrees)", f"Mean difference ({unit})"]
+    clipped = {name: values[mask] for name, values in spectra.items()}
+    rows = []
+    for a, b in combinations(clipped, 2):
+        row = {"File A": a, "File B": b}
+        try:
+            metrics = pair_metrics(
+                clipped[a], clipped[b], grid, exclude_co2=exclude_co2, regions=(),
+            )
+        except ValueError as exc:
+            row["Reason"] = str(exc)
+        else:
+            row.update(zip(columns, (
+                100 * metrics["r"], metrics["nrmse"], metrics["sam"], metrics["mean_difference"],
+            )))
+        rows.append(row)
+    headers = ["File A", "File B", *columns]
+    if any("Reason" in row for row in rows):
+        headers.append("Reason")
+    return pd.DataFrame(rows, columns=headers), None
+
+
+def range_cross_summary(
+    axis: np.ndarray, spectra: Mapping[str, np.ndarray], instruments: Mapping[str, str],
+    bounds: WavenumberRange, *, exclude_co2: bool, unit: str,
+) -> tuple[pd.DataFrame | None, float | None, str | None]:
+    """Summarize cross and replicate pairs in one sample, with Bruker first for cross pairs."""
+    bruker = sorted(name for name in spectra if instruments[name] == "Bruker")
+    perkinelmer = sorted(name for name in spectra if instruments[name] == "PerkinElmer")
+    ordered = {name: spectra[name] for name in (*bruker, *perkinelmer)}
+    pairs, message = range_pair_stats(axis, ordered, bounds, exclude_co2=exclude_co2, unit=unit)
+    if pairs is None:
+        return None, None, message
+
+    first = pairs["File A"].map(instruments)
+    second = pairs["File B"].map(instruments)
+    replicate = first == second
+    nrmse = "NRMSE (%)"
+    columns = {
+        "Pearson r (%)": "Median Pearson r (%)",
+        nrmse: "Median NRMSE (%)",
+        "SAM (degrees)": "Median SAM (degrees)",
+        f"Mean difference ({unit})": f"Median mean difference ({unit})",
+    }
+    rows = []
+    for kind, mask in (
+        ("Cross-instrument", ~replicate),
+        ("Bruker replicate", replicate & first.eq("Bruker")),
+        ("PerkinElmer replicate", replicate & first.eq("PerkinElmer")),
+    ):
+        group = pairs.loc[mask]
+        medians = group[list(columns)].median().rename(index=columns)
+        row = {"Comparison": kind, "Pairs": int(group[nrmse].count())}
+        row.update(medians.to_dict())
+        if "Reason" in group:
+            row["Reason"] = "\n".join(
+                f"{a} − {b}: {reason}" for a, b, reason in
+                group[["File A", "File B", "Reason"]].dropna(subset=["Reason"]).itertuples(
+                    index=False, name=None,
+                )
+            )
+        rows.append(row)
+    summary = pd.DataFrame(rows)
+    cross_nrmse = summary.iloc[0][columns[nrmse]]
+    replicate_nrmse = pairs.loc[replicate, nrmse].median()
+    ratio = (
+        float(cross_nrmse / replicate_nrmse)
+        if pd.notna(cross_nrmse) and pd.notna(replicate_nrmse) and replicate_nrmse > 0 else None
+    )
+    return summary, ratio, None
 
 
 def region_ranges(

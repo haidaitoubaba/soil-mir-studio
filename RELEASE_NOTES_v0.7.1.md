@@ -11,7 +11,7 @@ The app is now called Soil MIR Studio, and download packages are named `soil-mir
 ## Appearance and Diagnostics
 
 - Choose Light, Dark, or System in ⋮ → Settings → Theme. System follows your device's appearance.
-- Zoom and pan the Diagnostics spectra plots, or choose a preset or custom wavenumber range.
+- Zoom and pan the Diagnostics spectra plots, or choose a preset or custom wavenumber range to see statistics for that range.
 
 ## Verification
 
