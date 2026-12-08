@@ -1074,7 +1074,10 @@ elif section == "Diagnostics":
             methods = comparison_table(data, window, poly, compute=compare)
             if methods is not None:
                 sg = ["SG window", "SG polynomial order"]
-                metric_table(methods.astype({c: object for c in sg}).fillna({c: "—" for c in sg}),
+                # Text cells keep the dash and the integers in one Arrow-compatible column.
+                metric_table(methods.assign(**{
+                    c: methods[c].map(lambda v: "—" if pd.isna(v) else str(int(v))) for c in sg
+                }),
                              height=36 * (len(methods) + 1) + 3)  # every method visible
                 st.caption(
                     f"SG window {window} points and polynomial order {poly} where applicable. "
