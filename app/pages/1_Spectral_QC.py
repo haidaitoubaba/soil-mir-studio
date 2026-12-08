@@ -178,8 +178,8 @@ def setting_tag_choices(tags: dict[str, int], pattern: str) -> tuple[str, ...]:
             f"{tag} ({count} {'file' if count == 1 else 'files'})"
             for tag, count in sorted(tags.items(), key=lambda item: item[0].casefold())))
         return ()
-    st.caption("A tag marks scans of a sample measured with another setting, for example "
-               "NSDA-1030-noCO2_1.sp. Untick a tag to keep it as part of the sample name.")
+    st.caption("Keep a tag ticked if it marks a measurement setting (for example, noCO2 in "
+               "NSDA-1030-noCO2_1.sp). Untick it if it belongs to the sample name.")
     disabled = []
     columns = st.columns(min(len(tags), 4))
     for index, (tag, count) in enumerate(sorted(tags.items(), key=lambda item: item[0].casefold())):
@@ -316,7 +316,7 @@ def show_cross_setting_plots(data):
     for sample, first, second in data.cross_setting:
         available.setdefault(sample, set()).update((first, second))
     left, right = st.columns(2)
-    sample = remember_widget(left, "selectbox", "Sample measured with more than one setting",
+    sample = remember_widget(left, "selectbox", "Sample with more than one setting",
                              key="qc_cross_sample", options=sorted(available))
     method, window, poly = display_controls(right, "qc_cross")
     settings = [setting for setting in order if setting in available[sample]]
@@ -331,9 +331,9 @@ def show_cross_setting_plots(data):
             st.info("Choose at least one setting for the overlay.")
             return
     first_column, second_column = st.columns(2)
-    first = remember_widget(first_column, "selectbox", "Difference: setting A",
+    first = remember_widget(first_column, "selectbox", "Difference: Setting A",
                             key="qc_cross_a", options=settings, index=0)
-    second = remember_widget(second_column, "selectbox", "minus setting B",
+    second = remember_widget(second_column, "selectbox", "minus Setting B",
                              key="qc_cross_b", options=settings, index=1)
     try:
         axis, spectra, by_file = cross_setting_spectra(data, sample, shown, method, window, poly)
@@ -367,17 +367,15 @@ def show_cross_setting_plots(data):
                                    (first, second), dark=st.context.theme.type == "dark")
         st.plotly_chart(fig, theme="streamlit", config=PLOTLY_CONFIG, key="qc_cross_spectra")
         if mean is not None and mean.empty:
-            st.info("No measured points of the difference in this wavenumber range.")
-        shared = (f" The difference uses the range {first} and {second} share "
-                  f"({pair_axis.min():.0f}–{pair_axis.max():.0f} cm⁻¹)."
-                  if pair_axis is not None else "")
+            st.info("No difference points in this wavenumber range.")
+        shared = (f" Difference range: {pair_axis.min():.0f}–{pair_axis.max():.0f} cm⁻¹ "
+                  f"(shared by {first} and {second})." if pair_axis is not None else "")
         st.caption(
-            f"The overlay uses the wavenumber range the settings shown share "
-            f"({axis.min():.0f}–{axis.max():.0f} cm⁻¹).{shared} The QC report lists the mean "
-            "difference by region for every sample and pair of settings in the sheet "
-            "Cross-setting mean diff. Display preprocessing applies to these plots and their "
-            "range statistics. The tables above use the Statistics preprocessing. MSC uses the "
-            f"mean of all scans in each plot. {ZOOM_CAPTION}"
+            f"Overlay range: {axis.min():.0f}–{axis.max():.0f} cm⁻¹ (shared by the settings "
+            f"shown).{shared} These plots and the range statistics below use Display "
+            "preprocessing; the tables above use Statistics preprocessing. The QC report lists "
+            "the mean difference by region for every sample and pair of settings in the sheet "
+            f"Cross-setting mean diff. MSC uses the mean of all scans in each plot. {ZOOM_CAPTION}"
         )
     if pair_spectra is None:
         return
@@ -745,16 +743,18 @@ if section == "Setup":
                 )
                 chosen_targets[setting] = target
                 if guess.consistent:
-                    samples = f"{setting} samples" if setting else "samples"
-                    st.caption(f"Most {samples} have {guess.count} scans.")
+                    prefix = f"For {setting}, most" if setting else "Most"
+                    st.caption(f"{prefix} samples have {guess.count} scans.")
                 else:
-                    st.caption(f"Suggested target from this folder is {guess.count} scans.")
+                    prefix = f"For {setting}, the" if setting else "The"
+                    st.caption(f"{prefix} suggested target from this folder is "
+                               f"{guess.count} scans.")
                     counts = "; ".join(
                         f"{count} {'scan' if count == 1 else 'scans'}: "
                         f"{frequency} {'sample' if frequency == 1 else 'samples'}"
                         for count, frequency in sorted(guess.counts.items())
                     )
-                    samples = f"{setting} samples" if setting else "Samples"
+                    samples = f"With {setting}, samples" if setting else "Samples"
                     observations = ("have different numbers of scans" if len(guess.counts) > 1
                                     else "have fewer than two scans each")
                     st.info(
@@ -1126,12 +1126,11 @@ elif section == "Diagnostics":
         if "Cross-setting summary" in tables:
             st.subheader("Cross-setting comparison")
             st.caption(
-                "Scans of the same sample measured with different settings: another instrument "
-                "(Bruker OPUS .0 or PerkinElmer .sp) or a setting tag in the file name, such as "
-                "noCO2. Each pair of settings is compared on the wavenumber range its scans "
-                "share. The ratio divides the cross-setting difference by the replicate "
-                "difference on the same range. These values are for comparison only and do not "
-                "affect pass/fail results."
+                "Compares scans of the same sample measured with different settings (another "
+                "instrument, or a file-name tag such as noCO2). Each pair of settings is compared "
+                "on the wavenumber range its scans share. The cross ÷ replicate ratio divides the "
+                "difference between settings by the difference between repeat scans. For "
+                "diagnostics only: these values do not affect pass/fail results."
             )
             st.dataframe(setting_list(data), hide_index=True)
             metric_guide(cross=True)
@@ -1142,7 +1141,8 @@ elif section == "Diagnostics":
                 f"The tables use {method}. "
                 "MSC uses the mean of all aligned scans of each sample from both settings of a "
                 f"pair. RMSE and mean difference for this method are in {cross_unit(method)}, so "
-                "use NRMSE, Pearson r, SAM and the cross ÷ replicate ratio to compare methods."
+                "use NRMSE, Pearson r, SAM and the cross ÷ replicate ratio to compare "
+                "preprocessing methods."
             )
             cross_tables = statistics_tables(data, tables, method, window, poly)
             pairs = cross_setting_pairs(data)
@@ -1152,6 +1152,8 @@ elif section == "Diagnostics":
                 picked = remember_widget(st, "multiselect", "Pairs of settings to show",
                                          key="qc_cross_pairs", options=labels, default=labels)
                 chosen = [pair for pair in pairs if pair_label(pair) in picked]
+                if not chosen:
+                    st.info("Choose at least one pair of settings to show in the tables.")
 
             def by_pair(frame):
                 if frame.empty or chosen == pairs:
@@ -1181,8 +1183,7 @@ elif section == "Diagnostics":
                              height=36 * (len(methods) + 1) + 3)  # every method visible
                 st.caption(
                     f"SG window {window} points and polynomial order {poly} where applicable. "
-                    "The ratio compares the difference between two settings with the difference "
-                    "between repeat scans. Read it together with the replicate Pearson r: when "
+                    "Read the ratio together with the replicate Pearson r: when "
                     "repeat scans no longer agree, as with derivatives over a short SG window, "
                     "both differences are mostly noise and the ratio moves toward 1 without the "
                     "settings agreeing better. A wider SG window reduces this noise."
@@ -1592,9 +1593,9 @@ elif section == "Calibration":
             st, "radio", "Setting for calibration", key="qc_calibration_setting",
             options=settings, index=None, horizontal=True,
         )
-        st.caption("This folder holds scans measured with more than one setting (instrument or "
-                   "file-name tag). Calibration uses one setting; scans of the other settings "
-                   "are not included.")
+        st.caption("This folder has scans measured with more than one setting. Pick the one "
+                   "setting to use for calibration; scans of the other settings are not "
+                   "included.")
         if setting is None:
             st.info("Choose the setting for calibration.")
     min_retained = remember_widget(st, "number_input", "Minimum retained scans per sample",
@@ -1608,7 +1609,7 @@ elif section == "Calibration":
     if (st.session_state.get("qc_frozen") and
             st.session_state.get("rc6_qc_frozen_options") != frozen_options):
         st.session_state.pop("qc_frozen", None)
-        changed = "Calibration settings" if settings else "Calibration retention settings"
+        changed = "Calibration options" if settings else "Calibration retention options"
         st.info(f"{changed} changed; freeze the selection again.")
     try:
         _, selection_preview = review_selection(
