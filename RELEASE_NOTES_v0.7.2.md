@@ -14,7 +14,7 @@ Spectral QC can now compare scans of the same sample measured with different set
 
 - The Cross-instrument comparison is now the Cross-setting comparison. Each pair of settings is compared on its own: three settings give three pairs per sample. A setting list shows how many samples and scans each setting has, and you can choose which pairs of settings the tables show.
 - Each pair of settings uses the wavenumber range its own scans share, so adding a setting does not change the results of the other pairs. A folder with only Bruker and PerkinElmer scans gives the same values as v0.7.1.
-- A setting with a single scan of a sample has no repeat-scan value; that cell is empty and the ratio uses the other setting's repeat scans.
+- A setting with a single scan of a sample has no repeat-scan value; that cell is empty and the ratio uses the other setting's repeat scans, or the batch median of that pair of settings when neither has any.
 - The overlay plot shows one colour per setting, and you can choose which settings it shows. The difference plot shows the mean of any setting A minus the mean of any setting B.
 - In the Excel report, the cross-setting sheets have Setting A and Setting B columns, and a new Setting list sheet lists the settings.
 - Expected replicates are filled in for each setting. In a folder with more than one setting, Calibration asks which setting to use.
