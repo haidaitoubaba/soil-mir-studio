@@ -12,10 +12,11 @@ The app is now called Soil MIR Studio, and download packages are named `soil-mir
 
 - Choose Light, Dark, or System in ⋮ → Settings → Theme. System follows your device's appearance.
 - Zoom and pan the Diagnostics spectra plots, or choose a preset or custom wavenumber range to see statistics for that range.
+- This version needs Python 3.11 or newer. If the app was installed with Python 3.10, install Python 3.11 or newer before opening it.
 
 ## Verification
 
-The full automated suite passed 558 tests; one optional test that needs the local spectra was skipped. New tests check that every page link stays available in the icon-only menu, that the setting survives page changes and refreshes, and that the narrow menu style still matches the Streamlit version the app ships with.
+The full automated suite passed 575 tests; one optional test that needs the local spectra was skipped. New tests check that every page link stays available in the icon-only menu, that the setting survives page changes and refreshes, that the narrow menu style still matches the Streamlit version the app ships with, that light and dark themes keep readable colours, and that range statistics match the standard pair statistics on the chosen points, and that stacked plots line up.
 
 ## Downloads
 
