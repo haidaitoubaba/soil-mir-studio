@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from itertools import combinations
 from pathlib import Path
 
 import hashlib
 import io
 import json
 
-import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
@@ -15,6 +15,10 @@ from soil_mir.ui_navigation import tile_button
 from soil_mir.ui_qc_source import (
     applied_directory, canonical_directory, choose_source, completed_batch,
     default_qc_output, effective_directory, guard_source, invalidate_source, source_mode,
+)
+from soil_mir.ui_spectra_charts import (
+    SAMPLE_AVERAGE, ZOOM_CAPTION, WavenumberRange, clip_spectra, cross_overlay_chart,
+    difference_chart, histogram_chart, region_ranges, sample_overlay_chart, spectra_frame,
 )
 from soil_mir.ui_state import (
     browse_button, remember_widget, request_section, reset_remembered, section_navigation,
@@ -160,10 +164,6 @@ def metric_table(frame, colour=False, height="auto"):
     st.dataframe(shown, hide_index=True, column_config=config, height=height)
 
 
-INSTRUMENT_COLORS = {"Bruker": "tab:blue", "PerkinElmer": "tab:orange"}
-LINE_STYLES = ("-", "--", ":", "-.")
-
-
 def display_controls(
     container, prefix: str, disabled: bool = False, *, label: str = "Display preprocessing",
 ) -> tuple[str, int, int]:
@@ -236,6 +236,33 @@ def display_unit(method: str) -> str:
     return "Absorbance (AU)"
 
 
+def wavenumber_range(
+    regions: tuple[WavenumberRange, ...], bounds: WavenumberRange, key: str,
+) -> WavenumberRange:
+    ranges = region_ranges(regions, bounds)
+    choice = remember_widget(
+        st, "selectbox", "Wavenumber range", key=key,
+        options=["Full range", *ranges, "Custom"],
+        format_func=lambda option: ranges[option][1] if option in ranges else option,
+    )
+    if choice == "Full range":
+        return bounds
+    if choice != "Custom":
+        return ranges[choice][0]
+    low, high = bounds
+    if low == high:
+        return bounds
+    slider_key = f"{key}_custom"
+    saved = st.session_state.get(f"rc6_value_{slider_key}", bounds)
+    adjusted = tuple(min(max(point, low), high) for point in saved)
+    if adjusted != saved:
+        reset_remembered(slider_key, adjusted)
+    return remember_widget(
+        st, "slider", "Custom range (cm⁻¹)", key=slider_key,
+        min_value=low, max_value=high, value=bounds, step=1.0, format="%.2f",
+    )
+
+
 def show_cross_instrument_plots(data):
     """Overlay both instruments' scans of one sample and their mean difference."""
     samples = sorted(data.cross_instrument)
@@ -250,38 +277,81 @@ def show_cross_instrument_plots(data):
         st.warning(f"Cannot plot {sample}: {exc}")
         return
     unit = display_unit(method)
-    fig, ax = plt.subplots()
-    counts = {}
-    for name, values in spectra.items():
-        kind = instruments[name]
-        style = LINE_STYLES[counts.get(kind, 0) % len(LINE_STYLES)]
-        counts[kind] = counts.get(kind, 0) + 1
-        ax.plot(axis, values, color=INSTRUMENT_COLORS[kind], linestyle=style, linewidth=1,
-                label=f"{kind}: {name}")
-    ax.set_title(f"{sample} — Bruker and PerkinElmer scans ({method})")
-    ax.set_xlabel("Wavenumber (cm⁻¹)")
-    ax.set_ylabel(unit)
-    ax.invert_xaxis()
-    ax.legend(fontsize="small")
-    st.pyplot(fig)
-    plt.close(fig)
-    fig, ax = plt.subplots()
-    ax.plot(axis, difference, color="black", linewidth=1)
-    ax.axhline(0, color="grey", linewidth=.8, linestyle="--")
-    ax.set_title(f"{sample} — Bruker mean minus PerkinElmer mean ({method})")
-    ax.set_xlabel("Wavenumber (cm⁻¹)")
-    ax.set_ylabel(f"Difference: {unit}")
-    ax.invert_xaxis()
-    st.pyplot(fig)
-    plt.close(fig)
+    full = float(axis.min()), float(axis.max())
+    bounds = wavenumber_range(data.regions, full, "qc_cross_range")
+    overlay = clip_spectra(spectra_frame({
+        name: (axis, values) for name, values in spectra.items()
+    }), bounds)
+    if overlay.empty:
+        st.info("No measured points in this wavenumber range.")
+        return
+    st.altair_chart(cross_overlay_chart(
+        overlay, f"{sample} — Bruker and PerkinElmer scans ({method})", unit, instruments,
+    ), theme="streamlit")
+    mean = clip_spectra(spectra_frame({"Bruker mean − PerkinElmer mean": (axis, difference)}),
+                        bounds)
+    st.altair_chart(difference_chart(
+        mean, f"{sample} — Bruker mean minus PerkinElmer mean ({method})", unit,
+    ), theme="streamlit")
     st.caption(
         f"Both plots use the wavenumber range the two instruments share "
         f"({axis.min():.0f}–{axis.max():.0f} cm⁻¹). The QC report lists the mean "
         "difference by region for every sample in the sheet Cross-instrument mean diff. "
         "Display preprocessing changes these plots only. The tables above use the "
         "Statistics preprocessing. "
-        "MSC uses the mean of all scans shown."
+        f"MSC uses the mean of all scans shown. {ZOOM_CAPTION}"
     )
+
+
+def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode):
+    method, window, poly = display_controls(
+        st, "qc_preview", disabled=sample not in data.aligned
+    )
+    plot_axis, processed = None, {}
+    if sample in data.aligned:
+        try:
+            plot_axis, processed = preview_spectra(data, sample, method, window, poly)
+        except ValueError as exc:
+            st.warning(f"Cannot preview {method}: {exc}")
+    spectra = {}
+    for name in filenames:
+        if name in processed:
+            spectra[name] = plot_axis, processed[name]
+        elif method == "Raw Spectra" and name in data.raw:
+            values, axis = data.raw[name]
+            spectra[name] = axis, values
+    if method == "Raw Spectra" and reference_mode == "Sample average":
+        group = data.quick_groups[reference_mode].get(sample)
+        if group is not None and group.reference_spectrum is not None:
+            values, axis = group.reference_spectrum
+            spectra[SAMPLE_AVERAGE] = axis, values
+    frame = spectra_frame(spectra)
+    if frame.empty:
+        st.info("No spectra are available to plot for this sample.")
+        return
+    full = float(frame["Wavenumber"].min()), float(frame["Wavenumber"].max())
+    bounds = wavenumber_range(data.regions, full, "qc_preview_range")
+    unit = display_unit(method)
+    overlay = clip_spectra(frame.loc[frame["File"].isin([*visible, SAMPLE_AVERAGE])], bounds)
+    if overlay.empty:
+        st.info("No points from the selected spectra in this wavenumber range.")
+    else:
+        st.altair_chart(sample_overlay_chart(
+            overlay, f"Spectral overlay — {method}", unit, filenames, suspect,
+        ), theme="streamlit")
+    if processed:
+        pairs = [name for name in filenames if name in visible and name in processed]
+        difference = clip_spectra(spectra_frame({
+            f"{a} - {b}": (plot_axis, processed[a] - processed[b])
+            for a, b in combinations(pairs, 2)
+        }), bounds)
+        if difference.empty:
+            st.info("Pairwise difference needs two selected spectra with points in this range.")
+        else:
+            st.altair_chart(difference_chart(
+                difference, f"Pairwise difference — {method}", unit, by_file=True,
+            ), theme="streamlit")
+    st.caption(ZOOM_CAPTION)
 
 
 st.title("Spectral QC")
@@ -943,12 +1013,7 @@ elif section == "Diagnostics":
         for col, metric in [(a, min_score), (b, "Max NRMSE (%)")]:
             values = summary[metric].dropna()
             if not values.empty:
-                fig, ax = plt.subplots()
-                ax.hist(values, bins=min(20, len(values)))
-                ax.set_xlabel(metric)
-                ax.set_ylabel("Samples")
-                col.pyplot(fig)
-                plt.close(fig)
+                col.altair_chart(histogram_chart(values, metric), theme="streamlit")
         if "Cross-instrument summary" in tables:
             st.subheader("Cross-instrument comparison")
             st.caption(
@@ -1028,60 +1093,9 @@ elif section == "Diagnostics":
             "QC classification uses raw absorbance. Display derivatives are per spectral point. "
             "The MSC preview uses the mean of all aligned replicates of the selected sample."
         )
-        method, window, poly = display_controls(
-            st, "qc_preview", disabled=sample not in data.aligned
+        show_sample_plots(
+            data, sample, filenames, visible, sample_row["Suspected File"], criteria.reference_mode,
         )
-        plot_axis, processed = None, {}
-        if sample in data.aligned:
-            try:
-                plot_axis, processed = preview_spectra(data, sample, method, window, poly)
-            except ValueError as exc:
-                st.warning(f"Cannot preview {method}: {exc}")
-        unit = display_unit(method)
-        fig, ax = plt.subplots()
-        for i, name in enumerate(filenames):
-            if name not in visible:
-                continue
-            if name in processed:
-                values, axis = processed[name], plot_axis
-            elif method == "Raw Spectra" and name in data.raw:
-                values, axis = data.raw[name]
-            else:
-                continue
-            ax.plot(axis, values, label=name, color=f"C{i%10}",
-                    linewidth=2 if name == sample_row["Suspected File"] else 1)
-        if method == "Raw Spectra" and criteria.reference_mode == "Sample average":
-            group = data.quick_groups[criteria.reference_mode].get(sample)
-            if group is not None and group.reference_spectrum is not None:
-                reference_values, reference_axis = group.reference_spectrum
-                ax.plot(reference_axis, reference_values, color="black", linestyle="--",
-                        label="Quick Compare sample average")
-        ax.set_title(f"Spectral overlay — {method}")
-        ax.set_xlabel("Wavenumber (cm⁻¹)")
-        ax.set_ylabel(unit)
-        ax.invert_xaxis()
-        if ax.lines:
-            ax.legend(fontsize="small")
-        st.pyplot(fig)
-        plt.close(fig)
-        if processed:
-            fig, ax = plt.subplots()
-            for i, name in enumerate(filenames):
-                for other in filenames[i+1:]:
-                    if (name in visible and other in visible
-                            and name in processed and other in processed):
-                        ax.plot(
-                            plot_axis, processed[name] - processed[other], label=f"{name} - {other}"
-                        )
-            ax.axhline(0, color="gray", linewidth=.8)
-            ax.invert_xaxis()
-            ax.set_title(f"Pairwise difference — {method}")
-            ax.set_xlabel("Wavenumber (cm⁻¹)")
-            ax.set_ylabel(f"Difference: {unit}")
-            if len(ax.lines) > 1:
-                ax.legend(fontsize="small")
-            st.pyplot(fig)
-            plt.close(fig)
 
         if st.button("Review selected sample"):
             request_section("qc", "Review")

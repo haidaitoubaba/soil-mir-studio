@@ -276,8 +276,10 @@ def test_cross_instrument_display_preprocessing_preserves_grid_and_qc(tmp_path, 
 
 
 def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
+    import json
     from pathlib import Path
 
+    import pyarrow as pa
     from pe_sp_fixture import write_pe_sp
     from streamlit.testing.v1 import AppTest
 
@@ -319,6 +321,59 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     assert toggle.value is True
     toggle.set_value(False).run()
     assert not app.exception
+
+    def plotted_axes():
+        charts = app.get("vega_lite_chart")
+        assert len(charts) == 6
+        assert not app.get("imgs")
+        axes = {}
+        for chart in charts:
+            assert chart.proto.theme == "streamlit"
+            spec = json.loads(chart.proto.spec)
+            assert spec["params"][0]["bind"] == "scales"
+            assert spec["params"][0]["select"]["clear"] == "dblclick"
+            if "title" not in spec:
+                continue
+            lines = next(layer for layer in spec["layer"] if layer["mark"]["type"] == "line")
+            assert lines["encoding"]["x"]["scale"]["reverse"]
+            for dataset in chart.proto.datasets:
+                frame = pa.ipc.open_stream(dataset.data.data).read_pandas()
+                if "Wavenumber" in frame:
+                    axes[spec["title"]] = frame["Wavenumber"]
+        assert len(axes) == 4
+        return axes
+
+    def check_plots(group, bounds):
+        assert not app.exception
+        for name, axis in plotted_axes().items():
+            if name in group:
+                assert not axis.empty and axis.between(*bounds).all()
+                assert len(axis) < len(full_axes[name])
+            else:
+                pd.testing.assert_series_equal(axis, full_axes[name])
+        assert len(app.dataframe) == len(tables)
+        for before, after in zip(tables, app.dataframe):
+            pd.testing.assert_frame_equal(before, after.value)
+
+    app.selectbox(key="_rc6_value_qc_cross_method").set_value("Raw Spectra").run()
+    full_axes = plotted_axes()
+    tables = [frame.value for frame in app.dataframe]
+    cross_charts = {name for name in full_axes if name.startswith("NSDA-1")}
+    sample_charts = set(full_axes) - cross_charts
+    assert len(cross_charts) == len(sample_charts) == 2
+    for key, group in [("qc_cross_range", cross_charts), ("qc_preview_range", sample_charts)]:
+        control = f"_rc6_value_{key}"
+        select = app.selectbox(key=control)
+        assert select.options[0] == "Full range" and select.options[-1] == "Custom"
+        assert any(label.startswith("600–1500 cm⁻¹ — ") for label in select.options)
+        select.set_value((600., 1500.)).run()
+        check_plots(group, (600, 1500))
+        app.selectbox(key=control).set_value("Custom").run()
+        slider = app.slider(key=f"{control}_custom")
+        assert slider.step == 1
+        slider.set_range(1700., 1900.).run()
+        check_plots(group, (1700, 1900))
+        app.selectbox(key=control).set_value("Full range").run()
 
 
 def test_ratio_bands_edges_and_help():
