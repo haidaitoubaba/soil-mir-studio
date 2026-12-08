@@ -8,8 +8,8 @@ from soil_mir.qc import pair_metrics
 from soil_mir.services.metric_guide import REGION_NOTES
 from soil_mir.ui_spectra_charts import (
     PLOTLY_CONFIG, SAMPLE_AVERAGE, TABLEAU_10, WAVENUMBER_TITLE, clip_spectra,
-    cross_instrument_figure, histogram_chart, range_cross_summary, range_pair_stats,
-    region_ranges, sample_figure, spectra_frame,
+    cross_setting_figure, histogram_chart, range_cross_summary, range_pair_stats,
+    region_ranges, sample_figure, setting_colors, spectra_frame,
 )
 
 
@@ -121,9 +121,13 @@ def test_cross_figure_groups_replicates_and_shares_wavenumber(dark, color):
     instruments = {**dict.fromkeys(["a", "b", "c", "d"], "Bruker"), "e": "PerkinElmer"}
     points = ([800, 700], [0.1, 0.2])
     overlay = spectra_frame(dict.fromkeys(instruments, points))
-    fig = cross_instrument_figure(overlay, spectra_frame({"mean difference": points}),
-                                  "S1", "Raw Spectra", "AU", instruments, dark=dark)
-    assert_paired_axes(fig, "Instrument")
+    colors = setting_colors(["Bruker", "PerkinElmer"])
+    fig = cross_setting_figure(overlay, spectra_frame({"mean difference": points}),
+                               "S1", "Raw Spectra", "AU", instruments, colors,
+                               ("Bruker", "PerkinElmer"), dark=dark)
+    assert_paired_axes(fig, "Setting")
+    assert fig.layout.annotations[0].text == "S1 — Bruker and PerkinElmer scans (Raw Spectra)"
+    assert fig.layout.annotations[1].text == "S1 — Bruker mean minus PerkinElmer mean (Raw Spectra)"
     *scans, mean = fig.data
     assert [t.line.color for t in scans] == ["#1F77B4"] * 4 + ["#FF7F0E"]
     assert [t.line.dash for t in scans] == ["solid", "dash", "dot", "dashdot", "solid"]
@@ -155,7 +159,8 @@ def test_missing_difference_keeps_one_row(difference):
     overlay = spectra_frame({"a": ([600], [1])})
     for fig in (
         sample_figure(overlay, difference, "SNV", "AU", ["a"], None, dark=False),
-        cross_instrument_figure(overlay, difference, "S", "SNV", "AU", {"a": "Bruker"}, dark=False),
+        cross_setting_figure(overlay, difference, "S", "SNV", "AU", {"a": "Bruker"},
+                             {"Bruker": "#1F77B4"}, ("Bruker", "PerkinElmer"), dark=False),
     ):
         assert "xaxis2" not in fig.to_dict()["layout"]
         assert fig.layout.xaxis.title.text == WAVENUMBER_TITLE
@@ -187,3 +192,31 @@ def test_plotly_config_and_no_altair_charts_in_app():
         for path in (root / directory).rglob("*.py"):
             source = path.read_text(encoding="utf-8")
             assert "altair_chart" not in source and "import altair" not in source, path
+
+
+def test_cross_setting_figure_gives_each_setting_one_colour():
+    settings = {"a": "Bruker", "b": "PerkinElmer", "c": "PerkinElmer · noCO2",
+                "d": "PerkinElmer · noCO2"}
+    points = ([800, 700], [0.1, 0.2])
+    colors = setting_colors(["Bruker", "PerkinElmer", "PerkinElmer · noCO2"])
+    fig = cross_setting_figure(spectra_frame(dict.fromkeys(settings, points)), None, "S", "SNV",
+                               "AU", settings, colors, ("PerkinElmer", "PerkinElmer · noCO2"),
+                               dark=False)
+    assert [t.line.color for t in fig.data] == list(TABLEAU_10[:3]) + [TABLEAU_10[2]]
+    assert [t.name for t in fig.data if t.showlegend] == [
+        "Bruker", "PerkinElmer", "PerkinElmer · noCO2"]
+    assert fig.layout.annotations[0].text == (
+        "S — Bruker, PerkinElmer, PerkinElmer · noCO2 scans (SNV)")
+
+
+def test_range_cross_summary_names_the_two_settings():
+    axis = np.linspace(1000., 900., 50)
+    spectra = {name: np.sin(axis / (10. + i)) + i * .01
+               for i, name in enumerate(["p1", "p2", "n1", "n2"])}
+    settings = {"n1": "PerkinElmer · noCO2", "n2": "PerkinElmer · noCO2",
+                "p1": "PerkinElmer", "p2": "PerkinElmer"}
+    summary, ratio, _ = range_cross_summary(axis, spectra, settings, (900., 1000.),
+                                            exclude_co2=False, unit="AU")
+    assert summary["Comparison"].tolist() == [
+        "Cross-setting", "PerkinElmer · noCO2 replicate", "PerkinElmer replicate"]
+    assert summary["Pairs"].tolist() == [4, 1, 1] and ratio is not None

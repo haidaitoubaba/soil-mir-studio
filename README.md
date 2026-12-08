@@ -24,8 +24,8 @@ PerkinElmer `.sp` files must hold absorbance in cm⁻¹, as exported by Spectrum
 record the number of co-added scans, so Quick Compare's **Sample average** gives each `.sp` scan
 weight 1. The OPUS axis mode does not apply to `.sp` files; saved models record their spectral
 file format. Spectral QC warns, without changing results, when the sample name stored in an `.sp`
-file does not match its file name, when atmospheric correction is on for some `.sp` scans and off
-for others, or when their wavenumber spacing differs. Name replicates with numbers, for example
+file does not match its file name, or when atmospheric correction or wavenumber spacing differs
+between `.sp` scans of the same setting (see below). Name replicates with numbers, for example
 `NSDA-1030_1.sp` and `NSDA-1030_2.sp`.
 
 A long table can include `sample_id`, `source_replicate`, `measurement_position` and
@@ -35,13 +35,14 @@ preview (for example, `scans.csv::25333XS01.0`). An exclusion applies to that in
 
 In **Spectral QC → Setup**, **Auto** recognizes mixed naming styles including `471-H1-1.0`,
 `25333XS01.0`, and existing underscore conventions. Inspect sample IDs, replicate numbers and
-wells before running QC. **Custom** accepts field templates such as `{sample}-{well}-{rep}`
-or `{sample}XS{rep}`, and advanced regular expressions. An optional CSV/XLSX identity mapping
+wells before running QC. **Custom** accepts field templates such as `{sample}-{well}-{rep}`,
+`{sample}XS{rep}` or `{sample}-{setting}_{rep}`, and advanced regular expressions with
+`sample`, `replicate` and optional `well` and `setting` groups. An optional CSV/XLSX identity mapping
 uses `File Name`, `Sample`, `Replicate` and optionally `Well`. This is a separate input
 from the measured spectra.
 
 Setup pre-fills editable replicate targets from the most common scan count in the folder,
-separately for each instrument in a mixed folder, and suggests **Planned count unknown**
+separately for each setting in a folder with more than one setting, and suggests **Planned count unknown**
 when scan counts vary substantially.
 Use **Edit expected replicates by sample** for exceptions.
 A mapping may also supply `Expected replicates` per sample. For historical scans, choose
@@ -58,25 +59,39 @@ be represented. A score at or above the threshold (default 99.6%) passes at full
 All-pairwise Pearson and regional diagnostics use the diagnostic range and CO₂ settings.
 Review file scores and sample decisions, export the report, or freeze a reviewed selection.
 
-When one folder holds Bruker OPUS (`.0`) and PerkinElmer (`.sp`) scans of the same samples, Spectral
-QC checks replicates within each instrument, so `NSDA-1030 [Bruker]` and
-`NSDA-1030 [PerkinElmer]` are reviewed separately. Samples scanned on both instruments also get
-**Cross-instrument comparison** tables under Diagnostics and in the report: Pearson r, NRMSE,
-SAM and regional RMSE (edge regions cut to the shared range, as the column name shows) for
-every Bruker × PerkinElmer pair, next to each instrument's replicate
-differences and their ratio. Diagnostics also plots all scans of a chosen sample from both
-instruments together and the Bruker mean minus the PerkinElmer mean. Both charts offer the
-same **Display preprocessing** options as the other spectra plots and start on the
-wavenumber range the two instruments share. For either the cross-instrument or sample plots,
-choose a QC region or a custom **Wavenumber range**. Scroll to zoom, drag to pan, and
-double-click to reset. The report adds the mean difference by region for every sample.
+Spectral QC compares scans of the same sample measured with different **settings**. A setting is
+the instrument, read from the file format (Bruker OPUS `.0`, PerkinElmer `.sp`, CSV), plus an
+optional tag in the file name. `NSDA-1030-noCO2_1.sp`, `NSDA-1030_noCO2_1.sp`,
+`NSDA-1030_well_1_D4.0` and `25333noCO2XS01.0` are scans of `NSDA-1030` (or `25333`) with the
+tags `noCO2` and `well`. A tag is recognized only when the name without it is also a sample in the
+same folder, so `NSDA-1030` is never split and a tagged scan without untagged scans of its sample
+stays its own sample. Setup lists the tags found with their file counts; untick a tag to keep it
+in the sample name. A Custom rule with `{setting}` decides tags itself. Information stored in the
+files (atmospheric correction, wavenumber spacing) never creates a setting; QC only warns when it
+differs within one setting, for example a `-noCO2` file that records atmospheric correction on.
+
+Replicates are checked within each setting, so `NSDA-1030 [Bruker]`, `NSDA-1030 [PerkinElmer]`
+and `NSDA-1030 [PerkinElmer · noCO2]` are reviewed separately. Samples measured with more than one
+setting also get **Cross-setting comparison** tables under Diagnostics and in the report. Every pair
+of settings is compared on its own (3 settings give 3 pairs per sample): Pearson r, NRMSE, SAM and
+regional RMSE (edge regions cut to the shared range, as the column name shows) for every scan pair
+across the two settings, next to each setting's replicate differences and their ratio. Each pair of
+settings uses the wavenumber range its own scans share, so adding a setting does not change the
+results of the other pairs. A list of settings shows how many samples and scans each has, and the
+tables can be filtered by pair of settings. Diagnostics also plots the scans of a chosen sample
+with one colour per setting (choose which settings to show) and the mean of setting A minus the
+mean of setting B for any two settings. Both charts offer the same **Display preprocessing** options
+as the other spectra plots. For either the cross-setting or sample plots, choose a QC region or a
+custom **Wavenumber range**. Scroll to zoom, drag to pan, and double-click to reset. The report adds
+the mean difference by region for every sample and pair of settings, and a Setting list sheet.
 The ratio is grouped into Consistent (≤ 1.5), Systematic offset (1.5–3)
 and Large difference (> 3) bands, coloured in the tables; these bands are app rules of thumb. A **How to read these metrics** panel in Diagnostics, column
 tooltips and the report sheet How to read explain every value and the thresholds in use.
 These values are for comparison only; they never change pass/fail results or the scans a decision
-strategy keeps. Folders with one instrument show the same results as before.
-For a folder with both instruments, **Calibration** asks which instrument to use and freezes
-only that instrument's reviewed scans for calibration.
+strategy keeps. Folders with one setting show the same results as before, and a folder with only
+Bruker and PerkinElmer scans gives the same values as v0.7.1.
+For a folder with more than one setting, **Calibration** asks which setting to use and freezes
+only that setting's reviewed scans for calibration.
 Review exports
 copy single-scan files and write selected long-table scans to individual CSV files with a source
 key and checksums in the export index. The decision folder includes an identity mapping for
