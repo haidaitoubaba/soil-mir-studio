@@ -129,7 +129,7 @@ def test_fresh_and_rc4_upgrade_sessions_start_blank(tmp_path, monkeypatch):
         upgrade = AppTest.from_file(PAGE, default_timeout=20).run()
         assert not upgrade.exception
         assert data_values(upgrade) == ["", "", ""]
-        assert upgrade.text_input(key="_rc6_value_archive_method_path").value == ""
+        assert not any(item.key == "_rc6_value_archive_method_path" for item in upgrade.text_input)
     assert not reads
     upgrade.button(key="restore_last_used_paths").click().run()
     assert data_values(upgrade) == list(map(str, (spectra, reference, output)))
@@ -163,10 +163,9 @@ def test_other_pages_reuse_project_paths_only_when_requested(tmp_path):
             model = run / "model.joblib"
             app.session_state["soil_mir_predict_model_input"] = str(model)
             app.session_state["rc6_predict_model_identity"] = (model_file_identity(model), None)
-            app.button(key=section_key("predict", "Input Data")).click().run()
+            app.button(key=section_key("predict", "Input and run")).click().run()
             keys = ("soil_mir_predict_spectra_input", "soil_mir_predict_reference_input")
             assert all(not app.text_input(key=f"_rc6_predict_path_{key}").value for key in keys)
-            app.button(key=section_key("predict", "Prediction")).click().run()
             key = "soil_mir_predict_output_input"
             assert app.text_input(key=f"_rc6_predict_path_{key}").value == ""
             app.button(key=f"project_results_{key}").click().run()

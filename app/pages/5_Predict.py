@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 import hashlib
 import json
+import logging
 from pathlib import Path
+from zipfile import BadZipFile
 
 import pandas as pd
 import streamlit as st
@@ -12,8 +14,9 @@ from soil_mir.ui_tables import show_table
 from soil_mir.io.opus import OPUS_LEGACY, OPUS_NATIVE
 from soil_mir.io.scan_sources import reference_keys
 from soil_mir.io.spectra import list_spectrum_names, source_path
-from soil_mir.services.model_catalog import list_model_catalog, model_file_identity
-from soil_mir.ui_models import render_model_preview, select_catalog_model
+from soil_mir.methods import validation_method_label
+from soil_mir.services.model_catalog import NOT_RECORDED, list_model_catalog, model_file_identity
+from soil_mir.ui_models import render_model_preview
 from soil_mir.general_a_settings import is_general_a_version
 from soil_mir.ui_state import remember_widget, request_section, reset_remembered, section_navigation
 
@@ -36,6 +39,7 @@ st.title("Predict")
 st.caption(
     "Apply a saved final model to external OPUS, CSV or PerkinElmer .sp spectra."
 )
+logger = logging.getLogger(__name__)
 
 
 def _safe_name(value: str) -> str:
@@ -76,7 +80,16 @@ def clear_model():
 
 
 def apply_model(path, preview, entry=None):
-    signature = model_file_identity(path)
+    signature = state.rc6_predict_preview[0][0]
+    try:
+        unchanged = model_file_identity(path) == signature
+    except (OSError, ValueError):
+        unchanged = False
+    if not unchanged:
+        clear_model()
+        state.pop("rc6_predict_preview", None)
+        st.warning("The model file changed or is missing. Preview and select it again.")
+        return False
     active = (signature, entry.get("id") if entry else None)
     if state.get("rc6_predict_model_identity") != active:
         invalidate_compatibility()
@@ -91,6 +104,23 @@ def apply_model(path, preview, entry=None):
         state.soil_mir_predict_selected_history_model = dict(entry)
     else:
         state.pop("soil_mir_predict_selected_history_model", None)
+    return True
+
+
+def catalog_label(entry):
+    final = entry["final_model"]
+    r2 = entry["source_metrics"].get("R2")
+    score = NOT_RECORDED
+    if isinstance(r2, (float, int)) and pd.notna(r2):
+        score = f"{r2:.4g}"
+    elif isinstance(r2, str) and r2.strip():
+        score = r2
+    validation = " (source validation)" if entry["model_role"] == "final_only_refit" else ""
+    return " · ".join((
+        entry["run_label"], entry["property"], validation_method_label(entry["method"]),
+        str(final.get("preprocessing") or NOT_RECORDED),
+        f"rank {final.get('rank') or NOT_RECORDED}", f"R² {score}{validation}", entry["variant"],
+    ))
 
 
 def path_widget(label, key, *, kind, prompt, placeholder, reuse_project_results=False):
@@ -143,6 +173,7 @@ if section == "Model":
     old_record = state.get("soil_mir_predict_selected_history_model")
     old_path = state.get("soil_mir_predict_model_input", "")
     if incoming or (old_record and old_path and not state.get("rc6_predict_model_identity")):
+        clear_model()
         reset_remembered("predict_source", "Run History")
         if state.get("rc6_predict_root"):
             state.rc6_predict_root_input = state.rc6_predict_root
@@ -151,6 +182,7 @@ if section == "Model":
         st.warning("The selected saved model was removed. Select another model explicitly.")
     if not incoming and state.get("rc6_predict_model_identity") and not active_model_available():
         clear_model()
+        state.pop("rc6_predict_preview", None)
         st.warning("The model file changed or is missing. Preview and select it again.")
     source = remember_widget(
         st, "radio", "Model source", key="predict_source",
@@ -162,9 +194,14 @@ if section == "Model":
             kind="directory", prompt="Choose model library", placeholder="/path/to/results",
             reuse_project_results=True,
         )
-        root = str(Path(root_text).expanduser().resolve()) if root_text.strip() else ""
+        try:
+            root = str(Path(root_text).expanduser().resolve()) if root_text.strip() else ""
+            entries = list_model_catalog(root)
+        except (OSError, RuntimeError, ValueError):
+            clear_model()
+            st.error("Could not read the model library. Choose an accessible Results directory.")
+            st.stop()
         state.rc6_predict_root = root
-        entries = list_model_catalog(root)
         preferred = None
         if incoming and old_record and old_path:
             target = str(Path(old_path).expanduser().resolve())
@@ -188,8 +225,21 @@ if section == "Model":
             else:
                 clear_model()
                 st.warning("The exact model from the other page is unavailable in this library.")
-        prefix = "predict_catalog_" + hashlib.sha256(root.encode()).hexdigest()[:16]
-        candidate = select_catalog_model(entries, prefix, preferred=preferred)
+        key = "predict_catalog_" + hashlib.sha256(root.encode()).hexdigest()[:16]
+        if preferred is not None:
+            reset_remembered(key, preferred["id"])
+        by_id = {item["id"]: item for item in entries}
+        if by_id:
+            selected = remember_widget(
+                st, "selectbox", "Saved model", key=key, options=list(by_id), index=None,
+                placeholder="Search saved models",
+                format_func=lambda value: catalog_label(by_id[value]),
+            )
+        else:
+            selected = None
+            if root:
+                st.info("No available models in this Results directory.")
+        candidate = by_id.get(selected)
         active = state.get("rc6_predict_model_identity")
         if candidate is None or (active and active[1] != candidate["id"]):
             clear_model()
@@ -201,13 +251,15 @@ if section == "Model":
                 "rc6_predict_model_identity", (None, None))[1] == candidate["id"])
             preview = render_model_preview(
                 candidate["path"], candidate, "rc6_predict_preview",
-                automatic=already_applied or preferred is not None,
+                automatic=already_applied,
             )
-            if preview is not None and (
-                preferred is not None or st.button("Use selected saved model")
-            ):
+            if preview is not None and preferred is not None:
                 apply_model(candidate["path"], preview, candidate)
-            elif already_applied and preview is not None:
+            elif preview is not None and st.button("Use selected saved model"):
+                if apply_model(candidate["path"], preview, candidate):
+                    request_section("predict", "Input and run")
+                    st.rerun()
+            elif already_applied:
                 # Alias updates are display-only and do not change the selected artifact.
                 state.soil_mir_predict_selected_history_model = dict(candidate)
     else:
@@ -217,7 +269,12 @@ if section == "Model":
             prompt="Choose a trusted saved model", placeholder="/path/to/Final_Model.joblib",
         )
         active = state.get("rc6_predict_model_identity")
-        expected_path = str(Path(path).expanduser().resolve()) if path.strip() else ""
+        try:
+            expected_path = str(Path(path).expanduser().resolve()) if path.strip() else ""
+        except (OSError, RuntimeError, ValueError):
+            clear_model()
+            st.error("Could not open the model path. Choose an accessible .joblib file.")
+            st.stop()
         if active and (active[1] is not None or active[0][0] != expected_path):
             clear_model()
         if not path.strip():
@@ -228,19 +285,19 @@ if section == "Model":
             preview = render_model_preview(path, None, "rc6_predict_preview",
                                            automatic=already_applied)
             if preview is not None and st.button("Use selected model file"):
-                apply_model(path, preview)
+                if apply_model(path, preview):
+                    request_section("predict", "Input and run")
+                    st.rerun()
     if active_model_available():
         st.success(f"Active model · rank {state.get('predict_saved_rank', '—')} · "
                    f"{state.soil_mir_predict_model_input}")
-        if st.button("Continue to Input Data"):
-            request_section("predict", "Input Data")
-            st.rerun()
     else:
         st.info("Preview and confirm an available model before prediction.")
     st.stop()
 
 if not active_model_available() and section != "Results":
     clear_model()
+    state.pop("rc6_predict_preview", None)
     st.warning("Select and confirm an available model in Model first.")
     st.stop()
 
@@ -250,7 +307,7 @@ if model_path:
     st.caption(f"Model: {model_path} · rank {state.get('predict_saved_rank', '—')} · "
                f"{history_model.get('property', '')} {history_model.get('variant', '')}")
 
-if section == "Input Data":
+if section == "Input and run":
     spectra_dir = path_widget(
         "External spectra source folder (OPUS / CSV / PerkinElmer .sp)",
         "soil_mir_predict_spectra_input",
@@ -276,8 +333,8 @@ if section == "Input Data":
                 with pd.ExcelFile(Path(reference_excel).expanduser()) as book:
                     sheet_options = [name for name in book.sheet_names
                                      if name != "Property Metadata"]
-            except Exception as exc:
-                st.warning(f"Reference workbook could not be inspected: {exc}")
+            except Exception:
+                st.warning("Could not read the reference workbook. Choose a readable Excel file.")
         if sheet_options:
             reference_sheet = remember_widget(
                 st, "selectbox", "Reference sheet", key="predict_reference_sheet",
@@ -289,86 +346,71 @@ if section == "Input Data":
                 st, "text_input", "Reference sheet", key="predict_reference_sheet",
                 placeholder="e.g. TC",
             )
-    axis_mode = remember_widget(
-        st, "selectbox", "OPUS wavenumber axis", key="predict_axis_mode",
-        options=(None,) if state.get("rc6_predict_saved_axis")
-        else (None, OPUS_NATIVE, OPUS_LEGACY),
-        disabled=bool(state.get("rc6_predict_saved_axis")),
-        format_func={None: "Match saved model", OPUS_NATIVE: "Declared valid points (NPT)",
-                     OPUS_LEGACY: "Legacy array length"}.get,
-        help="Models saved before native-axis support use the legacy reader in automatic mode.",
-    )
-    crop_enabled = remember_widget(st, "checkbox", "Crop input spectra", key="predict_crop")
-    crop_min = crop_max = None
-    if crop_enabled:
-        st.caption("Leave either bound blank to keep that end. Between measured points, the crop "
-                   "boundary is projected from the two retained points nearest that end.")
-        lower_col, upper_col = st.columns(2)
-        crop_min = remember_widget(
-            lower_col, "number_input", "Crop minimum (cm⁻¹)", key="predict_crop_min",
-            min_value=0.0, value=None, step=0.01, format="%.4f",
+    with st.expander("Change settings"):
+        axis_mode = remember_widget(
+            st, "selectbox", "OPUS wavenumber axis", key="predict_axis_mode",
+            options=(None,) if state.get("rc6_predict_saved_axis")
+            else (None, OPUS_NATIVE, OPUS_LEGACY),
+            disabled=bool(state.get("rc6_predict_saved_axis")),
+            format_func={None: "Match saved model", OPUS_NATIVE: "Declared valid points (NPT)",
+                         OPUS_LEGACY: "Legacy array length"}.get,
+            help="Models saved before native-axis support use the legacy reader in automatic mode.",
         )
-        crop_max = remember_widget(
-            upper_col, "number_input", "Crop maximum (cm⁻¹)", key="predict_crop_max",
-            min_value=0.0, value=None, step=0.01, format="%.4f",
-        )
+        crop_enabled = remember_widget(st, "checkbox", "Crop input spectra", key="predict_crop")
+        crop_min = crop_max = None
+        if crop_enabled:
+            st.caption("Leave either bound blank to keep that end. Between measured points, "
+                       "the crop boundary is projected from the two nearest retained points.")
+            lower_col, upper_col = st.columns(2)
+            crop_min = remember_widget(
+                lower_col, "number_input", "Crop minimum (cm⁻¹)", key="predict_crop_min",
+                min_value=0.0, value=None, step=0.01, format="%.4f",
+            )
+            crop_max = remember_widget(
+                upper_col, "number_input", "Crop maximum (cm⁻¹)", key="predict_crop_max",
+                min_value=0.0, value=None, step=0.01, format="%.4f",
+            )
+        if state.get("rc6_predict_saved_axis"):
+            extrapolation_mode, max_extrapolation, automatic_limit = "Manual", 0.0, 0.0
+            axis_mode = None
+            st.caption(f"General A uses the saved {state.rc6_predict_saved_axis} OPUS reader "
+                       "and requires measured coverage of the model grid.")
+        else:
+            extrapolation_mode = remember_widget(
+                st, "radio", "Endpoint extrapolation mode", key="predict_extrapolation_mode",
+                options=["Automatic", "Manual"], horizontal=True,
+            )
+            max_extrapolation, automatic_limit = 0.25, 10.0
+            if extrapolation_mode == "Automatic":
+                automatic_limit = remember_widget(
+                    st, "number_input", "Automatic extrapolation safety limit (cm⁻¹)",
+                    key="predict_automatic_limit", min_value=0.0, value=10.0, step=0.25,
+                    format="%.2f",
+                    help="Software guardrail, not a scientifically validated safe limit.",
+                )
+            else:
+                max_extrapolation = remember_widget(
+                    st, "number_input", "Maximum endpoint extrapolation (cm⁻¹)",
+                    key="predict_manual_limit", min_value=0.0, value=0.25, step=0.05, format="%.2f",
+                )
     inputs = (spectra_dir, mode, reference_excel, reference_sheet, axis_mode, crop_min, crop_max)
-    if state.get("rc6_predict_inputs") != inputs:
+    limits = (extrapolation_mode, max_extrapolation, automatic_limit)
+    if state.get("rc6_predict_inputs") != inputs or state.get("rc6_predict_limits") != limits:
         invalidate_compatibility()
         state.rc6_predict_inputs = inputs
-    if st.button("Continue to Compatibility"):
-        request_section("predict", "Compatibility")
-        st.rerun()
-    st.stop()
-
-inputs = state.get("rc6_predict_inputs")
-if inputs:
-    spectra_dir, mode, reference_excel, reference_sheet, axis_mode, crop_min, crop_max = inputs
-else:
-    spectra_dir, mode, reference_excel, reference_sheet = "", "External validation", "", ""
-    axis_mode = crop_min = crop_max = None
-
-if state.get("rc6_predict_saved_axis"):
-    extrapolation_mode, max_extrapolation, automatic_limit = "Manual", 0.0, 0.0
-    limits = (extrapolation_mode, max_extrapolation, automatic_limit)
-    state.rc6_predict_limits = limits
-    axis_mode = None
-    if section == "Compatibility":
-        st.caption(f"General A uses the saved {state.rc6_predict_saved_axis} OPUS reader. "
-                   "Each input spectrum must cover the recorded model grid.")
-elif section == "Compatibility":
-    extrapolation_mode = remember_widget(
-        st, "radio", "Endpoint extrapolation mode", key="predict_extrapolation_mode",
-        options=["Automatic", "Manual"], horizontal=True,
-    )
-    max_extrapolation, automatic_limit = 0.25, 10.0
-    if extrapolation_mode == "Automatic":
-        automatic_limit = remember_widget(
-            st, "number_input", "Automatic extrapolation safety limit (cm⁻¹)",
-            key="predict_automatic_limit", min_value=0.0, value=10.0, step=0.25, format="%.2f",
-        )
-        st.caption("Software guardrail, not a scientifically validated safe limit.")
-    else:
-        max_extrapolation = remember_widget(
-            st, "number_input", "Maximum endpoint extrapolation (cm⁻¹)",
-            key="predict_manual_limit", min_value=0.0, value=0.25, step=0.05, format="%.2f",
-        )
-    limits = (extrapolation_mode, max_extrapolation, automatic_limit)
-    if state.get("rc6_predict_limits") != limits:
-        invalidate_compatibility()
         state.rc6_predict_limits = limits
-else:
-    limits = state.get("rc6_predict_limits", ("Automatic", 0.25, 10.0))
-    extrapolation_mode, max_extrapolation, automatic_limit = limits
-
-output_dir = state.get("soil_mir_predict_output_input", "")
-if section == "Prediction":
     output_dir = path_widget(
         "Prediction results directory", "soil_mir_predict_output_input",
         kind="directory", prompt="Choose prediction results folder",
         placeholder="/path/to/results",
         reuse_project_results=True,
     )
+else:
+    (
+        spectra_dir, mode, reference_excel, reference_sheet, axis_mode, crop_min, crop_max
+    ) = state.get("rc6_predict_inputs", ("", "External validation", "", "", None, None, None))
+    limits = state.get("rc6_predict_limits", ("Automatic", 0.25, 10.0))
+    output_dir = state.get("soil_mir_predict_output_input", "")
 
 
 def input_identity():
@@ -382,12 +424,19 @@ def input_identity():
     if mode == "External validation":
         if not reference_excel or not reference_sheet:
             raise ValueError("External validation requires a reference workbook and sheet.")
-        reference_id = (fingerprint(reference_excel), reference_sheet)
-        cached = state.get("rc6_predict_reference_frame")
-        if not cached or cached[0] != reference_id:
-            frame = pd.read_excel(Path(reference_excel).expanduser(), sheet_name=reference_sheet,
-                                  dtype={"Sample": object, "File Name": object})
-            state.rc6_predict_reference_frame = (reference_id, frame)
+        try:
+            reference_id = (fingerprint(reference_excel), reference_sheet)
+            cached = state.get("rc6_predict_reference_frame")
+            if not cached or cached[0] != reference_id:
+                frame = pd.read_excel(
+                    Path(reference_excel).expanduser(), sheet_name=reference_sheet,
+                    dtype={"Sample": object, "File Name": object},
+                )
+                state.rc6_predict_reference_frame = (reference_id, frame)
+        except (OSError, ValueError, BadZipFile) as exc:
+            raise ValueError(
+                "Could not read the reference sheet. Check the workbook and sheet name."
+            ) from exc
         reference = state.rc6_predict_reference_frame[1]
         if "File Name" not in reference.columns:
             raise ValueError("Reference sheet is missing the File Name column.")
@@ -412,9 +461,14 @@ def input_identity():
 config_id, reference = None, None
 try:
     config_id, reference = input_identity()
-except Exception as exc:
-    if section != "Results":
+except (OSError, ValueError, KeyError) as exc:
+    if section == "Input and run" and spectra_dir.strip():
         st.warning(str(exc))
+    invalidate_compatibility()
+except Exception:
+    logger.exception("Prediction input inspection failed")
+    if section == "Input and run":
+        st.error("Could not read the prediction inputs. Check the spectra and reference workbook.")
     invalidate_compatibility()
 
 saved_check = state.get("soil_mir_prediction_compatibility")
@@ -426,15 +480,10 @@ confirmed_signature = None
 if report and state.get("rc6_predict_confirmation") == (config_id, report["signature"]):
     confirmed_signature = report["signature"]
 
-if section == "Compatibility":
-    st.subheader("Spectral compatibility check")
-    st.caption("Checks actual aligned coverage against the saved model grid. "
-               "Interpolation does not correct instrument transfer bias.")
+check = run = False
+if section == "Input and run":
     if report:
-        show_table(pd.DataFrame([(key, str(value)) for key, value in report["metadata"].items()],
-                                  columns=["Check", "Value"]), hide_index=True)
-        with st.expander("Per-file native coverage and limiting files"):
-            show_table(pd.DataFrame(report["files"]), hide_index=True)
+        st.subheader("Spectral compatibility")
         if report["compatible"]:
             st.success(report["reason"])
             if report["requires_confirmation"]:
@@ -461,37 +510,19 @@ if section == "Compatibility":
                     state.pop("rc6_predict_confirmation", None)
         else:
             st.error(report["reason"] + " Review ranges or retrain on shared coverage.")
-    check = st.button("Check spectral compatibility", disabled=not config_id)
-    if report and report["compatible"] and (
-        not report["requires_confirmation"] or confirmed_signature
-    ):
-        if st.button("Continue to Prediction"):
-            request_section("predict", "Prediction")
-            st.rerun()
-    run = False
-elif section == "Prediction":
-    st.subheader("Prediction configuration")
-    st.caption(f"External data: {spectra_dir} | {mode} | "
-               f"Reference: {reference_sheet or 'Not used'}")
-    st.caption(f"OPUS axis: {axis_mode or 'Match saved model'} | Crop: {crop_min}–{crop_max}")
-    st.caption(f"Endpoint mode: {extrapolation_mode} | Output: {output_dir}")
+        with st.expander("Spectral coverage details"):
+            show_table(pd.DataFrame(
+                [(key, str(value)) for key, value in report["metadata"].items()],
+                columns=["Check", "Value"],
+            ), hide_index=True)
+            show_table(pd.DataFrame(report["files"]), hide_index=True)
     blocked = bool(report and (
         not report["compatible"] or (report["requires_confirmation"] and not confirmed_signature)
     ))
-    if blocked:
-        st.warning("Review and confirm the current compatibility report before prediction.")
-        if st.button("Open Compatibility"):
-            request_section("predict", "Compatibility")
-            st.rerun()
-    elif report:
-        st.success(report["reason"])
-    else:
-        st.info("Prediction will perform compatibility preflight before calculating results.")
-    check = False
-    run = st.button("Run prediction", type="primary",
-                    disabled=not config_id or not output_dir.strip() or blocked)
-else:
-    check = run = False
+    run_col, check_col = st.columns(2)
+    run = run_col.button("Run prediction", type="primary",
+                         disabled=not config_id or not output_dir.strip() or blocked)
+    check = check_col.button("Check only", disabled=not config_id)
 
 if check or run:
     # Recheck source identities immediately before execution.
@@ -507,7 +538,10 @@ if check or run:
         cache_root = (output_root / ".soil_mir_cache" if output_root is not None
                       else Path.home() / ".soil_mir_app" / "prediction_cache")
         if run:
-            output_root.mkdir(parents=True, exist_ok=True)
+            try:
+                output_root.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise ValueError("Choose a prediction results folder you can write to.") from exc
         with st.status("Checking coverage" if check else "Running external prediction",
                        expanded=True) as status:
             result = predict_opus_directory(
@@ -533,12 +567,17 @@ if check or run:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             workbook_path = (output_root / "predictions"
                              / f"{timestamp}_{_safe_name(property_name)}_predictions.xlsx")
-            save_prediction_results(
-                result["file_predictions"], result["sample_predictions"], result["metrics"],
-                bundle, workbook_path, model_path,
-                reference_sheet if mode == "External validation" else "",
-                input_metadata=result["input_metadata"], compatibility=result["compatibility"],
-            )
+            try:
+                save_prediction_results(
+                    result["file_predictions"], result["sample_predictions"], result["metrics"],
+                    bundle, workbook_path, model_path,
+                    reference_sheet if mode == "External validation" else "",
+                    input_metadata=result["input_metadata"], compatibility=result["compatibility"],
+                )
+            except OSError as exc:
+                raise ValueError(
+                    "Could not save the workbook. Choose a results folder you can write to."
+                ) from exc
             result.update({
                 "workbook_path": workbook_path, "mode": mode, "reference_sheet": reference_sheet,
                 "max_extrapolation_cm1": result["compatibility"]["tolerance"],
@@ -556,13 +595,19 @@ if check or run:
         invalidate_compatibility()
         state.soil_mir_prediction_compatibility = {"config_id": config_id, "report": exc.report}
         state.rc6_predict_failed = config_id
-        request_section("predict", "Compatibility")
         st.rerun()
-    except Exception as exc:
+    except (OSError, ValueError, KeyError) as exc:
         invalidate_compatibility()
         state.rc6_predict_failed = config_id
-        st.error("Compatibility check failed." if check else "Prediction failed.")
-        st.exception(exc)
+        message = str(exc.args[0]) if isinstance(exc, KeyError) else str(exc)
+        if message.startswith("could not convert string to float"):
+            message = "Check that absorbance and Reference Value columns contain numbers."
+        st.error(message)
+    except Exception:
+        invalidate_compatibility()
+        state.rc6_predict_failed = config_id
+        logger.exception("Prediction processing failed")
+        st.error("Prediction failed. Check the selected model, spectra and reference workbook.")
 
 if section == "Results":
     result = st.session_state.get(

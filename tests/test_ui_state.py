@@ -9,10 +9,12 @@ def test_rc6_navigation_inventory():
     assert PAGES[3][1] == "Modeling"
     assert all(s in ICONS for sections in SECTIONS.values() for s in sections)
     assert len(SECTIONS) == 5
-    assert sum(map(len, SECTIONS.values())) == 23
+    assert sum(map(len, SECTIONS.values())) == 21
     assert SECTIONS["modeling"] == ("Data", "Properties", "Validation", "Train", "Results")
     assert SECTIONS["modeling_results"] == ("Overview", "Diagnostics", "Detailed Results", "Export")
     assert SECTIONS["qc"] == ("Setup", "Samples", "Compare", "Export", "Calibration")
+    assert SECTIONS["predict"] == ("Model", "Input and run", "Results")
+    assert SECTIONS["history"] == ("Run Library", "Run Details", "Saved Models", "Management")
     assert all(len(set(sections)) == len(sections) for sections in SECTIONS.values())
 
 

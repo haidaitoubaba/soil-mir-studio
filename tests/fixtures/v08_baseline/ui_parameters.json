@@ -62,10 +62,21 @@
     "text_input | _rc6_value_history_root | Results directory"
   ],
   "history/Run Library": [
+    "multiselect | _rc6_value_archive_preprocessing | Search preprocessing",
     "multiselect | _rc6_value_history_method_filter_<hash> | Validation method filter",
     "multiselect | _rc6_value_history_property_filter_<hash> | Property filter",
     "multiselect | _rc6_value_history_status_<hash> | Status filter",
+    "number_input | (no key) | Rank to save after search (0 uses recommendation)",
+    "number_input | (no key) | Search maximum (cm⁻¹)",
+    "number_input | (no key) | Search maximum rank",
+    "number_input | (no key) | Search minimum (cm⁻¹)",
+    "radio | (no key) | Calibration operation",
+    "selectbox | (no key) | Inverse transform for prediction",
+    "selectbox | (no key) | Rank for spectrum comparison",
+    "selectbox | (no key) | Search smoothing points",
     "selectbox | _rc6_value_history_selected_<hash> | Select run",
+    "text_input | _rc6_value_archive_acquisition_folder | Original acquisition folder (optional)",
+    "text_input | _rc6_value_archive_method_path | Method file (.q2)",
     "text_input | _rc6_value_history_query_<hash> | Search run name, ID, property or method",
     "text_input | _rc6_value_history_root | Results directory",
     "text_input | history_alias_<hash> | Custom run name"
@@ -79,19 +90,8 @@
   ],
   "home/Main": [],
   "modeling/Data": [
-    "multiselect | (no key) | Search preprocessing",
     "multiselect | _rc6_value_data_properties | Properties to inspect",
-    "number_input | (no key) | Rank to save after search (0 uses recommendation)",
-    "number_input | (no key) | Search maximum (cm⁻¹)",
-    "number_input | (no key) | Search maximum rank",
-    "number_input | (no key) | Search minimum (cm⁻¹)",
-    "radio | (no key) | Calibration operation",
-    "selectbox | (no key) | Inverse transform for prediction",
-    "selectbox | (no key) | Rank for spectrum comparison",
-    "selectbox | (no key) | Search smoothing points",
     "text_input | _rc6_run_qc_manifest | Optional frozen QC manifest (JSON path)",
-    "text_input | _rc6_value_archive_acquisition_folder | Original acquisition folder (optional)",
-    "text_input | _rc6_value_archive_method_path | Method file (.q2)",
     "text_input | _rc6_value_soil_mir_output_input | Results directory",
     "text_input | _rc6_value_soil_mir_reference_input | Reference workbook",
     "text_input | _rc6_value_soil_mir_spectra_input | Spectra source folder (OPUS / CSV / PerkinElmer .sp)"
@@ -154,34 +154,30 @@
     "text_area | (no key) | Final regions (optional, one high low pair per line)",
     "text_input | (no key) | Adjustment note"
   ],
-  "predict/Compatibility": [
+  "predict/Input and run": [
+    "checkbox | _rc6_value_predict_crop | Crop input spectra",
     "checkbox | predict_confirm_<revision>_<hash>_<hash> | Confirm calculated endpoint extrapolation",
     "number_input | _rc6_value_predict_automatic_limit | Automatic extrapolation safety limit (cm⁻¹)",
-    "number_input | _rc6_value_predict_manual_limit | Maximum endpoint extrapolation (cm⁻¹)",
-    "radio | _rc6_value_predict_extrapolation_mode | Endpoint extrapolation mode"
-  ],
-  "predict/Input Data": [
-    "checkbox | _rc6_value_predict_crop | Crop input spectra",
     "number_input | _rc6_value_predict_crop_max | Crop maximum (cm⁻¹)",
     "number_input | _rc6_value_predict_crop_min | Crop minimum (cm⁻¹)",
+    "number_input | _rc6_value_predict_manual_limit | Maximum endpoint extrapolation (cm⁻¹)",
+    "radio | _rc6_value_predict_extrapolation_mode | Endpoint extrapolation mode",
     "radio | _rc6_value_predict_mode | Prediction mode",
     "selectbox | _rc6_value_predict_axis_mode | OPUS wavenumber axis",
     "selectbox | _rc6_value_predict_reference_sheet | Reference sheet",
+    "text_input | _rc6_predict_path_soil_mir_predict_output_input | Prediction results directory",
     "text_input | _rc6_predict_path_soil_mir_predict_reference_input | Reference workbook",
     "text_input | _rc6_predict_path_soil_mir_predict_spectra_input | External spectra source folder (OPUS / CSV / PerkinElmer .sp)",
     "text_input | _rc6_value_predict_reference_sheet | Reference sheet"
   ],
   "predict/Model": [
+    "model choice | _rc6_value_predict_catalog_<hash> | Calibration run",
+    "model choice | _rc6_value_predict_catalog_<hash> | Model variant",
+    "model choice | _rc6_value_predict_catalog_<hash> | Soil property",
+    "model choice | _rc6_value_predict_catalog_<hash> | Validation method",
     "radio | _rc6_value_predict_source | Model source",
-    "selectbox | _rc6_value_predict_catalog_<hash>_method_<run>_STC | Validation method",
-    "selectbox | _rc6_value_predict_catalog_<hash>_property_<run> | Soil property",
-    "selectbox | _rc6_value_predict_catalog_<hash>_run | Calibration run",
-    "selectbox | _rc6_value_predict_catalog_<hash>_variant_<run>_STC_kfold | Model variant",
     "text_input | _rc6_predict_path_rc6_predict_manual_path | Model bundle (.joblib)",
     "text_input | _rc6_predict_path_rc6_predict_root_input | Model library / Results directory"
-  ],
-  "predict/Prediction": [
-    "text_input | _rc6_predict_path_soil_mir_predict_output_input | Prediction results directory"
   ],
   "predict/Results": [],
   "qc/Calibration": [

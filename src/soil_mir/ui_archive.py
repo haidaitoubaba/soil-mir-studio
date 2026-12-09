@@ -10,7 +10,8 @@ from soil_mir.general_a_settings import (
 )
 from soil_mir.io.quant2 import companion_file, load_quant2
 from soil_mir.ui_state import (
-    browse_button, remember_widget, reset_remembered, show_effective_windows,
+    browse_button, bulk_selection_buttons, remember_widget, reset_remembered,
+    show_effective_windows,
 )
 
 
@@ -74,10 +75,14 @@ def archive_input():
             transform = st.selectbox(
                 "Inverse transform for prediction", ["none", "sqrt", "log", "log10", "cbrt"]
             )
-            candidates = st.multiselect(
-                "Search preprocessing", GENERAL_A_METHODS, default=list(GENERAL_A_METHODS[:4]),
-                format_func=method_option_label, disabled=not search,
-            )
+            with st.container(key="archive_preprocessing_choices"):
+                candidates = remember_widget(
+                    st, "multiselect", "Search preprocessing", key="archive_preprocessing",
+                    options=GENERAL_A_METHODS, default=list(GENERAL_A_METHODS[:4]),
+                    format_func=method_option_label, disabled=not search,
+                )
+                bulk_selection_buttons("archive_preprocessing", options=GENERAL_A_METHODS,
+                                       disabled=not search)
             a, b = st.columns(2)
             low = a.number_input("Search minimum (cm⁻¹)", value=default_low, format="%.8f",
                                  disabled=not search)

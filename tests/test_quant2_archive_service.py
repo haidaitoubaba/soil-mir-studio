@@ -231,14 +231,15 @@ def test_archive_requested_width_and_fixed_effective_width(tmp_path, monkeypatch
     assert fixed["selected_sg_window"] == 9
 
 
-def test_modeling_data_page_displays_both_downloadable_comparisons(tmp_path, monkeypatch):
+def test_run_history_displays_archive_downloads_without_results_directory(tmp_path, monkeypatch):
     from soil_mir.services import local_paths
 
     saved, _ = archive(tmp_path)
     monkeypatch.setattr(service, "load_quant2", lambda _: saved)
     monkeypatch.setattr(ui_archive, "load_quant2", lambda _: saved)
-    page = Path(__file__).resolve().parents[1] / "app" / "pages" / "2_Modeling.py"
+    page = Path(__file__).resolve().parents[1] / "app" / "pages" / "6_Run_History.py"
     app = AppTest.from_file(page, default_timeout=120).run()
+    assert app.text_input(key="_rc6_value_history_root").value == ""
     choices = iter([saved.path, tmp_path, None])
     monkeypatch.setattr(local_paths, "choose_local_path", lambda *a, **kw: next(choices))
     app.button(key="archive_browse_method").click().run()
