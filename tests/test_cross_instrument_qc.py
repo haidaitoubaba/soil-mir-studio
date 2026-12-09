@@ -7,13 +7,14 @@ from soil_mir.qc import Criteria, Scan, pair_metrics
 from soil_mir.services import spectral_qc
 from soil_mir.services.calibration import source_format
 from soil_mir.services.qc_manifest import (
-    resolve_expected, resolve_groups, scan_instrument, split_instruments,
+    resolve_expected, resolve_groups, scan_instrument, split_settings,
 )
 from soil_mir.ui_spectra_charts import range_cross_summary, range_pair_stats
 
+SETTINGS = ("Bruker", "PerkinElmer")
 BRUKER_AXIS = np.linspace(3998., 399., 2520)
 PE_AXIS = np.linspace(4000., 450., 3551)
-CROSS_TABLES = {"Cross-instrument summary", "Cross-instrument QC", "Cross-instrument mean diff"}
+CROSS_TABLES = {"Cross-setting summary", "Cross-setting QC", "Cross-setting mean diff"}
 BASE_TABLES = {
     "Overview", "Sample QC", "Pairwise QC", "Regional QC", "File QC", "Replicate Diagnosis",
     "Rescan List", "Agreed Spectra", "Review decisions", "Sample Rescan List",
@@ -51,9 +52,9 @@ def test_instrument_follows_file_format():
     assert scan_instrument("NSDA-1030_1.SP") == "PerkinElmer"
     assert scan_instrument("batch.csv::NSDA-1030_1.sp") == "CSV"
     opus_csv = {"1": [Scan("1_1.0", "1", 1), Scan("1_2.csv", "1", 2)]}
-    assert split_instruments(opus_csv) is opus_csv
+    assert split_settings(opus_csv) is opus_csv
     sp_only = {"1": [Scan("1_1.sp", "1", 1), Scan("1_2.sp", "1", 2)]}
-    assert split_instruments(sp_only) is sp_only
+    assert split_settings(sp_only) is sp_only
 
 
 def test_mixed_folder_keeps_replicate_qc_within_each_instrument():
@@ -75,7 +76,7 @@ def test_mixed_folder_keeps_replicate_qc_within_each_instrument():
     }
 
 
-def test_cross_instrument_table_uses_common_range_and_never_votes(tmp_path, monkeypatch):
+def test_cross_setting_table_uses_common_range_and_never_votes(tmp_path, monkeypatch):
     raw = _mixed()
     (tmp_path / "mixed").mkdir()
     batch = _batch(tmp_path / "mixed", monkeypatch, raw, expected=None)
@@ -83,22 +84,22 @@ def test_cross_instrument_table_uses_common_range_and_never_votes(tmp_path, monk
     # The automatic range is the coverage shared by both instruments.
     assert (batch.effective_lower, batch.effective_upper) == (450., 3998.)
     tables = spectral_qc.evaluate_batch(batch, Criteria())
-    assert set(tables) == BASE_TABLES | CROSS_TABLES
-    summary = tables["Cross-instrument summary"]
+    assert set(tables) == BASE_TABLES | CROSS_TABLES | {"Setting list"}
+    summary = tables["Cross-setting summary"]
     assert summary["Sample ID"].tolist() == ["NSDA-1"]
     row = summary.iloc[0]
-    assert (row["Bruker scans"], row["PerkinElmer scans"], row["Cross-instrument pairs"]) == (
+    assert (row["Scans A"], row["Scans B"], row["Cross-setting pairs"]) == (
         3, 2, 6)
     assert row["Aligned minimum"] >= 450 and row["Aligned maximum"] <= 3998
-    assert row["Median cross-instrument NRMSE (%)"] > row["Median replicate NRMSE (%)"] > 0
+    assert row["Median cross-setting NRMSE (%)"] > row["Median replicate NRMSE (%)"] > 0
     assert row["Cross ÷ replicate NRMSE"] == pytest.approx(
-        row["Median cross-instrument NRMSE (%)"] / row["Median replicate NRMSE (%)"])
-    pairs = tables["Cross-instrument QC"]
+        row["Median cross-setting NRMSE (%)"] / row["Median replicate NRMSE (%)"])
+    pairs = tables["Cross-setting QC"]
     assert pairs["Comparison"].value_counts().to_dict() == {
-        "Cross-instrument": 6, "Bruker replicate": 3, "PerkinElmer replicate": 1,
+        "Cross-setting": 6, "Bruker replicate": 3, "PerkinElmer replicate": 1,
     }
-    cross = pairs.loc[pairs["Comparison"] == "Cross-instrument"]
-    assert set(cross["Instrument A"]) == {"Bruker"} and set(cross["Instrument B"]) == {
+    cross = pairs.loc[pairs["Comparison"] == "Cross-setting"]
+    assert set(cross["Setting A"]) == {"Bruker"} and set(cross["Setting B"]) == {
         "PerkinElmer"}
     assert cross["Reason"].eq("").all() and cross["NRMSE (%)"].notna().all()
     # Edge regions use the part both instruments cover; the label shows that range.
@@ -111,7 +112,7 @@ def test_cross_instrument_table_uses_common_range_and_never_votes(tmp_path, monk
     bruker = {name: value for name, value in raw.items() if name.endswith(".0")}
     (tmp_path / "bruker").mkdir()
     alone = _batch(tmp_path / "bruker", monkeypatch, bruker, expected=None)
-    assert set(alone.groups) == {"NSDA-1", "NSDA-2"} and not alone.cross_instrument
+    assert set(alone.groups) == {"NSDA-1", "NSDA-2"} and not alone.cross_setting
     mixed_manual = _batch(tmp_path / "mixed", monkeypatch, raw, expected=None,
                           range_mode="manual", lower=600., upper=3998.)
     alone_manual = _batch(tmp_path / "bruker", monkeypatch, bruker, expected=None,
@@ -134,17 +135,17 @@ def test_manual_range_beyond_bruker_coverage_still_compares_instruments(tmp_path
     # Bruker replicate QC keeps its existing coverage error; the comparison uses 600-3998.
     bruker = tables["Sample QC"].set_index("Sample ID").loc["NSDA-1 [Bruker]"]
     assert bruker["Sample QC"] == "Incomplete"
-    row = tables["Cross-instrument summary"].iloc[0]
+    row = tables["Cross-setting summary"].iloc[0]
     assert (row["Aligned minimum"], row["Aligned maximum"]) == (600., pytest.approx(3998.))
-    assert row["Cross-instrument pairs"] == 6
+    assert row["Cross-setting pairs"] == 6
 
 
 def test_cross_regional_rmse_uses_the_partial_overlap(tmp_path, monkeypatch):
     batch = _batch(tmp_path, monkeypatch, _mixed(), expected=None)
     tables = spectral_qc.evaluate_batch(batch, Criteria())
-    entries, _, (grid, aligned) = batch.cross_instrument["NSDA-1"]
+    entries, _, (grid, aligned) = batch.cross_setting["NSDA-1", *SETTINGS]
     a, b = "NSDA-1_1_A1.0", "NSDA-1_2.sp"
-    row = tables["Cross-instrument QC"].set_index(["File A", "File B"]).loc[(a, b)]
+    row = tables["Cross-setting QC"].set_index(["File A", "File B"]).loc[(a, b)]
     for low, high, label in ((3600, 4000, "3600–3998"), (400, 600, "450–600")):
         mask = (grid >= max(low, grid.min())) & (grid <= min(high, grid.max()))
         expected = np.sqrt(np.mean((aligned[a][mask] - aligned[b][mask]) ** 2))
@@ -153,7 +154,7 @@ def test_cross_regional_rmse_uses_the_partial_overlap(tmp_path, monkeypatch):
     metrics = next(m for x, y, m, *_ in entries if (x.filename, y.filename) == (a, b))
     assert row["RMSE 600–1500 cm⁻¹ (AU)"] == metrics["regional"][(600, 1500)]
     assert row["Reason"] == ""
-    diff = tables["Cross-instrument mean diff"]
+    diff = tables["Cross-setting mean diff"]
     assert ((diff["Lower"] == 3600) & np.isclose(diff["Upper"], 3998.)).sum() == 1
     assert ((diff["Lower"] == 450) & (diff["Upper"] == 600)).sum() == 1
 
@@ -162,24 +163,24 @@ def test_cross_region_outside_the_compared_range_stays_empty(tmp_path, monkeypat
     batch = _batch(tmp_path, monkeypatch, _mixed(), expected=None, range_mode="manual",
                    lower=600., upper=3998.)
     tables = spectral_qc.evaluate_batch(batch, Criteria())
-    pairs = tables["Cross-instrument QC"]
+    pairs = tables["Cross-setting QC"]
     assert pairs["RMSE 400–600 cm⁻¹ (AU)"].isna().all()
     assert pairs["RMSE 3600–3998 cm⁻¹ (AU)"].notna().all()
     assert pairs["Reason"].str.contains(
         "Regional RMSE 400–600 cm⁻¹ not computed: fewer than 10 points of it lie in the "
         "compared range 600–3998 cm⁻¹").all()
-    assert not (tables["Cross-instrument mean diff"]["Upper"] == 600).any()
+    assert not (tables["Cross-setting mean diff"]["Upper"] == 600).any()
     # A sliver of overlap below the minimum point count is reported, not computed.
     narrow = _batch(tmp_path, monkeypatch, _mixed(), expected=None, range_mode="manual",
                     lower=595., upper=3998.)
-    column = spectral_qc.evaluate_batch(narrow, Criteria())["Cross-instrument QC"]
+    column = spectral_qc.evaluate_batch(narrow, Criteria())["Cross-setting QC"]
     assert column["RMSE 595–600 cm⁻¹ (AU)"].isna().all()
 
 
-def test_single_instrument_batches_report_no_cross_instrument_tables(tmp_path, monkeypatch):
+def test_single_instrument_batches_report_no_cross_setting_tables(tmp_path, monkeypatch):
     raw = {f"S-1_{i}.sp": (_signal(PE_AXIS, noise=.001 * i), PE_AXIS) for i in (1, 2, 3)}
     batch = _batch(tmp_path, monkeypatch, raw)
-    assert set(batch.groups) == {"S-1"} and batch.cross_instrument == {}
+    assert set(batch.groups) == {"S-1"} and batch.cross_setting == {}
     assert set(spectral_qc.evaluate_batch(batch, Criteria())) == BASE_TABLES
 
 
@@ -210,63 +211,65 @@ def test_perkinelmer_metadata_checks_warn_without_changing_results(tmp_path):
     warnings = tables["Spectrum metadata warnings"]
     assert sorted(zip(warnings["File Name"], warnings["Warning"])) == [
         ("NSDA-1030_2.sp", "Sample name in file differs from file name"),
-        ("NSDA-1031_1.sp", "Atmospheric correction differs within the batch"),
-        ("NSDA-1031_2.sp", "Wavenumber spacing differs within the batch"),
+        ("NSDA-1031_1.sp", "Atmospheric correction differs within the setting"),
+        ("NSDA-1031_2.sp", "Wavenumber spacing differs within the setting"),
     ]
-    assert "Cross-instrument summary" not in tables
+    assert "Cross-setting summary" not in tables
     assert set(tables) - {"Spectrum metadata warnings"} == BASE_TABLES
     assert tables["Sample QC"]["Sample QC"].tolist() == ["Pass", "Pass"]
 
 
-def test_cross_instrument_display_shares_one_grid_and_difference(tmp_path, monkeypatch):
+def test_cross_setting_display_shares_one_grid_and_difference(tmp_path, monkeypatch):
     raw = _mixed()
     batch = _batch(tmp_path, monkeypatch, raw, expected=None)
-    assert sorted(batch.cross_instrument) == ["NSDA-1"]
-    axis, spectra, instruments = spectral_qc.cross_instrument_spectra(batch, "NSDA-1")
+    assert sorted(batch.cross_setting) == [("NSDA-1", *SETTINGS)]
+    axis, spectra, instruments = spectral_qc.cross_setting_spectra(batch, "NSDA-1", SETTINGS)
     assert list(instruments.values()) == ["Bruker"] * 3 + ["PerkinElmer"] * 2
     assert axis[0] > axis[-1] and axis.max() <= 3998 and axis.min() >= 450
     assert all(values.shape == axis.shape for values in spectra.values())
     np.testing.assert_allclose(
         spectra["NSDA-1_1.sp"],
         np.interp(axis[::-1], PE_AXIS[::-1], raw["NSDA-1_1.sp"][0][::-1])[::-1])
-    difference = spectral_qc.instrument_mean_difference(spectra, instruments)
+    difference = spectral_qc.setting_mean_difference(spectra, instruments, *SETTINGS)
     bruker = np.mean([spectra[f"NSDA-1_{i}_A{i}.0"] for i in (1, 2, 3)], axis=0)
     pe = np.mean([spectra[f"NSDA-1_{i}.sp"] for i in (1, 2)], axis=0)
     np.testing.assert_allclose(difference, bruker - pe)
-    snv = spectral_qc.cross_instrument_spectra(batch, "NSDA-1", "SNV")[1]
+    snv = spectral_qc.cross_setting_spectra(batch, "NSDA-1", SETTINGS, "SNV")[1]
     for values in snv.values():
         assert abs(values.mean()) < 1e-12 and values.std() == pytest.approx(1, rel=1e-3)
-    derivative = spectral_qc.cross_instrument_spectra(batch, "NSDA-1", "1st Derivative", 11, 2)[1]
+    derivative = spectral_qc.cross_setting_spectra(
+        batch, "NSDA-1", SETTINGS, "1st Derivative", 11, 2,
+    )[1]
     assert set(derivative) == set(spectra)
     with pytest.raises(ValueError, match="odd SG window"):
-        spectral_qc.cross_instrument_spectra(batch, "NSDA-1", "1st Derivative", 10, 2)
-    with pytest.raises(ValueError, match="Both instruments"):
-        spectral_qc.instrument_mean_difference(
-            {"a.sp": spectra["NSDA-1_1.sp"]}, {"a.sp": "PerkinElmer"})
-    table = spectral_qc.evaluate_batch(batch, Criteria())["Cross-instrument mean diff"]
+        spectral_qc.cross_setting_spectra(batch, "NSDA-1", SETTINGS, "1st Derivative", 10, 2)
+    with pytest.raises(ValueError, match="Both settings"):
+        spectral_qc.setting_mean_difference(
+            {"a.sp": spectra["NSDA-1_1.sp"]}, {"a.sp": "PerkinElmer"}, *SETTINGS)
+    table = spectral_qc.evaluate_batch(batch, Criteria())["Cross-setting mean diff"]
     whole = table.loc[(table["Lower"] == axis.min()) & (table["Upper"] == axis.max())].iloc[0]
     assert whole["Mean difference (AU)"] == pytest.approx(difference.mean())
-    assert (whole["Bruker scans"], whole["PerkinElmer scans"]) == (3, 2)
+    assert (whole["Scans A"], whole["Scans B"]) == (3, 2)
     assert not ((table["Lower"] == 3600) & (table["Upper"] == 4000)).any()
 
 
-def test_cross_instrument_display_preprocessing_preserves_grid_and_qc(tmp_path, monkeypatch):
+def test_cross_setting_display_preprocessing_preserves_grid_and_qc(tmp_path, monkeypatch):
     batch = _batch(tmp_path, monkeypatch, _mixed(), expected=None)
-    raw_axis, _, raw_instruments = spectral_qc.cross_instrument_spectra(batch, "NSDA-1")
+    raw_axis, _, raw_instruments = spectral_qc.cross_setting_spectra(batch, "NSDA-1", SETTINGS)
     assert raw_axis.min() == pytest.approx(PE_AXIS.min())
     criteria = Criteria()
     before = spectral_qc.evaluate_batch(batch, criteria)
 
     for method in PREPROCESSING_NAMES:
-        axis, spectra, instruments = spectral_qc.cross_instrument_spectra(
-            batch, "NSDA-1", method, 11, 2
+        axis, spectra, instruments = spectral_qc.cross_setting_spectra(
+            batch, "NSDA-1", SETTINGS, method, 11, 2
         )
         np.testing.assert_array_equal(axis, raw_axis, err_msg=method)
         assert instruments == raw_instruments, method
         assert spectra.keys() == raw_instruments.keys(), method
         for values in spectra.values():
             assert values.shape == raw_axis.shape and np.isfinite(values).all(), method
-        difference = spectral_qc.instrument_mean_difference(spectra, instruments)
+        difference = spectral_qc.setting_mean_difference(spectra, instruments, *SETTINGS)
         assert difference.shape == raw_axis.shape and np.isfinite(difference).all(), method
 
         after = spectral_qc.evaluate_batch(batch, criteria)
@@ -277,14 +280,14 @@ def test_cross_instrument_display_preprocessing_preserves_grid_and_qc(tmp_path, 
 
 
 @pytest.mark.parametrize("exclude_co2", [False, True])
-def test_full_raw_range_stats_match_main_cross_instrument_pairs(tmp_path, monkeypatch, exclude_co2):
+def test_full_raw_range_stats_match_main_cross_setting_pairs(tmp_path, monkeypatch, exclude_co2):
     batch = _batch(tmp_path, monkeypatch, _mixed(), expected=None, exclude_co2=exclude_co2)
-    axis, spectra, _ = spectral_qc.cross_instrument_spectra(batch, "NSDA-1")
+    axis, spectra, _ = spectral_qc.cross_setting_spectra(batch, "NSDA-1", SETTINGS)
     frame, message = range_pair_stats(
         axis, spectra, (axis.min(), axis.max()), exclude_co2=batch.exclude_co2, unit="AU",
     )
     assert message is None
-    main = spectral_qc.evaluate_batch(batch, Criteria())["Cross-instrument QC"]
+    main = spectral_qc.evaluate_batch(batch, Criteria())["Cross-setting QC"]
     expected = main.loc[main["Sample ID"] == "NSDA-1", frame.columns].reset_index(drop=True)
     pd.testing.assert_frame_equal(frame, expected, atol=1e-10)
 
@@ -292,10 +295,12 @@ def test_full_raw_range_stats_match_main_cross_instrument_pairs(tmp_path, monkey
 def test_mixed_fixture_range_cross_summary_medians_and_ratio(tmp_path, monkeypatch):
     batch = _batch(tmp_path, monkeypatch, _mixed(), expected=None)
     method = "SNV"
-    axis, spectra, instruments = spectral_qc.cross_instrument_spectra(batch, "NSDA-1", method)
+    axis, spectra, instruments = spectral_qc.cross_setting_spectra(
+        batch, "NSDA-1", SETTINGS, method,
+    )
     bounds = 600., 1500.
     mask = (axis >= bounds[0]) & (axis <= bounds[1])
-    main = spectral_qc.cross_instrument_tables(batch)["Cross-instrument QC"]
+    main = spectral_qc.cross_setting_tables(batch)["Cross-setting QC"]
     groups = {}
     for _, row in main.iterrows():
         a, b = row["File A"], row["File B"]
@@ -308,7 +313,7 @@ def test_mixed_fixture_range_cross_summary_medians_and_ratio(tmp_path, monkeypat
         exclude_co2=batch.exclude_co2, unit=spectral_qc.cross_unit(method),
     )
     assert message is None
-    comparisons = ["Cross-instrument", "Bruker replicate", "PerkinElmer replicate"]
+    comparisons = ["Cross-setting", "Bruker replicate", "PerkinElmer replicate"]
     assert summary["Comparison"].tolist() == comparisons
     assert summary["Pairs"].tolist() == [6, 3, 1]
     assert summary.columns[-1] == "Median mean difference (preprocessed units)"
@@ -318,7 +323,7 @@ def test_mixed_fixture_range_cross_summary_medians_and_ratio(tmp_path, monkeypat
     )
     replicate = groups["Bruker replicate"] + groups["PerkinElmer replicate"]
     assert ratio == pytest.approx(
-        np.median(np.array(groups["Cross-instrument"])[:, 1]) / np.median(np.array(replicate)[:, 1])
+        np.median(np.array(groups["Cross-setting"])[:, 1]) / np.median(np.array(replicate)[:, 1])
     )
 
 
@@ -357,7 +362,7 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
         assert not app.exception, method
         assert not [w.value for w in app.warning if "Cannot plot" in w.value], method
     # The caption follows both plots and reports the shared range.
-    assert any("Both plots use the wavenumber range" in c.value and "450–3998" in c.value
+    assert any("Overlay range: 450–3998" in c.value and "Difference range: 450–3998" in c.value
                for c in app.caption)
     # Both panels explain the metrics; the ratio colouring can be switched off.
     guides = [e for e in app.expander if e.label == "How to read these metrics"]
@@ -427,7 +432,8 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     assert chart_positions[2] < table_positions[0] < chart_positions[3]
     assert chart_positions[3] < table_positions[1]
     assert full_stats[0]["Pairs"].tolist() == [6, 3, 1]
-    assert any(m.value.startswith("Cross ÷ replicate NRMSE in this range: ") for m in app.markdown)
+    ratio_text = "Cross ÷ replicate NRMSE for Bruker vs PerkinElmer in this range: "
+    assert any(m.value.startswith(ratio_text) for m in app.markdown)
     cross_charts = {name for name in full_axes if name.startswith("NSDA-1")}
     sample_charts = set(full_axes) - cross_charts
     assert len(cross_charts) == len(sample_charts) == 2
@@ -492,19 +498,19 @@ def test_cross_ratio_uses_sample_replicates_or_batch_median(tmp_path, monkeypatc
         del raw[name]
     batch = _batch(tmp_path, monkeypatch, raw, expected=None)
     tables = spectral_qc.evaluate_batch(batch, Criteria())
-    summary = tables["Cross-instrument summary"].set_index("Sample ID")
-    pairs = tables["Cross-instrument QC"]
+    summary = tables["Cross-setting summary"].set_index("Sample ID")
+    pairs = tables["Cross-setting QC"]
     own = summary.loc["NSDA-1"]
     assert own["Replicate basis"] == "This sample"
     assert own["Cross ÷ replicate NRMSE"] == pytest.approx(
-        own["Median cross-instrument NRMSE (%)"] / own["Median replicate NRMSE (%)"])
+        own["Median cross-setting NRMSE (%)"] / own["Median replicate NRMSE (%)"])
     fallback = summary.loc["NSDA-2"]
     assert fallback["Replicate basis"] == "Batch median"
-    replicate = pairs.loc[pairs["Comparison"] != "Cross-instrument", "NRMSE (%)"]
+    replicate = pairs.loc[pairs["Comparison"] != "Cross-setting", "NRMSE (%)"]
     assert fallback["Cross ÷ replicate NRMSE"] == pytest.approx(
-        fallback["Median cross-instrument NRMSE (%)"] / replicate.median())
+        fallback["Median cross-setting NRMSE (%)"] / replicate.median())
     cross = pairs.loc[pairs["Sample ID"] == "NSDA-1"]
-    rows = cross["Comparison"] == "Cross-instrument"
+    rows = cross["Comparison"] == "Cross-setting"
     np.testing.assert_allclose(cross.loc[rows, "Cross ÷ replicate NRMSE"],
                                cross.loc[rows, "NRMSE (%)"] / own["Median replicate NRMSE (%)"])
     assert cross.loc[~rows, "Cross ÷ replicate NRMSE"].isna().all()
@@ -525,7 +531,7 @@ def test_report_explains_metrics_and_colours_bands(tmp_path, monkeypatch):
     text = " ".join(guide.astype(str).to_numpy().ravel())
     assert "Pass at or below 3%" in text and "Fail above 6%" in text
     assert "not a published standard" in text and "Systematic offset" in text
-    sheet = load_workbook(BytesIO(data))["Cross-instrument summary"]
+    sheet = load_workbook(BytesIO(data))["Cross-setting summary"]
     header = [c.value for c in sheet[1]]
     band = sheet.cell(row=2, column=header.index("Ratio band") + 1)
     assert band.fill.fgColor.rgb.endswith(

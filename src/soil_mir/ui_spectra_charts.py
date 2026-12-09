@@ -19,7 +19,6 @@ PLOTLY_CONFIG = {
     "displayModeBar": True, "scrollZoom": True, "doubleClick": "reset+autosize",
     "displaylogo": False, "modeBarButtonsToRemove": ["select2d", "lasso2d"],
 }
-INSTRUMENT_COLORS = {"Bruker": "#1F77B4", "PerkinElmer": "#FF7F0E"}
 TABLEAU_10 = (
     "#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
     "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF",
@@ -83,20 +82,24 @@ def range_pair_stats(
 
 
 def range_cross_summary(
-    axis: np.ndarray, spectra: Mapping[str, np.ndarray], instruments: Mapping[str, str],
+    axis: np.ndarray, spectra: Mapping[str, np.ndarray], settings: Mapping[str, str],
     bounds: WavenumberRange, *, exclude_co2: bool, unit: str,
 ) -> tuple[pd.DataFrame | None, float | None, str | None]:
-    """Summarize cross and replicate pairs in one sample, with Bruker first for cross pairs."""
-    bruker = sorted(name for name in spectra if instruments[name] == "Bruker")
-    perkinelmer = sorted(name for name in spectra if instruments[name] == "PerkinElmer")
-    ordered = {name: spectra[name] for name in (*bruker, *perkinelmer)}
+    """Summarize cross and replicate pairs of two settings in one sample.
+
+    Settings come in the order of their first file in `settings`; cross pairs put the
+    first setting's file as File A.
+    """
+    first, second = list(dict.fromkeys(settings.values()))
+    ordered = {name: spectra[name] for kind in (first, second)
+               for name in sorted(n for n in spectra if settings[n] == kind)}
     pairs, message = range_pair_stats(axis, ordered, bounds, exclude_co2=exclude_co2, unit=unit)
     if pairs is None:
         return None, None, message
 
-    first = pairs["File A"].map(instruments)
-    second = pairs["File B"].map(instruments)
-    replicate = first == second
+    left = pairs["File A"].map(settings)
+    right = pairs["File B"].map(settings)
+    replicate = left == right
     nrmse = "NRMSE (%)"
     columns = {
         "Pearson r (%)": "Median Pearson r (%)",
@@ -106,9 +109,9 @@ def range_cross_summary(
     }
     rows = []
     for kind, mask in (
-        ("Cross-instrument", ~replicate),
-        ("Bruker replicate", replicate & first.eq("Bruker")),
-        ("PerkinElmer replicate", replicate & first.eq("PerkinElmer")),
+        ("Cross-setting", ~replicate),
+        (f"{first} replicate", replicate & left.eq(first)),
+        (f"{second} replicate", replicate & left.eq(second)),
     ):
         group = pairs.loc[mask]
         medians = group[list(columns)].median().rename(index=columns)
@@ -198,25 +201,34 @@ def _reverse_wavenumbers(fig: go.Figure, *frames: pd.DataFrame | None) -> go.Fig
     return fig
 
 
-def cross_instrument_figure(
+def setting_colors(settings: Iterable[str]) -> dict[str, str]:
+    """One colour per setting in batch order; Bruker and PerkinElmer keep blue and orange."""
+    return {setting: TABLEAU_10[index % len(TABLEAU_10)]
+            for index, setting in enumerate(settings)}
+
+
+def cross_setting_figure(
     overlay: pd.DataFrame, difference: pd.DataFrame | None, sample: str, method: str,
-    unit: str, instruments: Mapping[str, str], *, dark: bool,
+    unit: str, settings: Mapping[str, str], colors: Mapping[str, str],
+    pair: tuple[str, str], *, dark: bool,
 ) -> go.Figure:
+    shown = list(dict.fromkeys(settings.values()))
+    names = " and ".join(shown) if len(shown) <= 2 else ", ".join(shown)
     fig = _spectra_figure(
-        f"{sample} — Bruker and PerkinElmer scans ({method})",
-        f"{sample} — Bruker mean minus PerkinElmer mean ({method})",
-        difference, unit, "Instrument",
+        f"{sample} — {names} scans ({method})",
+        f"{sample} — {pair[0]} mean minus {pair[1]} mean ({method})",
+        difference, unit, "Setting",
     )
     files = overlay.groupby("File", sort=False)
-    for instrument, color in INSTRUMENT_COLORS.items():
-        names = (name for name in instruments if instruments[name] == instrument)
+    for setting in shown:
         show_legend = True
-        for index, name in enumerate(names):
+        members = (name for name in settings if settings[name] == setting)
+        for index, name in enumerate(members):
             if name in files.groups:
                 trace = _spectrum(
-                    files.get_group(name), name, color,
-                    dash=REPLICATE_DASHES[index % len(REPLICATE_DASHES)], name=instrument,
-                    legend="legend", legendgroup=instrument, showlegend=show_legend,
+                    files.get_group(name), name, colors[setting],
+                    dash=REPLICATE_DASHES[index % len(REPLICATE_DASHES)], name=setting,
+                    legend="legend", legendgroup=setting, showlegend=show_legend,
                 )
                 fig.add_trace(trace, row=1, col=1)
                 show_legend = False
@@ -258,4 +270,34 @@ def histogram_chart(values: pd.Series, metric: str) -> go.Figure:
     ))
     fig.update_layout(dragmode="zoom", hovermode="x unified", xaxis_title=metric,
                       yaxis=dict(title_text="Samples", dtick=1 if counts.max() < 10 else None))
+    return fig
+
+
+def method_samples_figure(
+    samples: pd.DataFrame, metric: str, highlight: str | None, replicate_r: str,
+) -> go.Figure:
+    """One point per sample for each preprocessing method; the chosen sample as a line."""
+    shown = samples.dropna(subset=[metric])
+    methods = list(dict.fromkeys(samples["Preprocessing"]))
+    fig = go.Figure(go.Box(
+        x=shown["Preprocessing"], y=shown[metric], boxpoints="all", jitter=.4, pointpos=0,
+        name="All samples", marker=dict(size=5, opacity=.6, color="rgba(140, 140, 140, 0.9)"),
+        line=dict(width=1, color="rgba(140, 140, 140, 0.9)"), fillcolor="rgba(140, 140, 140, 0.15)",
+        customdata=list(zip(shown["Sample ID"], shown[replicate_r])),
+        hovertemplate="%{customdata[0]}<br>%{x}: %{y:.4g}"
+                      "<br>Replicate r: %{customdata[1]:.1f}%<extra></extra>",
+    ))
+    if highlight is not None:
+        own = samples.loc[samples["Sample ID"] == highlight]
+        fig.add_trace(go.Scatter(
+            x=own["Preprocessing"], y=own[metric], mode="lines+markers", name=highlight,
+            line=dict(width=2.5), marker=dict(size=9),
+            customdata=own[replicate_r],
+            hovertemplate=f"{highlight}<br>%{{x}}: %{{y:.4g}}"
+                          "<br>Replicate r: %{customdata:.1f}%<extra></extra>",
+        ))
+    fig.update_layout(dragmode="zoom", yaxis_title=metric, showlegend=highlight is not None,
+                      xaxis=dict(categoryorder="array", categoryarray=methods),
+                      legend=dict(orientation="h", y=1.02, yanchor="bottom"),
+                      margin=dict(t=40))
     return fig

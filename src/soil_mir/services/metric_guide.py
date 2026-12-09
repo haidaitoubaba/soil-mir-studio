@@ -8,16 +8,16 @@ import pandas as pd
 
 from soil_mir.qc import REGIONS
 
-# Cross-instrument NRMSE ÷ replicate NRMSE bands, upper edges inclusive.
+# Cross-setting NRMSE ÷ replicate NRMSE bands, upper edges inclusive.
 # App heuristics, not a published standard; they never change pass/fail results.
 RATIO_BANDS = (
     (1.5, "Consistent",
-     "The instruments agree about as well as repeat scans on one instrument."),
+     "The two settings agree about as well as repeat scans with one setting."),
     (3.0, "Systematic offset",
-     "The instruments differ noticeably more than repeat scans; check Pearson r and Mean "
+     "The two settings differ noticeably more than repeat scans; check Pearson r and Mean "
      "difference to see whether the gap is mainly a baseline shift."),
     (math.inf, "Large difference",
-     "Inspect this sample in the overlay plot before merging data from both instruments."),
+     "Inspect this sample in the overlay plot before merging data from both settings."),
 )
 # Translucent fills stay readable on light and dark backgrounds.
 BAND_COLORS = {
@@ -42,7 +42,8 @@ REGION_NOTES = {
     (3000, 3600): "Broad O–H and N–H stretching, strongly affected by soil moisture.",
     (2800, 3000): "C–H stretching, mainly associated with soil organic matter.",
     (2300, 2400): "Atmospheric CO₂ in the instrument's light path. Differences between "
-                  "instruments or scans are expected here; do not judge mainly on this region.",
+                  "instruments, settings or scans are expected here; do not judge mainly on "
+                  "this region.",
     (1500, 1800): "C=O, amide and water bending; mainly organic matter and adsorbed water, "
                   "with some carbonate.",
     (600, 1500): "Main fingerprint region: mainly Si–O of quartz and silicate clays, "
@@ -74,8 +75,8 @@ METRICS = (
      "Lower is better; 0 means the same peak pattern.",
      "Look in the overlay for shifted peaks, changed peak ratios or a tilted baseline."),
     ("Mean difference (AU)",
-     "Average absorbance of File A minus File B. In cross-instrument rows File A is "
-     "Bruker, so a negative value means PerkinElmer reads higher.",
+     "Average absorbance of File A minus File B. In cross-setting rows File A has "
+     "Setting A, so a negative value means Setting B reads higher.",
      "Closer to 0 is better; the sign shows which scan reads higher.",
      "A steady shift often comes from baseline drift or sample packing; the SNV display "
      "removes it."),
@@ -83,14 +84,14 @@ METRICS = (
      "RMSE within one wavenumber region (the column name shows the range used), to show "
      "where scans differ.",
      "Lower is better.",
-     "High in most samples points to an instrument difference; high in one sample points "
-     "to that sample."),
+     "High in most samples points to a difference between settings; high in one sample "
+     "points to that sample."),
     (RATIO_COLUMN,
-     "Cross-instrument NRMSE divided by replicate NRMSE. Summary: median NRMSE of the "
-     "sample's cross-instrument pairs ÷ median NRMSE of all its replicate pairs (Bruker and "
-     "PerkinElmer together). Pair table: that pair's NRMSE ÷ the same replicate median. A "
-     "sample with no replicate pair uses the batch median of all replicate pairs, as the "
-     "Replicate basis column shows.",
+     "Cross-setting NRMSE divided by replicate NRMSE. Summary: median NRMSE of the "
+     "sample's cross-setting pairs ÷ median NRMSE of all its replicate pairs (Setting A and "
+     "Setting B together). Pair table: that pair's NRMSE ÷ the same replicate median. A "
+     "sample with no replicate pair uses the batch median of the replicate pairs of the same "
+     "two settings, as the Replicate basis column shows.",
      "Closer to 1 is better; below 1 can happen when repeat scans are noisy.",
      "See the bands below."),
 )
@@ -143,16 +144,16 @@ def guide_table(criteria, cross=False):
     rows += [{"Section": "Replicate threshold", "Item": name, "Meaning": text,
               "Better": "", "If it looks wrong": ""}
              for name, text in replicate_thresholds(criteria)]
-    rows += [{"Section": "Cross-instrument band", "Item": f"{name} ({text})",
+    rows += [{"Section": "Cross-setting band", "Item": f"{name} ({text})",
               "Meaning": meaning, "Better": "",
               "If it looks wrong": f"Colour {BAND_EXCEL_FILLS[name]}"}
              for name, text, meaning in band_ranges()]
-    rows.append({"Section": "Note", "Item": "Cross-instrument bands",
-                 "Meaning": "App rules of thumb, not a published standard. Cross-instrument "
+    rows.append({"Section": "Note", "Item": "Cross-setting bands",
+                 "Meaning": "App rules of thumb, not a published standard. Cross-setting "
                             "values never change pass/fail results.",
                  "Better": "", "If it looks wrong": ""})
     if cross:
-        rows.append({"Section": "Note", "Item": "Cross-instrument preprocessing units",
+        rows.append({"Section": "Note", "Item": "Cross-setting preprocessing units",
                      "Meaning": CROSS_UNITS_NOTE, "Better": "", "If it looks wrong": ""})
     return pd.DataFrame(rows)
 
@@ -184,43 +185,51 @@ _HELP = {
     "RMSE (preprocessed units)": "Typical difference across the preprocessed spectrum.",
     "NRMSE (%)": "RMSE as a % of the sample's overall signal strength; lower is better.",
     "SAM (degrees)": "Spectral angle, peak pattern regardless of intensity; lower is better.",
-    "Mean difference (AU)": "File A minus File B; negative cross-instrument values mean "
-                            "PerkinElmer reads higher.",
-    "Mean difference (preprocessed units)": "Average of File A minus File B, or Bruker minus "
-                                            "PerkinElmer for the instrument means.",
+    "Mean difference (AU)": "File A minus File B; negative cross-setting values mean "
+                            "Setting B reads higher.",
+    "Mean difference (preprocessed units)": "Average of File A minus File B, or Setting A "
+                                            "minus Setting B for the setting means.",
     "Pairs": "Number of pairs with computed metrics in the selected range.",
     "Median Pearson r (%)": "Median shape match between pairs in the selected range.",
     "Median NRMSE (%)": "Median normalized difference between pairs in the selected range.",
     "Median SAM (degrees)": "Median spectral angle between pairs in the selected range.",
     "Median mean difference (AU)": "Median of the pairwise mean differences (File A minus File B) "
-                                   "in absorbance units. Bruker is File A for cross pairs.",
+                                   "in absorbance units. Setting A is File A for cross "
+                                   "pairs.",
     "Median mean difference (preprocessed units)": "Median of the pairwise mean differences "
                                                    "(File A minus File B) after preprocessing. "
-                                                   "Bruker is File A for cross pairs.",
+                                                   "Setting A is File A for cross pairs.",
     "RMS difference (preprocessed units)": "Root mean square of the difference between "
-                                           "instrument means in preprocessed units.",
+                                           "setting means in preprocessed units.",
     "Largest absolute difference (preprocessed units)": "Largest pointwise difference between "
-                                                        "instrument means in preprocessed units.",
-    RATIO_COLUMN: "Cross-instrument NRMSE ÷ repeat-scan NRMSE; near 1 matches repeat scans.",
+                                                        "setting means in preprocessed units.",
+    RATIO_COLUMN: "Cross-setting NRMSE ÷ repeat-scan NRMSE; near 1 matches repeat scans.",
     BAND_COLUMN: "; ".join(f"{text} {name.lower()}" for name, text, _ in band_ranges()) + ".",
     "Replicate basis": "Whether the ratio uses this sample's repeat scans or the batch median.",
-    "Median cross-instrument Pearson r (%)": "Median shape match between instruments; "
-                                             "higher is better.",
-    "Median cross-instrument NRMSE (%)": "Median difference between instruments; "
-                                         "lower is better.",
-    "Median cross-instrument SAM (degrees)": "Median spectral angle between instruments; "
-                                             "lower is better.",
-    "Median Bruker replicate NRMSE (%)": "Median difference between Bruker repeat scans.",
-    "Median PerkinElmer replicate NRMSE (%)": "Median difference between PerkinElmer repeat "
-                                              "scans.",
-    "Median replicate NRMSE (%)": "Median difference between repeat scans, both instruments.",
-    "Cross ÷ replicate SAM": "Cross-instrument SAM ÷ repeat-scan SAM; near 1 matches repeats.",
+    "Settings compared": "The two settings this row belongs to; replicate pairs of a setting "
+                         "appear under each pair that includes it.",
+    "Setting A": "First setting of the pair: instrument and file-name tag, if any.",
+    "Setting B": "Second setting of the pair: instrument and file-name tag, if any.",
+    "Scans A": "Scans of this sample measured with Setting A.",
+    "Scans B": "Scans of this sample measured with Setting B.",
+    "Median cross-setting Pearson r (%)": "Median shape match between the two settings; "
+                                          "higher is better.",
+    "Median cross-setting NRMSE (%)": "Median difference between the two settings; "
+                                      "lower is better.",
+    "Median cross-setting SAM (degrees)": "Median spectral angle between the two settings; "
+                                          "lower is better.",
+    "Median replicate NRMSE A (%)": "Median difference between repeat scans with Setting A; "
+                                    "empty with one scan.",
+    "Median replicate NRMSE B (%)": "Median difference between repeat scans with Setting B; "
+                                    "empty with one scan.",
+    "Median replicate NRMSE (%)": "Median difference between repeat scans, both settings.",
+    "Cross ÷ replicate SAM": "Cross-setting SAM ÷ repeat-scan SAM; near 1 matches repeats.",
     "Median replicate SAM (degrees)": "Median spectral angle between repeat scans.",
     "Preprocessing": "Preprocessing applied to each sample's aligned scans.",
     "SG window": "Savitzky–Golay window length in spectral points.",
     "SG polynomial order": "Polynomial order used by the Savitzky–Golay filter.",
     "Samples": "Number of samples with a cross ÷ replicate NRMSE ratio.",
-    "Cross-instrument pairs": "Number of Bruker–PerkinElmer pairs with computed metrics.",
+    "Cross-setting pairs": "Number of Setting A × Setting B scan pairs with computed metrics.",
     MEDIAN_RATIO_COLUMN: "Median of the sample-level ratios. Meaningful only when repeat "
                          "scans still agree (high replicate Pearson r).",
     REPLICATE_R_COLUMN: "Median shape match between repeat scans after this preprocessing; "

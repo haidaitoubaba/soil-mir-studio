@@ -7,6 +7,7 @@ from pathlib import Path
 import hashlib
 import io
 import json
+import re
 
 import pandas as pd
 import streamlit as st
@@ -18,35 +19,40 @@ from soil_mir.ui_qc_source import (
 )
 from soil_mir.ui_spectra_charts import (
     PLOTLY_CONFIG, SAMPLE_AVERAGE, ZOOM_CAPTION, WavenumberRange, clip_spectra,
-    cross_instrument_figure, histogram_chart, range_cross_summary, range_pair_stats,
-    region_ranges, sample_figure, spectra_frame,
+    cross_setting_figure, histogram_chart, method_samples_figure, range_cross_summary,
+    range_pair_stats, region_ranges, sample_figure, setting_colors, spectra_frame,
 )
 from soil_mir.ui_state import (
     browse_button, remember_widget, request_section, reset_remembered, section_navigation,
 )
 
 from soil_mir.io.spectra import csv_identities
-from soil_mir.qc import match_filename, plan_completeness
+from soil_mir.qc import match_filename, pattern_has_setting, plan_completeness
 from soil_mir.qc import COMPARISON_METHODS, DECISION_STRATEGIES, Criteria, REGIONS, group_issues
+from soil_mir.setting_tags import setting_sort_key
 from soil_mir.preprocessing import NO_SG_METHODS
 from soil_mir.services.local_paths import choose_local_path, open_local_folder
 from soil_mir.services.spectral_qc import (
-    DISPLAY_METHODS, cross_instrument_spectra, cross_instrument_tables, cross_method_comparison,
-    cross_unit, evaluate_batch, file_inventory, instrument_mean_difference, prepare_batch,
-    preview_spectra, recommended_reviews, report_bytes,
+    DISPLAY_METHODS, PAIR_COLUMN, REPLICATE_R_SHORT, SAMPLE_METHOD_METRICS,
+    cross_method_comparison, cross_method_samples, cross_setting_pairs, cross_setting_spectra,
+    cross_setting_tables, cross_unit, evaluate_batch, file_inventory, prepare_batch,
+    preview_spectra, recommended_reviews, report_bytes, sample_method_matrix, setting_list,
+    setting_mean_difference,
 )
 
 from soil_mir.services.metric_guide import (
-    BAND_COLORS, BAND_COLUMN, RATIO_COLUMN, column_help, guide_markdown,
+    BAND_COLORS, BAND_COLUMN, RATIO_COLUMN, REPLICATE_R_COLUMN, column_help, guide_markdown,
+    ratio_band,
 )
 from soil_mir.services.qc_manifest import (
-    DECISION_ORDER, apply_review_edits, batch_instruments, build_manifest,
+    DECISION_ORDER, apply_review_edits, batch_settings, build_manifest, group_setting,
     decision_export_rows, detect_expected, export_decision_spectra, read_mapping,
-    resolve_expected, resolve_groups, review_history_push, review_history_undo,
+    resolve_expected, resolve_groups, review_history_push, review_history_undo, tag_candidates,
     review_matches_criteria, review_matches_inputs, review_selection, save_manifest,
     saved_score_method, validate_manifest,
 )
 
+CROSS_TABLES = ("Cross-setting summary", "Cross-setting QC", "Cross-setting mean diff")
 SCORE_COLUMNS = (
     "USDA score (%)", "USDA min score (%)", "USDA-style min similarity (%)",
 )
@@ -165,6 +171,31 @@ def metric_table(frame, colour=False, height="auto"):
     st.dataframe(shown, hide_index=True, column_config=config, height=height)
 
 
+def setting_tag_choices(tags: dict[str, int], pattern: str) -> tuple[str, ...]:
+    """Show setting tags found in file names; return the tags the user unticked."""
+    if not tags:
+        return ()
+    st.markdown("**Setting tags found in file names**")
+    if pattern_has_setting(pattern):
+        st.caption("Tags from the custom filename rule: " + "; ".join(
+            f"{tag} ({count} {'file' if count == 1 else 'files'})"
+            for tag, count in sorted(tags.items(), key=lambda item: item[0].casefold())))
+        return ()
+    st.caption("Keep a tag ticked if it marks a measurement setting (for example, noCO2 in "
+               "NSDA-1030-noCO2_1.sp). Untick it if it belongs to the sample name.")
+    disabled = []
+    columns = st.columns(min(len(tags), 4))
+    for index, (tag, count) in enumerate(sorted(tags.items(), key=lambda item: item[0].casefold())):
+        ticked = remember_widget(
+            columns[index % len(columns)], "checkbox",
+            f"{tag} ({count} {'file' if count == 1 else 'files'})",
+            key=f"qc_setting_tag_{tag}", value=True,
+        )
+        if not ticked:
+            disabled.append(tag)
+    return tuple(disabled)
+
+
 def display_controls(
     container, prefix: str, disabled: bool = False, *, label: str = "Display preprocessing",
 ) -> tuple[str, int, int]:
@@ -193,38 +224,84 @@ def statistics_settings() -> tuple[str, int, int]:
 
 def statistics_tables(data, tables, method, window, poly):
     if method == "Raw Spectra":
-        return {name: tables[name] for name in (
-            "Cross-instrument summary", "Cross-instrument QC", "Cross-instrument mean diff",
-        )}
+        return {name: tables[name] for name in CROSS_TABLES}
     cache = st.session_state.setdefault("qc_cross_statistics_cache", {})
     key = (id(data), method, window, poly)
     if key not in cache:
-        cache[key] = cross_instrument_tables(data, method, window, poly)
+        cache[key] = cross_setting_tables(data, method, window, poly)
     return cache[key]
 
 
-def comparison_table(data, window, poly, *, compute):
+def method_tables(data, window, poly, *, compute):
+    """(per-sample table, method medians) for every preprocessing method, or (None, None)."""
     cache = st.session_state.setdefault("qc_cross_comparison_cache", {})
     key = (id(data), window, poly)
     if compute and key not in cache:
-        cache[key] = cross_method_comparison(data, window, poly)
-    return cache.get(key)
+        samples = cross_method_samples(data, window, poly)
+        cache[key] = samples, cross_method_comparison(samples)
+    return cache.get(key, (None, None))
+
+
+def show_method_samples(by_sample):
+    """Each sample's metrics under every preprocessing method, one table per setting pair."""
+    st.markdown("**Each sample across preprocessing methods**")
+    if by_sample.empty:
+        return
+    left, right = st.columns(2)
+    metric = remember_widget(left, "selectbox", "Metric", key="qc_method_samples_metric",
+                             options=SAMPLE_METHOD_METRICS)
+    samples = list(dict.fromkeys(by_sample["Sample ID"]))
+    highlight = remember_widget(right, "selectbox", "Sample to highlight on chart",
+                                key="qc_method_samples_sample", options=samples)
+    pairs = by_sample.groupby(["Setting A", "Setting B"], sort=False)
+    for (a, b), frame in pairs:
+        if pairs.ngroups > 1:
+            st.markdown(f"*{pair_label((a, b))}*")
+        matrix = sample_method_matrix(frame, metric)
+        ratios = list(dict.fromkeys(frame["Preprocessing"])) if metric == RATIO_COLUMN else []
+        config = {column: st.column_config.NumberColumn(
+            help=column_help(REPLICATE_R_COLUMN if column.endswith(REPLICATE_R_SHORT)
+                             else metric), format="%.3g")
+                  for column in matrix.columns[1:]}
+        shown = matrix
+        if ratios:
+            def paint(value):
+                fill = BAND_COLORS.get(ratio_band(value) if pd.notna(value) else None)
+                return f"background-color: {fill}" if fill else ""
+            shown = matrix.style.map(paint, subset=ratios)
+        st.dataframe(shown, hide_index=True, column_config=config,
+                     height=min(36 * (len(matrix) + 1) + 3, 600))
+        st.plotly_chart(method_samples_figure(frame, metric, highlight, REPLICATE_R_COLUMN),
+                        theme="streamlit", config=PLOTLY_CONFIG,
+                        key=f"qc_method_samples_{a}_{b}")
+    st.caption(
+        "Each row is one sample; the last row is the median across samples and matches the "
+        "table above. For the cross ÷ replicate ratio, the column next to each method is the "
+        "median Pearson r between that sample's repeat scans after that preprocessing. A low "
+        "ratio only means the settings agree if replicate r stays high."
+    )
+    st.download_button(
+        "Export sample metrics by method", by_sample.to_csv(index=False).encode("utf-8-sig"),
+        file_name="Cross_Setting_Methods_By_Sample.csv", mime="text/csv",
+    )
 
 
 def report_tables(data, tables):
-    if not data.cross_instrument:
+    if not data.cross_setting:
         return tables
     method, window, poly = statistics_settings()
     setting = method
     if method not in NO_SG_METHODS:
         setting += f" (SG window {window}, polynomial order {poly})"
     settings = pd.DataFrame([{
-        "Field": "Cross-instrument statistics preprocessing", "Value": setting,
+        "Field": "Cross-setting statistics preprocessing", "Value": setting,
     }])
+    by_sample, methods = method_tables(data, window, poly, compute=True)
     return {
         **tables,
         **statistics_tables(data, tables, method, window, poly),
-        "Cross-instrument methods": comparison_table(data, window, poly, compute=True),
+        "Cross-setting methods": methods,
+        "Cross-setting methods by sample": by_sample,
         "Settings": pd.concat([tables["Settings"], settings], ignore_index=True),
     }
 
@@ -278,19 +355,52 @@ def show_range_stats(
     metric_table(frame)
 
 
-def show_cross_instrument_plots(data):
-    """Overlay both instruments' scans of one sample and their mean difference."""
-    samples = sorted(data.cross_instrument)
-    a, b = st.columns(2)
-    sample = remember_widget(a, "selectbox", "Sample scanned on both instruments",
-                             key="qc_cross_sample", options=samples)
-    method, window, poly = display_controls(b, "qc_cross")
+def pair_label(pair) -> str:
+    return f"{pair[0]} vs {pair[1]}"
+
+
+def show_cross_setting_plots(data):
+    """Overlay the chosen settings' scans of one sample and the mean difference of two."""
+    order = batch_settings(data)
+    colors = setting_colors(order)
+    available = {}
+    for sample, first, second in data.cross_setting:
+        available.setdefault(sample, set()).update((first, second))
+    left, right = st.columns(2)
+    sample = remember_widget(left, "selectbox", "Sample with more than one setting",
+                             key="qc_cross_sample", options=sorted(available))
+    method, window, poly = display_controls(right, "qc_cross")
+    settings = [setting for setting in order if setting in available[sample]]
+    shown = settings
+    if len(settings) > 2:
+        saved = st.session_state.get("rc6_value_qc_cross_shown")
+        if saved is not None and not any(setting in settings for setting in saved):
+            reset_remembered("qc_cross_shown", settings)
+        shown = remember_widget(st, "multiselect", "Settings in the overlay",
+                                key="qc_cross_shown", options=settings, default=settings)
+        if not shown:
+            st.info("Choose at least one setting for the overlay.")
+            return
+    first_column, second_column = st.columns(2)
+    first = remember_widget(first_column, "selectbox", "Difference: Setting A",
+                            key="qc_cross_a", options=settings, index=0)
+    second = remember_widget(second_column, "selectbox", "minus Setting B",
+                             key="qc_cross_b", options=settings, index=1)
     try:
-        axis, spectra, instruments = cross_instrument_spectra(data, sample, method, window, poly)
-        difference = instrument_mean_difference(spectra, instruments)
+        axis, spectra, by_file = cross_setting_spectra(data, sample, shown, method, window, poly)
     except ValueError as exc:
         st.warning(f"Cannot plot {sample}: {exc}")
         return
+    pair_axis = pair_spectra = pair_settings = difference = None
+    if first == second:
+        st.info("Choose two different settings for the difference plot.")
+    else:
+        try:
+            pair_axis, pair_spectra, pair_settings = cross_setting_spectra(
+                data, sample, [first, second], method, window, poly)
+            difference = setting_mean_difference(pair_spectra, pair_settings, first, second)
+        except ValueError as exc:
+            st.warning(f"Cannot compare {first} with {second} for {sample}: {exc}")
     unit = display_unit(method)
     full = float(axis.min()), float(axis.max())
     bounds = wavenumber_range(data.regions, full, "qc_cross_range")
@@ -300,28 +410,38 @@ def show_cross_instrument_plots(data):
     if overlay.empty:
         st.info("No measured points in this wavenumber range.")
     else:
-        mean = clip_spectra(spectra_frame({"Bruker mean − PerkinElmer mean": (axis, difference)}),
-                            bounds)
-        fig = cross_instrument_figure(overlay, mean, sample, method, unit, instruments,
-                                      dark=st.context.theme.type == "dark")
+        mean = None
+        if difference is not None:
+            mean = clip_spectra(spectra_frame(
+                {f"{first} mean − {second} mean": (pair_axis, difference)}), bounds)
+        fig = cross_setting_figure(overlay, mean, sample, method, unit, by_file, colors,
+                                   (first, second), dark=st.context.theme.type == "dark")
         st.plotly_chart(fig, theme="streamlit", config=PLOTLY_CONFIG, key="qc_cross_spectra")
-        if mean.empty:
-            st.info("No measured points in this wavenumber range.")
+        if mean is not None and mean.empty:
+            st.info("No difference points in this wavenumber range.")
+        shared = (f" Difference range: {pair_axis.min():.0f}–{pair_axis.max():.0f} cm⁻¹ "
+                  f"(shared by {first} and {second})." if pair_axis is not None else "")
         st.caption(
-            f"Both plots use the wavenumber range the two instruments share "
-            f"({axis.min():.0f}–{axis.max():.0f} cm⁻¹). The QC report lists the mean "
-            "difference by region for every sample in the sheet Cross-instrument mean diff. "
-            "Display preprocessing applies to these plots and their range statistics. The tables "
-            "above use the Statistics preprocessing. MSC uses the mean of all scans shown. "
-            f"{ZOOM_CAPTION}"
+            f"Overlay range: {axis.min():.0f}–{axis.max():.0f} cm⁻¹ (shared by the settings "
+            f"shown).{shared} These plots and the range statistics below use Display "
+            "preprocessing; the tables above use Statistics preprocessing. The QC report lists "
+            "the mean difference by region for every sample and pair of settings in the sheet "
+            f"Cross-setting mean diff. MSC uses the mean of all scans in each plot. {ZOOM_CAPTION}"
         )
+    if pair_spectra is None:
+        return
+    ordered = {name: setting for name, setting in pair_settings.items() if setting == first}
+    ordered.update({name: setting for name, setting in pair_settings.items()
+                    if setting == second})
     stats, ratio, message = range_cross_summary(
-        axis, spectra, instruments, bounds, exclude_co2=data.exclude_co2, unit=cross_unit(method),
+        pair_axis, pair_spectra, ordered, bounds, exclude_co2=data.exclude_co2,
+        unit=cross_unit(method),
     )
     show_range_stats(stats, message, bounds, method)
     if stats is not None:
         displayed_ratio = f"{ratio:.2f}" if ratio is not None else "—"
-        st.write(f"Cross ÷ replicate NRMSE in this range: {displayed_ratio}")
+        st.write(f"Cross ÷ replicate NRMSE for {first} vs {second} in this range: "
+                 f"{displayed_ratio}")
 
 
 def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode):
@@ -489,13 +609,17 @@ if section == "Setup":
             pattern = remember_widget(
                 st, "text_input", "Filename template", key="qc_filename_template",
                 value="{sample}-{well}-{rep}",
-                help="Examples: {sample}-{well}-{rep} or {sample}XS{rep}. "
+                help="Examples: {sample}-{well}-{rep}, {sample}XS{rep} or "
+                     "{sample}-{setting}_{rep}. {setting} is optional and marks a setting tag "
+                     "such as noCO2; files without the tag still match. "
                      "Numeric OPUS, .csv and .sp extensions are ignored.",
             )
         else:
             pattern = remember_widget(
                 st, "text_input", "Regular expression with sample and replicate named groups",
                 key="qc_custom_pattern", value=r"(?P<sample>.+)_(?P<replicate>[0-9]+)\.[0-9]+",
+                help="An optional setting group, for example (?P<setting>[A-Za-z][A-Za-z0-9]*)?, "
+                     "marks a setting tag such as noCO2.",
             )
     range_mode = remember_widget(
         st, "radio", "Pearson and diagnostic spectral range", key="qc_range_mode",
@@ -644,35 +768,44 @@ if section == "Setup":
             inventory = file_inventory(directory, laboratory)
             names = [row[0] for row in inventory]
             embedded = {name: embedded[name] for name in names if name in embedded}
-        groups, unmatched, detected = resolve_groups(names, pattern, mapping, embedded=embedded)
-        scope = hashlib.sha256(repr((directory, inventory, pattern, mapping)).encode()).hexdigest()
+        tags = tag_candidates(names, pattern, mapping, embedded=embedded)
+        disabled_tags = setting_tag_choices(tags, pattern)
+        groups, unmatched, detected = resolve_groups(names, pattern, mapping, embedded=embedded,
+                                                     disabled_tags=disabled_tags)
+        scope = hashlib.sha256(repr((directory, inventory, pattern, mapping,
+                                     disabled_tags)).encode()).hexdigest()
         expected, instrument_expected = None, None
         if count_mode != "Planned count unknown":
             guesses = detect_expected(groups)
             new_scope = state.get("qc_expected_scope") != scope
             chosen_targets = {}
-            for instrument, guess in sorted(guesses.items(), key=lambda item: item[0] or ""):
-                key = f"qc_expected_{instrument.lower()}" if instrument else "qc_expected"
+            ordered = sorted(guesses.items(),
+                             key=lambda item: setting_sort_key(item[0]) if item[0] else ())
+            for setting, guess in ordered:
+                key = (f"qc_expected_{re.sub('[^0-9a-z]+', '_', setting.lower()).strip('_')}"
+                       if setting else "qc_expected")
                 label = "Expected replicates per sample"
-                if instrument:
-                    label += f" — {instrument}"
+                if setting:
+                    label += f" — {setting}"
                 if new_scope:
                     reset_remembered(key, guess.count)
                 target = remember_widget(
                     st, "number_input", label, key=key, min_value=2, step=1,
                 )
-                chosen_targets[instrument] = target
+                chosen_targets[setting] = target
                 if guess.consistent:
-                    samples = f"{instrument} samples" if instrument else "samples"
-                    st.caption(f"Most {samples} have {guess.count} scans.")
+                    prefix = f"For {setting}, most" if setting else "Most"
+                    st.caption(f"{prefix} samples have {guess.count} scans.")
                 else:
-                    st.caption(f"Suggested target from this folder is {guess.count} scans.")
+                    prefix = f"For {setting}, the" if setting else "The"
+                    st.caption(f"{prefix} suggested target from this folder is "
+                               f"{guess.count} scans.")
                     counts = "; ".join(
                         f"{count} {'scan' if count == 1 else 'scans'}: "
                         f"{frequency} {'sample' if frequency == 1 else 'samples'}"
                         for count, frequency in sorted(guess.counts.items())
                     )
-                    samples = f"{instrument} samples" if instrument else "Samples"
+                    samples = f"With {setting}, samples" if setting else "Samples"
                     observations = ("have different numbers of scans" if len(guess.counts) > 1
                                     else "have fewer than two scans each")
                     st.info(
@@ -751,7 +884,7 @@ if section == "Setup":
         invalidate_source(st.session_state, "Input files have changed.")
     config = (directory, inventory, pattern, batch_label, expected, lower, upper,
               exclude_co2, regions, mapping, range_mode, overrides, laboratory,
-              criteria.usda_algorithm, instrument_expected)
+              criteria.usda_algorithm, instrument_expected, disabled_tags)
     st.session_state.rc6_qc_setup = (config, criteria, output)
     if st.button("Run QC", type="primary", disabled=not groups):
         progress = st.progress(0., text="Reading spectra")
@@ -763,6 +896,7 @@ if section == "Setup":
                 progress=lambda fraction, message: progress.progress(fraction, text=message),
                 mapping=mapping, range_mode=range_mode, expected_overrides=overrides,
                 laboratory=laboratory, instrument_expected=instrument_expected,
+                disabled_tags=disabled_tags,
             )
             if data.inventory != inventory or file_inventory(directory, laboratory) != inventory:
                 raise ValueError("Input files changed during QC. Run QC again.")
@@ -775,7 +909,7 @@ if section == "Setup":
             st.session_state.qc_review_history = []
             st.session_state.qc_review_revision = st.session_state.get("qc_review_revision", 0) + 1
             st.session_state.pop("qc_frozen", None)
-            reset_remembered("qc_calibration_instrument", None)
+            reset_remembered("qc_calibration_setting", None)
             st.session_state.qc_review_criteria = criteria
             progress.progress(1., text="QC complete")
             request_section("qc", "Overview")
@@ -884,8 +1018,9 @@ if not output and section == "Calibration":
     st.warning("Choose a QC output directory in Setup.")
     st.stop()
 if data.instrument_expected:
-    plan_label = "Targets " + " · ".join(
-        f"{instrument} {count}" for instrument, count in sorted(data.instrument_expected.items())
+    plan_label = "Targets " + "; ".join(
+        f"{setting} {count}" for setting, count in sorted(
+            data.instrument_expected.items(), key=lambda item: setting_sort_key(item[0]))
     )
 else:
     plan_label = (f"Batch target {data.expected}" if data.expected is not None
@@ -1039,37 +1174,60 @@ elif section == "Diagnostics":
             if not values.empty:
                 col.plotly_chart(histogram_chart(values, metric), theme="streamlit",
                                  config=PLOTLY_CONFIG, key=f"qc_histogram_{metric}")
-        if "Cross-instrument summary" in tables:
-            st.subheader("Cross-instrument comparison")
+        if "Cross-setting summary" in tables:
+            st.subheader("Cross-setting comparison")
             st.caption(
-                "Samples scanned on both Bruker (OPUS .0) and PerkinElmer (.sp). Each sample's "
-                "scans are compared on their common wavenumber range. The ratio divides the "
-                "cross-instrument difference by the replicate difference on the same range. "
-                "These values are for comparison only and do not affect pass/fail results."
+                "Compares scans of the same sample measured with different settings (another "
+                "instrument, or a file-name tag such as noCO2). Each pair of settings is compared "
+                "on the wavenumber range its scans share. The cross ÷ replicate ratio divides the "
+                "difference between settings by the difference between repeat scans. For "
+                "diagnostics only: these values do not affect pass/fail results."
             )
+            st.dataframe(setting_list(data), hide_index=True)
             metric_guide(cross=True)
             method, window, poly = display_controls(
                 st, "qc_cross_stats", label="Statistics preprocessing",
             )
             st.caption(
                 f"The tables use {method}. "
-                "MSC uses the mean of all aligned scans of each sample from both instruments. "
-                f"RMSE and mean difference for this method are in {cross_unit(method)}, so use "
-                "NRMSE, Pearson r, SAM and the cross ÷ replicate ratio to compare methods."
+                "MSC uses the mean of all aligned scans of each sample from both settings of a "
+                f"pair. RMSE and mean difference for this method are in {cross_unit(method)}, so "
+                "use NRMSE, Pearson r, SAM and the cross ÷ replicate ratio to compare "
+                "preprocessing methods."
             )
             cross_tables = statistics_tables(data, tables, method, window, poly)
+            pairs = cross_setting_pairs(data)
+            chosen = pairs
+            if len(pairs) > 1:
+                labels = [pair_label(pair) for pair in pairs]
+                picked = remember_widget(st, "multiselect", "Pairs of settings to show",
+                                         key="qc_cross_pairs", options=labels, default=labels)
+                chosen = [pair for pair in pairs if pair_label(pair) in picked]
+                if not chosen:
+                    st.info("Choose at least one pair of settings to show in the tables.")
+
+            def by_pair(frame):
+                if frame.empty or chosen == pairs:
+                    return frame
+                if PAIR_COLUMN in frame:
+                    return frame.loc[frame[PAIR_COLUMN].isin([pair_label(p) for p in chosen])]
+                keys = pd.Series(list(zip(frame["Setting A"], frame["Setting B"])),
+                                 index=frame.index)
+                return frame.loc[keys.isin(chosen)]
+
             colour = remember_widget(st, "toggle", "Colour ratio bands", key="qc_cross_colour",
                                      value=True)
-            metric_table(cross_tables["Cross-instrument summary"], colour)
+            metric_table(by_pair(cross_tables["Cross-setting summary"]), colour)
             if method != "Raw Spectra":
-                with st.expander("Cross-instrument mean differences"):
-                    metric_table(cross_tables["Cross-instrument mean diff"])
-            with st.expander("Cross-instrument and replicate pairs"):
-                metric_table(cross_tables["Cross-instrument QC"], colour)
+                with st.expander("Cross-setting mean differences"):
+                    metric_table(by_pair(cross_tables["Cross-setting mean diff"]))
+            with st.expander("Cross-setting and replicate pairs"):
+                metric_table(by_pair(cross_tables["Cross-setting QC"]), colour)
             st.subheader("Preprocessing method comparison")
             compare = st.button("Compare all preprocessing methods")
-            methods = comparison_table(data, window, poly, compute=compare)
+            by_sample, methods = method_tables(data, window, poly, compute=compare)
             if methods is not None:
+                methods = by_pair(methods)
                 sg = ["SG window", "SG polynomial order"]
                 # Text cells keep the dash and the integers in one Arrow-compatible column.
                 metric_table(methods.assign(**{
@@ -1078,13 +1236,13 @@ elif section == "Diagnostics":
                              height=36 * (len(methods) + 1) + 3)  # every method visible
                 st.caption(
                     f"SG window {window} points and polynomial order {poly} where applicable. "
-                    "The ratio compares the difference between instruments with the difference "
-                    "between repeat scans. Read it together with the replicate Pearson r: when "
+                    "Read the ratio together with the replicate Pearson r: when "
                     "repeat scans no longer agree, as with derivatives over a short SG window, "
                     "both differences are mostly noise and the ratio moves toward 1 without the "
-                    "instruments agreeing better. A wider SG window reduces this noise."
+                    "settings agreeing better. A wider SG window reduces this noise."
                 )
-            show_cross_instrument_plots(data)
+                show_method_samples(by_pair(by_sample))
+            show_cross_setting_plots(data)
         st.subheader("Sample inspector")
         sample = remember_widget(st, "selectbox", "Sample ID", key="qc_sample",
                                  options=summary["Sample ID"].tolist())
@@ -1095,6 +1253,21 @@ elif section == "Diagnostics":
         st.write("**USDA-style:**", sample_row["USDA-style status"],
                  "| **All-pairwise Pearson:**", sample_row["All-pairwise Pearson status"])
         display_scores(comparison.loc[comparison["Sample ID"] == sample])
+        if data.cross_setting:
+            _, window, poly = statistics_settings()
+            by_sample, _ = method_tables(data, window, poly, compute=False)
+            if by_sample is not None:
+                # Inspector groups are per setting; cross-setting rows use the physical sample.
+                setting = group_setting(sample)
+                scans = data.groups.get(sample)
+                rows = by_sample.loc[
+                    (by_sample["Sample ID"] == (scans[0].sample if scans else sample))
+                    & ((setting is None) | by_sample["Setting A"].eq(setting)
+                       | by_sample["Setting B"].eq(setting))
+                ]
+                if not rows.empty:
+                    st.markdown("**Cross-setting metrics across preprocessing methods**")
+                    metric_table(rows, colour=True, height=36 * (len(rows) + 1) + 3)
         st.markdown("**Quick Compare scans and reference**")
         sample_scores(tables, sample)
         st.caption("The score status uses the unrounded Quick Compare value. Advanced status "
@@ -1482,37 +1655,38 @@ elif section == "Calibration":
     st.caption(f"This selection uses {active_method} with threshold {operator} "
                f"{criteria.similarity:g}%. The manifest records the rule and review decisions.")
     st.divider()
-    instruments = batch_instruments(data)
-    instrument = None
-    if instruments:
-        instrument = remember_widget(
-            st, "radio", "Instrument for calibration", key="qc_calibration_instrument",
-            options=instruments, index=None, horizontal=True,
+    settings = batch_settings(data)
+    setting = None
+    if settings:
+        setting = remember_widget(
+            st, "radio", "Setting for calibration", key="qc_calibration_setting",
+            options=settings, index=None, horizontal=True,
         )
-        st.caption("This folder holds scans from more than one instrument. Calibration uses one "
-                   "instrument; the other instrument's scans are not included.")
-        if instrument is None:
-            st.info("Choose the instrument for calibration.")
+        st.caption("This folder has scans measured with more than one setting. Pick the one "
+                   "setting to use for calibration; scans of the other settings are not "
+                   "included.")
+        if setting is None:
+            st.info("Choose the setting for calibration.")
     min_retained = remember_widget(st, "number_input", "Minimum retained scans per sample",
                                    key="qc_min_retained", min_value=2, value=2)
     allow_single = remember_widget(
         st, "checkbox", "Allow explicitly reviewed single-scan exceptions", key="qc_allow_single"
     )
     frozen_options = (min_retained, allow_single)
-    if instruments:
-        frozen_options += (instrument,)
+    if settings:
+        frozen_options += (setting,)
     if (st.session_state.get("qc_frozen") and
             st.session_state.get("rc6_qc_frozen_options") != frozen_options):
         st.session_state.pop("qc_frozen", None)
-        settings = "Calibration settings" if instruments else "Calibration retention settings"
-        st.info(f"{settings} changed; freeze the selection again.")
+        changed = "Calibration options" if settings else "Calibration retention options"
+        st.info(f"{changed} changed; freeze the selection again.")
     try:
         _, selection_preview = review_selection(
             data, tables, st.session_state.qc_reviews, min_retained=min_retained,
-            instrument=instrument,
+            setting=setting,
         )
         omitted = len(selection_preview.get("not_included", []))
-        omitted_count = f"; not included (other instrument): {omitted}" if omitted else ""
+        omitted_count = f"; not included (other settings): {omitted}" if omitted else ""
         st.write(
             f"Retained: {len(selection_preview['retained'])}; "
             f"excluded: {len(selection_preview['excluded'])}; "
@@ -1526,14 +1700,14 @@ elif section == "Calibration":
     confirmed = st.checkbox(
         "Confirm suggested Keep for passing groups and all recorded manual decisions",
         key=f"qc_freeze_confirm_{st.session_state.get('qc_review_revision', 0)}"
-            f"_{min_retained}_{allow_single}" + (f"_{instrument}" if instruments else ""),
+            f"_{min_retained}_{allow_single}" + (f"_{setting}" if settings else ""),
     )
     if st.button("Freeze reviewed spectra for calibration",
-                 disabled=not confirmed or (bool(instruments) and instrument is None)):
+                 disabled=not confirmed or (bool(settings) and setting is None)):
         try:
             payload = build_manifest(
                 data, criteria, tables, st.session_state.qc_reviews, freeze=True,
-                min_retained=min_retained, allow_single=allow_single, instrument=instrument,
+                min_retained=min_retained, allow_single=allow_single, setting=setting,
             )
             folder = Path(output).expanduser() / f"QC_Frozen_{timestamp}"
             folder.mkdir(parents=True, exist_ok=False)

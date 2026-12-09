@@ -9,7 +9,7 @@ from soil_mir.qc import Criteria, Scan
 from soil_mir.services import qc_manifest, spectral_qc
 from soil_mir.services.qc_manifest import (
     ExpectedGuess, build_manifest, detect_expected, resolve_expected, review_matches_inputs,
-    split_instruments,
+    split_settings,
 )
 from soil_mir.ui_navigation import section_key
 from test_cross_instrument_qc import PE_AXIS, _batch, _mixed, _signal
@@ -45,8 +45,8 @@ def test_detect_expected_single_instrument(distribution, target, consistent):
 
 
 @pytest.mark.parametrize(("suffix", "instrument"), [("0", "Bruker"), ("csv", "CSV")])
-def test_detect_expected_split_instruments(suffix, instrument):
-    groups = split_instruments({"X": _scans("X", 3, suffix) + _scans("X", 2, "sp")})
+def test_detect_expected_split_settings(suffix, instrument):
+    groups = split_settings({"X": _scans("X", 3, suffix) + _scans("X", 2, "sp")})
     assert detect_expected(groups) == {
         instrument: ExpectedGuess(3, True, {3: 1}),
         "PerkinElmer": ExpectedGuess(2, True, {2: 1}),
@@ -58,7 +58,7 @@ def test_detect_expected_empty():
 
 
 def test_resolve_expected_precedence():
-    groups = split_instruments({
+    groups = split_settings({
         "Mapped": _scans("Mapped", 3) + _scans("Mapped", 2, "sp"),
         "Edited": _scans("Edited", 3, "sp"),
         "Other": _scans("Other", 2, "sp"),
@@ -147,13 +147,14 @@ def test_setup_mixed_targets_and_edits(tmp_path, monkeypatch):
     pe = app.number_input(key=f"{EXPECTED_KEY}_perkinelmer")
     assert (bruker.label, bruker.value) == ("Expected replicates per sample — Bruker", 3)
     assert (pe.label, pe.value) == ("Expected replicates per sample — PerkinElmer", 2)
-    assert {"Most Bruker samples have 3 scans.", "Most PerkinElmer samples have 2 scans."} <= {
+    assert {"For Bruker, most samples have 3 scans.",
+            "For PerkinElmer, most samples have 2 scans."} <= {
         caption.value for caption in app.caption
     }
 
     next(button for button in app.button if button.label == "Run QC").click().run()
     assert not app.exception
-    assert any("Targets Bruker 3 · PerkinElmer 2" in caption.value for caption in app.caption)
+    assert any("Targets Bruker 3; PerkinElmer 2" in caption.value for caption in app.caption)
     app.button(key=section_key("qc", "Setup")).click().run()
     app.number_input(key=f"{EXPECTED_KEY}_perkinelmer").set_value(4).run()
     app.run()
@@ -163,7 +164,7 @@ def test_setup_mixed_targets_and_edits(tmp_path, monkeypatch):
     assert any("Inputs or files have changed" in warning.value for warning in app.warning)
     next(button for button in app.button if button.label == "Run QC").click().run()
     assert not app.exception
-    assert any("Targets Bruker 3 · PerkinElmer 4" in caption.value for caption in app.caption)
+    assert any("Targets Bruker 3; PerkinElmer 4" in caption.value for caption in app.caption)
 
 
 def test_setup_single_target_resets_for_new_folder(tmp_path):

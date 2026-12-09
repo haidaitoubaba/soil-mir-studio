@@ -13,13 +13,13 @@ from soil_mir.io import cache
 from soil_mir.qc import Criteria
 from soil_mir.services import spectral_qc
 from soil_mir.services.qc_manifest import (
-    batch_instruments, build_manifest, check_retained_counts, export_decision_spectra,
+    batch_settings, build_manifest, check_retained_counts, export_decision_spectra,
     criteria_dict, filter_reference, fingerprints, input_settings, manifest_id,
     review_selection, scan_instrument, validate_manifest,
 )
 
 INSTRUMENTS = ["Bruker", "PerkinElmer"]
-INSTRUMENT_RADIO = "_rc6_value_qc_calibration_instrument"
+INSTRUMENT_RADIO = "_rc6_value_qc_calibration_setting"
 FREEZE = "Freeze reviewed spectra for calibration"
 
 
@@ -37,9 +37,9 @@ def test_mixed_review_selection(mixed_batch, instrument):
                    if scan_instrument(name) != instrument)
     decisions = {chosen[0]: {"decision": "Keep"}, other[0]: {"decision": "Exclude"}}
     tables = spectral_qc.evaluate_batch(mixed_batch, Criteria(), decisions)
-    assert batch_instruments(mixed_batch) == INSTRUMENTS
-    _, selection = review_selection(mixed_batch, tables, decisions, instrument=instrument)
-    assert selection["instrument"] == instrument
+    assert batch_settings(mixed_batch) == INSTRUMENTS
+    _, selection = review_selection(mixed_batch, tables, decisions, setting=instrument)
+    assert selection["setting"] == instrument
     assert selection["retained"] == chosen
     assert selection["not_included"] == other
     assert selection["excluded"] == selection["pending"] == []
@@ -49,7 +49,7 @@ def test_mixed_review_selection(mixed_batch, instrument):
     }
 
     _, preview = review_selection(mixed_batch, tables, decisions)
-    assert preview["instrument"] is None and preview["not_included"] == []
+    assert preview["setting"] is None and preview["not_included"] == []
     assert preview["retained"] == sorted(chosen + other[1:])
     assert preview["excluded"] == other[:1]
     assert set(preview["retained_counts"]) == set(mixed_batch.groups)
@@ -57,18 +57,18 @@ def test_mixed_review_selection(mixed_batch, instrument):
 
 def test_mixed_freeze_requires_known_instrument(mixed_batch):
     tables = spectral_qc.evaluate_batch(mixed_batch, Criteria())
-    message = r"^Choose the instrument to use for calibration\.$"
+    message = r"^Choose the setting to use for calibration\.$"
     with pytest.raises(ValueError, match=message):
         review_selection(mixed_batch, tables, {}, freeze=True)
     with pytest.raises(ValueError, match=message):
-        review_selection(mixed_batch, tables, {}, instrument="CSV")
+        review_selection(mixed_batch, tables, {}, setting="CSV")
 
 
 @pytest.mark.parametrize("instrument", INSTRUMENTS)
 def test_mixed_manifest_filters_reference(mixed_batch, instrument):
     criteria = Criteria(decision_strategy="Routine QC")
     tables = spectral_qc.evaluate_batch(mixed_batch, criteria)
-    payload = build_manifest(mixed_batch, criteria, tables, {}, freeze=True, instrument=instrument)
+    payload = build_manifest(mixed_batch, criteria, tables, {}, freeze=True, setting=instrument)
     assert validate_manifest(payload, mixed_batch.directory, frozen=True) == payload
     reference = pd.DataFrame([
         {"File Name": name, "Sample": "NSDA-1", "Reference Value": 1.}
@@ -103,7 +103,7 @@ def test_mixed_single_exception_uses_real_sample_id(mixed_batch):
     decisions = {"NSDA-1_1.sp": {"decision": "Keep"}, "NSDA-1_2.sp": {"decision": "Exclude"}}
     tables = spectral_qc.evaluate_batch(mixed_batch, criteria, decisions)
     payload = build_manifest(mixed_batch, criteria, tables, decisions, freeze=True,
-                             allow_single=True, instrument="PerkinElmer")
+                             allow_single=True, setting="PerkinElmer")
     selection = payload["selection"]
     assert selection["retained_counts"] == {"NSDA-1 [PerkinElmer]": 1}
     assert selection["single_exceptions"] == ["NSDA-1"]
@@ -132,10 +132,10 @@ def test_single_instrument_retains_legacy_manifest(tmp_path, monkeypatch, instru
         "frozen": False, "retained": names, "excluded": [], "pending": [],
         "retained_counts": {"NSDA-1": len(names)}, "min_retained": 2, "single_exceptions": [],
     }
-    assert not batch_instruments(batch)
+    assert not batch_settings(batch)
     assert review_selection(batch, tables, {}) == (expected_groups, selection)
-    with pytest.raises(ValueError, match="Choose the instrument"):
-        review_selection(batch, tables, {}, instrument=instrument)
+    with pytest.raises(ValueError, match="Choose the setting"):
+        review_selection(batch, tables, {}, setting=instrument)
     payload = build_manifest(batch, criteria, tables, {}, freeze=True)
     dynamic_fields = {"created_utc", "manifest_id", "software_version"}
     assert {key: value for key, value in payload.items() if key not in dynamic_fields} == {
@@ -221,7 +221,7 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
 
     assert app.radio(key=INSTRUMENT_RADIO).options == INSTRUMENTS
     assert app.radio(key=INSTRUMENT_RADIO).value is None
-    assert any(item.value == "Choose the instrument for calibration." for item in app.info)
+    assert any(item.value == "Choose the setting for calibration." for item in app.info)
     assert any("Retained: 8; excluded: 0; pending: 0" in item.value for item in app.markdown)
     confirm().check().run()
     assert app.radio(key=INSTRUMENT_RADIO).value is None and button(app, FREEZE).disabled
@@ -232,7 +232,7 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
         assert button(app, FREEZE).disabled and not confirm().value
         chosen = sorted(name for name in raw if scan_instrument(name) == instrument)
         omitted = len(raw) - len(chosen)
-        assert any(f"not included (other instrument): {omitted}" in item.value
+        assert any(f"not included (other settings): {omitted}" in item.value
                    for item in app.markdown)
         confirm().check().run()
         button(app, FREEZE).click().run()
@@ -240,7 +240,7 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
         path = Path(app.session_state["qc_frozen"])
         assert path.parent.parent == output and path.name == "QC_Manifest.json"
         payload = json.loads(path.read_text(encoding="utf-8"))
-        assert payload["selection"]["instrument"] == instrument
+        assert payload["selection"]["setting"] == instrument
         reviewed = pd.read_csv(path.with_name("Reviewed_Spectra.csv"))
         assert reviewed["File Name"].tolist() == chosen
         assert reviewed["Sample"].tolist() == [name.split("_")[0] for name in chosen]

@@ -13,15 +13,16 @@ from soil_mir.preprocessing import NO_SG_METHODS, PREPROCESSING_NAMES, fit_trans
 from soil_mir.qc import Criteria, pair_metrics
 from soil_mir.services import spectral_qc
 from soil_mir.services.metric_guide import (
-    BAND_COLUMN, BAND_EXCEL_FILLS, MEDIAN_RATIO_COLUMN, RATIO_COLUMN, column_help,
+    BAND_COLUMN, BAND_EXCEL_FILLS, MEDIAN_RATIO_COLUMN, RATIO_COLUMN, REPLICATE_R_COLUMN,
+    column_help,
 )
 from soil_mir.ui_navigation import section_key
 
 METHODS = ["Raw Spectra", *(m for m in PREPROCESSING_NAMES if m != "Raw Spectra")]
-SUMMARY = "Cross-instrument summary"
-PAIRS = "Cross-instrument QC"
-DIFFERENCES = "Cross-instrument mean diff"
-SETTING = "Cross-instrument statistics preprocessing"
+SUMMARY = "Cross-setting summary"
+PAIRS = "Cross-setting QC"
+DIFFERENCES = "Cross-setting mean diff"
+SETTING = "Cross-setting statistics preprocessing"
 PREPROCESSED = " (preprocessed units)"
 
 
@@ -31,7 +32,7 @@ def mixed_batch(tmp_path, monkeypatch):
 
 
 def test_raw_tables_equal_evaluated_tables(mixed_batch):
-    raw = spectral_qc.cross_instrument_tables(mixed_batch)
+    raw = spectral_qc.cross_setting_tables(mixed_batch)
     evaluated = spectral_qc.evaluate_batch(mixed_batch, Criteria())
     assert set(raw) == CROSS_TABLES
     for sheet, frame in raw.items():
@@ -40,19 +41,19 @@ def test_raw_tables_equal_evaluated_tables(mixed_batch):
 
 @pytest.mark.parametrize("method", METHODS)
 def test_each_preprocessing_computes_pairs_and_ratios(mixed_batch, method):
-    tables = spectral_qc.cross_instrument_tables(mixed_batch, method)
+    tables = spectral_qc.cross_setting_tables(mixed_batch, method)
     assert tables[PAIRS]["Reason"].eq("").all()
     assert tables[PAIRS]["NRMSE (%)"].notna().all()
     for sheet in (SUMMARY, PAIRS):
         assert tables[sheet][RATIO_COLUMN].notna().any()
         assert tables[sheet][BAND_COLUMN].notna().any()
     if method == "SNV":
-        raw = spectral_qc.cross_instrument_tables(mixed_batch)
+        raw = spectral_qc.cross_setting_tables(mixed_batch)
         assert not np.allclose(tables[PAIRS]["NRMSE (%)"], raw[PAIRS]["NRMSE (%)"])
 
 
 def test_msc_uses_all_aligned_scans_for_pairs_and_mean_difference(mixed_batch):
-    entries, _, (grid, aligned) = mixed_batch.cross_instrument["NSDA-1"]
+    entries, _, (grid, aligned) = mixed_batch.cross_setting["NSDA-1", "Bruker", "PerkinElmer"]
     names = sorted(aligned, key=lambda name: (name.endswith(".sp"), name))
     matrix = np.stack([aligned[name][::-1] for name in names])
     fitted, transformed = fit_transform_preprocessor(
@@ -60,7 +61,7 @@ def test_msc_uses_all_aligned_scans_for_pairs_and_mean_difference(mixed_batch):
     )
     np.testing.assert_allclose(fitted["msc_reference"], matrix.mean(axis=0))
     by_name = dict(zip(names, transformed[:, ::-1]))
-    tables = spectral_qc.cross_instrument_tables(mixed_batch, "MSC")
+    tables = spectral_qc.cross_setting_tables(mixed_batch, "MSC")
     pairs = tables[PAIRS].set_index(["File A", "File B"])
     for a, b, _, _, axis in entries:
         expected = pair_metrics(by_name[a.filename], by_name[b.filename], axis)
@@ -80,9 +81,9 @@ def test_msc_uses_all_aligned_scans_for_pairs_and_mean_difference(mixed_batch):
 
 
 def test_units_change_only_au_columns_and_keep_header_help(mixed_batch):
-    raw = spectral_qc.cross_instrument_tables(mixed_batch)
-    smooth = spectral_qc.cross_instrument_tables(mixed_batch, "SG Smoothing")
-    snv = spectral_qc.cross_instrument_tables(mixed_batch, "SNV")
+    raw = spectral_qc.cross_setting_tables(mixed_batch)
+    smooth = spectral_qc.cross_setting_tables(mixed_batch, "SG Smoothing")
+    snv = spectral_qc.cross_setting_tables(mixed_batch, "SNV")
     assert spectral_qc.cross_unit("Raw Spectra") == spectral_qc.cross_unit("SG Smoothing") == "AU"
     assert spectral_qc.cross_unit("SNV") == "preprocessed units"
     for sheet in CROSS_TABLES:
@@ -97,13 +98,15 @@ def test_comparison_summarizes_sample_medians_in_display_order(tmp_path, monkeyp
     raw = _mixed()
     raw["NSDA-2_1.sp"] = (_signal(PE_AXIS, 1.05, .004), PE_AXIS)
     batch = _batch(tmp_path, monkeypatch, raw, expected=None)
-    comparison = spectral_qc.cross_method_comparison(batch, window=13, polyorder=3)
+    samples = spectral_qc.cross_method_samples(batch, window=13, polyorder=3)
+    comparison = spectral_qc.cross_method_comparison(samples)
     assert list(comparison) == [
-        "Preprocessing", "Median cross ÷ replicate NRMSE", "Median replicate Pearson r (%)",
-        "Median cross-instrument NRMSE (%)", "Median Bruker replicate NRMSE (%)",
-        "Median PerkinElmer replicate NRMSE (%)", "Median cross-instrument Pearson r (%)",
-        "Median cross-instrument SAM (degrees)", "SG window", "SG polynomial order", "Samples",
-        "Cross-instrument pairs", "Status",
+        "Setting A", "Setting B", "Preprocessing",
+        "Median cross ÷ replicate NRMSE", "Median replicate Pearson r (%)",
+        "Median cross-setting NRMSE (%)", "Median replicate NRMSE A (%)",
+        "Median replicate NRMSE B (%)", "Median cross-setting Pearson r (%)",
+        "Median cross-setting SAM (degrees)", "SG window", "SG polynomial order", "Samples",
+        "Cross-setting pairs", "Status",
     ]
     assert comparison["Preprocessing"].tolist() == METHODS
     assert comparison["Status"].eq("").all()
@@ -111,20 +114,55 @@ def test_comparison_summarizes_sample_medians_in_display_order(tmp_path, monkeyp
     assert comparison.loc[no_sg, ["SG window", "SG polynomial order"]].isna().all().all()
     assert comparison.loc[~no_sg, "SG window"].eq(13).all()
     assert comparison.loc[~no_sg, "SG polynomial order"].eq(3).all()
-    assert all(column_help(c) for c in comparison)
     row = comparison.set_index("Preprocessing").loc["SG Smoothing"]
-    summary = spectral_qc.cross_instrument_tables(batch, "SG Smoothing", 13, 3)[SUMMARY]
+    summary = spectral_qc.cross_setting_tables(batch, "SG Smoothing", 13, 3)[SUMMARY]
     assert row["Samples"] == 2
-    assert row["Cross-instrument pairs"] == 9
-    for column in comparison.columns[1:8]:
+    assert row["Cross-setting pairs"] == 9
+    for column in comparison.columns[3:10]:
         if column == "Median replicate Pearson r (%)":
             continue
         source = RATIO_COLUMN if column == MEDIAN_RATIO_COLUMN else column
         assert row[column] == pytest.approx(summary[source].median())
-    pairs = spectral_qc.cross_instrument_tables(batch, "SG Smoothing", 13, 3)["Cross-instrument QC"]
-    replicate = pairs[pairs["Comparison"] != "Cross-instrument"]
+    pairs = spectral_qc.cross_setting_tables(batch, "SG Smoothing", 13, 3)["Cross-setting QC"]
+    replicate = pairs[pairs["Comparison"] != "Cross-setting"]
     assert row["Median replicate Pearson r (%)"] == pytest.approx(
         replicate.groupby("Sample ID")["Pearson r (%)"].median().median())
+    assert all(column_help(c) for c in comparison)
+
+
+def test_sample_rows_are_the_summary_rows_of_each_method(tmp_path, monkeypatch):
+    raw = _mixed()
+    raw["NSDA-2_1.sp"] = (_signal(PE_AXIS, 1.05, .004), PE_AXIS)
+    batch = _batch(tmp_path, monkeypatch, raw, expected=None)
+    samples = spectral_qc.cross_method_samples(batch, window=13, polyorder=3)
+    assert list(samples)[:4] == ["Setting A", "Setting B", "Sample ID", "Preprocessing"]
+    assert samples["Preprocessing"].tolist() == [m for m in METHODS for _ in range(2)]
+    assert all(column_help(c) for c in spectral_qc.SAMPLE_METHOD_METRICS)
+    for method in METHODS:
+        rows = samples.loc[samples["Preprocessing"] == method].set_index("Sample ID")
+        tables = spectral_qc.cross_setting_tables(batch, method, 13, 3)
+        summary = tables[SUMMARY].set_index("Sample ID")
+        for column in (*spectral_qc.SAMPLE_METHOD_METRICS[2:], RATIO_COLUMN, BAND_COLUMN,
+                       "Replicate basis", "Cross-setting pairs"):
+            pd.testing.assert_series_equal(rows[column], summary[column], check_dtype=False,
+                                           check_names=False)
+        pairs = tables[PAIRS]
+        replicate = pairs[pairs["Comparison"] != "Cross-setting"]
+        expected = replicate.groupby("Sample ID")["Pearson r (%)"].median()
+        np.testing.assert_allclose(rows[REPLICATE_R_COLUMN].astype(float),
+                                   expected.reindex(rows.index).astype(float), equal_nan=True)
+    comparison = spectral_qc.cross_method_comparison(samples).set_index("Preprocessing")
+    for metric, median in ((RATIO_COLUMN, MEDIAN_RATIO_COLUMN),
+                           (REPLICATE_R_COLUMN, REPLICATE_R_COLUMN)):
+        matrix = spectral_qc.sample_method_matrix(samples, metric).set_index("Sample ID")
+        assert matrix.index.tolist() == ["NSDA-1", "NSDA-2", "Median"]
+        for method in METHODS:
+            assert matrix.loc["Median", method] == pytest.approx(comparison.loc[method, median])
+    ratio = spectral_qc.sample_method_matrix(samples, RATIO_COLUMN)
+    assert list(ratio)[1:3] == ["Raw Spectra", "Raw Spectra replicate r (%)"]
+    assert len(ratio.columns) == 1 + 2 * len(METHODS)
+    assert ratio.set_index("Sample ID").loc["Median", "SNV replicate r (%)"] == pytest.approx(
+        comparison.loc["SNV", REPLICATE_R_COLUMN])
 
 
 def test_sg_failure_preserves_sample_rows_and_original_pair_errors(tmp_path, monkeypatch):
@@ -139,12 +177,13 @@ def test_sg_failure_preserves_sample_rows_and_original_pair_errors(tmp_path, mon
     short_path.mkdir()
     narrow = _batch(short_path, monkeypatch, short, expected=None,
                     range_mode="manual", lower=600., upper=620.)
-    batch = replace(full, cross_instrument={**full.cross_instrument, **narrow.cross_instrument})
-    original = spectral_qc.cross_instrument_tables(batch)
-    processed = spectral_qc.cross_instrument_tables(batch, "1st Derivative", window=21)
+    batch = replace(full, groups={**full.groups, **narrow.groups},
+                    cross_setting={**full.cross_setting, **narrow.cross_setting})
+    original = spectral_qc.cross_setting_tables(batch)
+    processed = spectral_qc.cross_setting_tables(batch, "1st Derivative", window=21)
     summary = processed[SUMMARY].set_index("Sample ID")
-    assert summary.loc["NSDA-1", "Cross-instrument pairs"] == 6
-    assert summary.loc["NSDA-3", "Cross-instrument pairs"] == 0
+    assert summary.loc["NSDA-1", "Cross-setting pairs"] == 6
+    assert summary.loc["NSDA-3", "Cross-setting pairs"] == 0
     reason = summary.loc["NSDA-3", "Reason"]
     assert "odd SG window" in reason
     pairs = processed[PAIRS].loc[lambda frame: frame["Sample ID"] == "NSDA-3"]
@@ -156,9 +195,11 @@ def test_sg_failure_preserves_sample_rows_and_original_pair_errors(tmp_path, mon
     assert differences["Sample ID"].tolist() == original[DIFFERENCES]["Sample ID"].tolist()
     assert differences.loc[differences["Sample ID"] == "NSDA-3",
                            "Mean difference" + PREPROCESSED].isna().all()
-    comparison = spectral_qc.cross_method_comparison(batch, window=21).set_index("Preprocessing")
+    comparison = spectral_qc.cross_method_comparison(
+        spectral_qc.cross_method_samples(batch, window=21)).set_index("Preprocessing")
     assert comparison.loc["1st Derivative", "Status"] == ""
-    failed = spectral_qc.cross_method_comparison(narrow, window=21).set_index("Preprocessing")
+    failed = spectral_qc.cross_method_comparison(
+        spectral_qc.cross_method_samples(narrow, window=21)).set_index("Preprocessing")
     assert failed.loc["1st Derivative", "Status"] == reason
 
 
@@ -195,18 +236,40 @@ def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
     _click(app, "Compare all preprocessing methods")
     methods = next(frame.value for frame in app.dataframe if "Preprocessing" in frame.value)
     assert methods["Preprocessing"].tolist() == METHODS
+    matrix = next(frame.value for frame in app.dataframe
+                  if "Raw Spectra replicate r (%)" in frame.value)
+    assert matrix["Sample ID"].tolist()[-1] == "Median"
+    app.selectbox(key="_rc6_value_qc_method_samples_metric").select(
+        "Median cross-setting SAM (degrees)").run()
+    assert not app.exception
+    matrix = next(frame.value for frame in app.dataframe
+                  if "Sample ID" in frame.value and "SNV" in frame.value)
+    assert list(matrix) == ["Sample ID", *METHODS]
+    inspector = next(frame.value for frame in app.dataframe
+                     if {"Sample ID", "Preprocessing", "Ratio band"} <= set(frame.value))
+    assert inspector["Preprocessing"].tolist() == METHODS
+    assert inspector["Sample ID"].nunique() == 1
+    by_sample, _ = app.session_state["qc_cross_comparison_cache"][next(iter(
+        app.session_state["qc_cross_comparison_cache"]))]
     # Switch panels to exercise the remembered selection and the report's on-demand comparison.
     app.session_state["qc_cross_comparison_cache"].clear()
     app.button(key=section_key("qc", "Export")).click().run()
     _click(app, "Save Excel QC report")
     report, = output.glob("Spectral_QC_Report_*.xlsx")
     with pd.ExcelFile(report) as book:
-        assert set(book.sheet_names) >= CROSS_TABLES | {"Cross-instrument methods"}
+        assert set(book.sheet_names) >= CROSS_TABLES | {"Cross-setting methods",
+                                                         "Cross-setting methods by sample"}
+        exported_samples = pd.read_excel(book, sheet_name="Cross-setting methods by sample",
+                                         keep_default_na=False, na_values=[""])
+        assert list(exported_samples) == list(by_sample)
+        assert len(exported_samples) == len(by_sample)
+        np.testing.assert_allclose(exported_samples[RATIO_COLUMN].astype(float),
+                                   by_sample[RATIO_COLUMN].astype(float), equal_nan=True)
         settings = pd.read_excel(book, sheet_name="Settings").set_index("Field")
         assert settings.loc[SETTING, "Value"] == "SNV"
         assert "RMSE" + PREPROCESSED in pd.read_excel(book, sheet_name=PAIRS)
         assert "Mean difference" + PREPROCESSED in pd.read_excel(book, sheet_name=DIFFERENCES)
-        exported = pd.read_excel(book, sheet_name="Cross-instrument methods", keep_default_na=False)
+        exported = pd.read_excel(book, sheet_name="Cross-setting methods", keep_default_na=False)
         for column in ("SG window", "SG polynomial order"):
             exported[column] = pd.to_numeric(exported[column]).astype("Int64")
         sg = ["SG window", "SG polynomial order"]
@@ -235,7 +298,8 @@ def test_opus_only_excel_report_has_the_original_frames(tmp_path, monkeypatch):
     report, = output.glob("Spectral_QC_Report_*.xlsx")
     with pd.ExcelFile(BytesIO(expected)) as before, pd.ExcelFile(report) as after:
         assert before.sheet_names == after.sheet_names
-        assert not set(after.sheet_names) & (CROSS_TABLES | {"Cross-instrument methods"})
+        assert not set(after.sheet_names) & (CROSS_TABLES | {
+            "Cross-setting methods", "Cross-setting methods by sample"})
         for sheet in before.sheet_names:
             pd.testing.assert_frame_equal(pd.read_excel(before, sheet_name=sheet),
                                           pd.read_excel(after, sheet_name=sheet), check_exact=True)
