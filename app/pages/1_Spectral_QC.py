@@ -1619,9 +1619,10 @@ elif section == "Export":
                                       options=[SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS],
                                       horizontal=True)
         st.caption(
-            "One CSV for each setting, with raw absorbance at the instrument's own wavenumbers, "
-            "high to low; nothing is interpolated or cropped. Scans in the same setting with "
-            "different wavenumbers go into separate files. Sample ID, File Name, Replicate ID, "
+            "One CSV for each setting, with raw absorbance from high to low wavenumber. Columns "
+            "use the wavenumbers most scans of that setting were measured at; a scan measured "
+            "at slightly different wavenumbers is linearly interpolated onto them, and is "
+            "marked in Exported_Spectra.csv. Sample ID, File Name, Replicate ID, "
             "Setting and Decision appear in the first 5 columns (one row per scan) or the top "
             "5 rows (one row per wavenumber)."
         )
