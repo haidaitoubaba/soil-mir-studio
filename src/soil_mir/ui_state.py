@@ -58,7 +58,7 @@ def section_navigation(page):
 
 
 def browse_button(container, *, key, kind, prompt):
-    if container.button("Browse…", key=key, use_container_width=True):
+    if container.button("Browse…", key=key, use_container_width=True, wrap=True):
         try:
             return local_paths.choose_local_path(kind, prompt=prompt)
         except (OSError, RuntimeError) as exc:

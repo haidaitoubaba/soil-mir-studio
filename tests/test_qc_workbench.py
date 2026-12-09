@@ -44,6 +44,25 @@ def save_decision(app, decision, reason):
     assert not app.exception and not app.error
 
 
+@pytest.mark.parametrize("entry", ["direct", "first_route", "sidebar"])
+def test_new_session_opens_qc_setup(entry):
+    if entry == "direct":
+        app = AppTest.from_file(PAGE)
+    else:
+        app = AppTest.from_file(PAGE.parents[1] / "Home.py")
+        if entry == "sidebar":
+            app.run()
+        app.switch_page("pages/1_Spectral_QC.py")
+    app.run()
+
+    assert not app.exception and not app.error
+    assert app.session_state["rc6_section_qc"] == "Setup"
+    assert app.text_input(key="_rc6_value_qc_dir").value == ""
+    assert app.text_input(key="_rc6_value_qc_output").value == ""
+    assert any("Choose a spectra folder to preview sample grouping" in item.value
+               for item in app.info)
+
+
 def test_review_and_calibration_counts_distinguish_suggested_and_saved(workbench):
     app = workbench
     assert any(
@@ -59,12 +78,17 @@ def test_review_and_calibration_counts_distinguish_suggested_and_saved(workbench
     }
 
     section(app, "Export")
-    preview, = [node for node in app.dataframe if (node.key or "").startswith("qc_table_agreed_")]
+    preview, = [
+        node for node in app.dataframe
+        if "Manual decision" in node.value and node.value["Manual decision"].eq("Not saved").any()
+    ]
     columns = json.loads(preview.proto.columns)
-    assert columns["Recommended decision"]["label"] == "Suggested decision"
+    assert columns["Recommended decision"]["label"] == "Suggested"
     assert columns["Manual decision"]["label"] == "Saved decision"
     assert preview.value["Recommended decision"].eq("Keep").all()
-    assert preview.value["Manual decision"].eq("Pending review").all()
+    assert preview.value["Manual decision"].eq("Not saved").all()
+    editor, = [node for node in app.dataframe if (node.key or "").startswith("qc_table_agreed_")]
+    assert editor.value["Manual decision"].eq("Pending review").all()
     assert not app.session_state["qc_reviews"]
 
     section(app, "Calibration")
@@ -72,6 +96,18 @@ def test_review_and_calibration_counts_distinguish_suggested_and_saved(workbench
         line.value for line in app.markdown
     }
     assert not app.session_state["qc_reviews"]
+
+
+def test_failed_pair_explains_why_no_single_scan_is_suspect(workbench):
+    app = workbench
+    source = Path(app.text_input(key="_rc6_value_qc_dir").value)
+    (source / "S1_3.csv").unlink()
+    axis = np.linspace(500, 4100, 341)
+    write_csv_scan(source / "S1_2.csv", axis, 1 + np.cos(axis / 100))
+    app.selectbox(key="_rc6_value_qc_count_mode").set_value("Planned count unknown").run()
+    run_qc(app)
+    assert any("failed comparison: S1_2.csv" in item.value for item in app.markdown)
+    assert any("without identifying which scan caused it" in item.value for item in app.caption)
 
 
 def test_review_actions_preserve_scope_reasons_and_revision(workbench):

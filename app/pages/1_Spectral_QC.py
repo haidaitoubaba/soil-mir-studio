@@ -65,8 +65,9 @@ def score_format(frame):
     return config
 
 
-def display_scores(frame):
-    show_table(frame, hide_index=True, column_config=score_format(frame))
+def display_scores(frame, *, columns=None, config=None):
+    show_table(frame, hide_index=True, column_order=columns,
+               column_config={**score_format(frame), **(config or {})})
 
 
 def sample_scores(tables, sample):
@@ -121,10 +122,10 @@ def save_review_edits(edits, file_table):
         st.info("No review changes to save.")
 
 
-def review_editor(frame, key, file_table):
+def review_editor(frame, key, file_table, *, columns=None):
     """All tables edit the same saved decisions; submit before switching views."""
     if frame.empty:
-        show_table(frame, hide_index=True)
+        show_table(frame, hide_index=True, column_order=columns)
         return
     frame = frame.copy().reset_index(drop=True)
     if "Manual reason" not in frame:
@@ -138,6 +139,7 @@ def review_editor(frame, key, file_table):
         edited = edit_table(
             frame, hide_index=True, num_rows="fixed",
             disabled=[c for c in frame.columns if c not in ("Manual decision", "Manual reason")],
+            column_order=columns,
             column_config={
                 **score_format(frame),
                 "Recommended decision": st.column_config.TextColumn("Suggested decision"),
@@ -158,7 +160,7 @@ def metric_guide(cross=False):
         st.markdown(guide.replace("USDA Quick Compare", "USDA-style"))
 
 
-def metric_table(frame, colour=False, height="auto"):
+def metric_table(frame, colour=False, height="auto", *, columns=None, display=None):
     """Metric tables with header help; optional ratio-band colouring."""
     config = {column: st.column_config.Column(help=text) for column in frame.columns
               if (text := column_help(column))}
@@ -169,7 +171,8 @@ def metric_table(frame, colour=False, height="auto"):
             return [f"background-color: {fill}" if fill and name in (RATIO_COLUMN, BAND_COLUMN)
                     else "" for name in row.index]
         shown = frame.style.apply(paint, axis=1)
-    show_table(shown, hide_index=True, column_config=config, height=height)
+    show_table(shown, hide_index=True, height=height, column_order=columns,
+               column_config={**config, **(display or {})})
 
 
 def display_controls(
@@ -546,13 +549,30 @@ def undo_review():
 
 
 def sample_evidence(data, criteria, tables, sample, sample_row, filenames):
-    st.write("**Pairwise diagnostic suspect**",
-             sample_row["Suspected File"] or "None uniquely identified")
-    st.write("**Recommended action:**", sample_row["Recommended Action"])
+    suspect = sample_row["Suspected File"]
+    action = sample_row["Recommended Action"]
+    st.write("**Pairwise diagnostic suspect**", suspect or "None uniquely identified")
+    st.write("**Recommended action:**", action)
+    if not suspect and ("failed comparison:" in action
+                        or sample_row["All-pairwise Pearson status"] == "Not pass"):
+        st.caption("A failed comparison shows a disagreement between spectra without identifying "
+                   "which scan caused it.")
     st.write("**USDA-style:**", sample_row["USDA-style status"],
              "| **All-pairwise Pearson:**", sample_row["All-pairwise Pearson status"])
     comparison = tables["Method Comparison"]
-    display_scores(comparison.loc[comparison["Sample ID"] == sample])
+    display_scores(
+        comparison.loc[comparison["Sample ID"] == sample],
+        columns=("Reference mode", "Reference file", "USDA-style min similarity (%)",
+                 "All-pairwise Pearson min similarity (%)"),
+        config={
+            "Reference mode": st.column_config.TextColumn("Reference", width=98),
+            "Reference file": st.column_config.TextColumn("Reference scan", width=151),
+            "USDA-style min similarity (%)": st.column_config.NumberColumn(
+                "USDA min (%)", width=92, format="%.2f"),
+            "All-pairwise Pearson min similarity (%)": st.column_config.NumberColumn(
+                "Pearson min (%)", width=104, format="%.2f"),
+        },
+    )
     cached = st.session_state.get("qc_batch_comparison")
     if cached is not None and cached[0] == (id(data), criteria):
         _, window, poly = statistics_settings()
@@ -630,7 +650,7 @@ def advance_sample(sample):
 @st.fragment
 def sample_workbench(data, criteria, tables, queue_rows):
     check_sample_source(data)
-    queue, detail = st.columns([1, 2], gap="medium")
+    queue, detail = st.columns([1, 1.9], gap="medium")
     summary = tables["Sample QC"]
     file_table = tables["File QC"]
     with queue:
@@ -661,7 +681,13 @@ def sample_workbench(data, criteria, tables, queue_rows):
             st.info("No samples match these filters.")
             return
         sample = remember_widget(picker, "selectbox", "Sample ID", key="qc_sample", options=options)
-        show_table(queued, hide_index=True, height=220)
+        show_table(
+            queued, hide_index=True, height=220, column_order=("Sample ID", "Sample QC"),
+            column_config={
+                "Sample ID": st.column_config.TextColumn(width=165),
+                "Sample QC": st.column_config.TextColumn("QC", width=72),
+            },
+        )
     with detail:
         scans = data.groups[sample]
         physical = scans[0].sample
@@ -963,6 +989,7 @@ elif section == "Compare":
     sensitivity = comparison_tables["Threshold Sensitivity"]
     current = sensitivity.loc[sensitivity["Threshold (%)"] == criteria.similarity].iloc[0]
     n = int(current["Comparable samples"])
+    unit = "sample × setting groups" if batch_settings(data) else "physical samples"
     a, b, c = st.columns(3)
     for col, label, rate, count in [
         (a, "USDA-style pass rate", "USDA-style pass rate (%)", "USDA evaluable"),
@@ -970,9 +997,9 @@ elif section == "Compare":
     ]:
         count_value = int(current[count])
         col.metric(label, f"{current[rate]:.2f}%" if count_value else "N/A")
-        col.caption(f"{count_value} evaluable samples")
+        col.caption(f"Evaluable {unit}: {count_value}")
     c.metric("Method agreement", f"{current['Agreement (%)']:.2f}%" if n else "N/A")
-    c.caption(f"{n} samples evaluable by both methods")
+    c.caption(f"{unit.capitalize()} evaluable by both methods: {n}")
     a, b, c = st.columns(3)
     a.metric("Only USDA-style passed", int(current["USDA pass / all-pair not pass"]))
     b.metric("Only all-pairwise passed", int(current["All-pair pass / USDA not pass"]))
@@ -996,8 +1023,37 @@ elif section == "Compare":
                                        & (comparison[method] == "Pass")]
         elif view == "Not comparable":
             displayed = comparison.loc[comparison["Method agreement"] == "Not comparable"]
-        display_scores(displayed)
-        show_table(sensitivity, hide_index=True)
+        display_scores(
+            displayed,
+            columns=("Sample ID", "USDA-style status", "All-pairwise Pearson status",
+                     "Method agreement", "USDA-style min similarity (%)",
+                     "All-pairwise Pearson min similarity (%)"),
+            config={
+                "Sample ID": st.column_config.TextColumn(width=172),
+                "USDA-style status": st.column_config.TextColumn("USDA-style", width=100),
+                "All-pairwise Pearson status": st.column_config.TextColumn("Pearson", width=92),
+                "Method agreement": st.column_config.TextColumn("Agreement", width=113),
+                "USDA-style min similarity (%)": st.column_config.NumberColumn(
+                    "USDA min (%)", width=100, format="%.2f"),
+                "All-pairwise Pearson min similarity (%)": st.column_config.NumberColumn(
+                    "Pearson min (%)", width=108, format="%.2f"),
+            },
+        )
+        show_table(
+            sensitivity, hide_index=True,
+            column_order=(
+                "Threshold (%)", "Comparable samples", "Not comparable",
+                "USDA-style pass rate (%)", "All-pairwise pass rate (%)", "Agreement (%)",
+            ),
+            column_config={
+                "Comparable samples": st.column_config.NumberColumn("Comparable", width=108),
+                "USDA-style pass rate (%)": st.column_config.NumberColumn(
+                    "USDA pass (%)", format="%.2f", width=112),
+                "All-pairwise pass rate (%)": st.column_config.NumberColumn(
+                    "Pearson pass (%)", format="%.2f", width=125),
+                "Agreement (%)": st.column_config.NumberColumn(format="%.2f"),
+            },
+        )
     method_comparison()
 
     if not summary.empty:
@@ -1046,7 +1102,20 @@ elif section == "Compare":
 
             colour = remember_widget(st, "toggle", "Colour ratio bands", key="qc_cross_colour",
                                      value=True)
-            metric_table(filter_pairs(cross_tables["Cross-setting summary"], chosen, pairs), colour)
+            metric_table(
+                filter_pairs(cross_tables["Cross-setting summary"], chosen, pairs), colour,
+                columns=("Sample ID", "Setting A", "Setting B",
+                         "Median cross-setting Pearson r (%)", "Median cross-setting NRMSE (%)",
+                         RATIO_COLUMN, BAND_COLUMN),
+                display={
+                    "Median cross-setting Pearson r (%)": st.column_config.NumberColumn(
+                        "Pearson r (%)", width=105, format="%.2f"),
+                    "Median cross-setting NRMSE (%)": st.column_config.NumberColumn(
+                        "NRMSE (%)", width=99, format="%.2f"),
+                    RATIO_COLUMN: st.column_config.NumberColumn(
+                        "Cross ÷ repeat", width=118, format="%.2f", help=column_help(RATIO_COLUMN)),
+                },
+            )
             if method != "Raw Spectra":
                 with st.expander("Cross-setting mean differences"):
                     frame = cross_tables["Cross-setting mean diff"]
@@ -1093,7 +1162,10 @@ elif section == "Export":
         comparison_downloads(data, criteria, tables)
     elif export_view == "USDA scan scores":
         scores = tables["USDA Scan Scores"]
-        display_scores(scores)
+        display_scores(
+            scores,
+            columns=("Sample ID", "File Name", "USDA score (%)", "Score status", "Advanced status"),
+        )
         st.caption("The CSV includes the unrounded scores used for classification, the "
                    "reference, coverage, weights and threshold.")
         st.download_button(
@@ -1102,20 +1174,31 @@ elif section == "Export":
         )
     elif export_view == "Agreed spectra":
         agreed = tables["Agreed Spectra"]
-        st.caption("Suggested decisions come from QC. Saved decisions are recorded during review.")
+        st.caption("This list shows scans QC suggests keeping. Use Edit saved decisions to log "
+                   "your review.")
         groups = agreed["Sample ID"].nunique()
         st.write(f"Suggested Keep: {len(agreed)} scans across {groups} QC groups.")
-        preview_columns = [
-            "Sample ID", "File Name", "Recommended decision", "Manual decision", "Decision source",
-        ]
-        preview = agreed[[*preview_columns, *agreed.columns.drop(preview_columns)]]
-        review_editor(preview, "agreed", tables["File QC"])
+        saved = agreed["Manual decision"].where(agreed["Decision source"].ne("Not reviewed"),
+                                                "Not saved")
+        show_table(
+            agreed.assign(**{"Manual decision": saved}), hide_index=True,
+            column_order=("Sample ID", "File Name", "Recommended decision", "Manual decision"),
+            column_config={
+                "Recommended decision": st.column_config.TextColumn("Suggested", width=104),
+                "Manual decision": st.column_config.TextColumn("Saved decision", width=137),
+            },
+        )
+        with st.expander("Edit saved decisions"):
+            review_editor(agreed, "agreed", tables["File QC"],
+                          columns=("Sample ID", "File Name", "Manual decision", "Manual reason"))
         st.download_button("Export Agreed Spectra", agreed.to_csv(index=False).encode("utf-8-sig"),
                            file_name=f"Agreed_Spectra_{timestamp}.csv", mime="text/csv")
     elif export_view == "Review decisions":
         review = tables["Review decisions"]
         st.caption("Recorded manual or applied-recommendation decisions. Pending is not approval.")
-        review_editor(review, "export_review", tables["File QC"])
+        review_editor(review, "export_review", tables["File QC"],
+                      columns=("Sample ID", "File Name", "Manual decision", "Manual reason",
+                               "Decision source"))
         kept = review.loc[review["Manual decision"] == "Keep"]
         st.download_button("Export Reviewed Keep List",
                            kept.to_csv(index=False).encode("utf-8-sig"),
@@ -1137,7 +1220,8 @@ elif section == "Export":
             rescan = rescan.loc[rescan["Type"] == "Confirmed rescan"]
         elif rescan_mode == "Suggestions only":
             rescan = rescan.loc[rescan["Type"] != "Confirmed rescan"]
-        show_table(rescan, hide_index=True)
+        show_table(rescan, hide_index=True,
+                   column_order=("Sample ID", "File Name", "Type", "Reason"))
         st.caption(
             "Edit exact filenames below. Whole-sample or missing-replicate suggestions "
             "are not individual files and cannot be edited directly."
@@ -1260,12 +1344,13 @@ elif section == "Export":
             "Setting and Decision appear in the first 5 columns (one row per scan) or the top "
             "5 rows (one row per wavenumber)."
         )
-    destination_col, browse_col, reset_col = st.columns([5, 1, 2], vertical_alignment="bottom")
+    destination_col, browse_col, reset_col = st.columns([4.5, 1, 2], vertical_alignment="bottom")
     selected = browse_button(browse_col, key="qc_browse_export", kind="directory",
                              prompt="Choose a parent folder for this export")
     if selected is not None:
         reset_remembered("qc_export_parent", str(selected))
-    if reset_col.button("Use QC output directory", key="qc_default_export", disabled=not output):
+    if reset_col.button("Use QC output directory", key="qc_default_export", disabled=not output,
+                        wrap=True):
         reset_remembered("qc_export_parent", output)
     export_parent = remember_widget(
         destination_col, "text_input", "Export folder", key="qc_export_parent",

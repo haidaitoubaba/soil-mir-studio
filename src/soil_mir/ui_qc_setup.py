@@ -129,7 +129,7 @@ def render_setup():
             st.stop()
     else:
         a, b = st.columns([5, 1], vertical_alignment="bottom")
-        if b.button("Browse", key="qc_browse"):
+        if b.button("Browse", key="qc_browse", wrap=True):
             try:
                 chosen = choose_local_path("directory", prompt="Choose the spectra source folder")
                 if chosen:
@@ -144,20 +144,21 @@ def render_setup():
             state.rc7_qc_source_mode = "independent"
     source_summary = st.empty()
     if directory.strip():
+        st.code(directory.strip(), language=None, wrap_lines=True)
         source_path = Path(directory.strip()).expanduser()
         folder_name = source_path.name or source_path.anchor
         source_summary.caption(f"Selected folder · {folder_name}")
     stale = guard_source(state, directory)
     if stale:
         st.warning(f"{stale} Run QC again before reviewing, exporting or freezing.")
-    text_col, browse_col, reset_col = st.columns([5, 1, 1.4], vertical_alignment="bottom")
+    text_col, browse_col, reset_col = st.columns([4.5, 1, 2], vertical_alignment="bottom")
     selected = browse_button(browse_col, key="qc_browse_output", kind="directory",
                              prompt="Choose the QC output directory")
     if selected is not None:
         reset_remembered("qc_output", str(selected))
     suggested = default_qc_output(directory.strip())
     if reset_col.button("Use suggested folder", key="qc_default_output",
-                        disabled=not suggested, help=suggested or None):
+                        disabled=not suggested, help=suggested or None, wrap=True):
         reset_remembered("qc_output", "")
     follow_suggested_output(state, suggested)
     output = remember_widget(
@@ -165,6 +166,8 @@ def render_setup():
         help="Where QC reports and calibration manifests are saved. It follows the spectra "
              "folder until you choose or type another folder.",
     ).strip()
+    if output:
+        st.code(output, language=None, wrap_lines=True)
     batch_label = remember_widget(st, "text_input", "Lab / instrument / batch label (optional)",
                                   key="qc_batch_label")
     grouping = st.container()
@@ -485,7 +488,9 @@ def render_setup():
         mismatches = [row for row in preview
                       if row["Plan completeness"] not in {"Complete", "Unknown"}]
         if mismatches:
-            st.warning(f"{len(mismatches)} groups differ from the replicate plan.")
+            mismatch_count = len(mismatches)
+            affected = "group differs" if mismatch_count == 1 else "groups differ"
+            st.warning(f"{mismatch_count} {affected} from the replicate plan.")
             with st.expander("Groups that need a check"):
                 show_table(pd.DataFrame(mismatches), hide_index=True)
         with st.expander("Grouping preview"):
