@@ -53,67 +53,6 @@
   "cleanup/session-dialog": [
     "HTML text | session-path | Local path"
   ],
-  "configuration/Advanced": [
-    "number_input | _rc6_cfg_cfg_inner_thread_limit | Inner numerical threads per worker",
-    "number_input | _rc6_cfg_cfg_max_rank | Maximum PLS rank",
-    "number_input | _rc6_cfg_cfg_outer_n_jobs | Outer parallel workers",
-    "text_input | _rc6_cfg_ref_max_STC | STC maximum",
-    "text_input | _rc6_cfg_ref_max_STN | STN maximum",
-    "text_input | _rc6_cfg_ref_min_STC | STC minimum",
-    "text_input | _rc6_cfg_ref_min_STN | STN minimum"
-  ],
-  "configuration/General": [
-    "checkbox | _rc6_cfg_cfg_exclude_co2 | Exclude CO₂ region (2300–2400 cm⁻¹)",
-    "multiselect | _rc6_cfg_cfg_selected_properties | Properties",
-    "number_input | _rc6_cfg_cfg_wn_max | Maximum (cm⁻¹)",
-    "number_input | _rc6_cfg_cfg_wn_min | Minimum (cm⁻¹)"
-  ],
-  "configuration/Preprocessing": [
-    "multiselect | _rc6_cfg_cfg_preprocessing_methods | Preprocessing methods to compare",
-    "multiselect | _rc6_cfg_cfg_sg_windows | Additional smoothing windows to compare",
-    "selectbox | _rc6_cfg_cfg_sg_polyorder | Derivative polynomial order",
-    "selectbox | _rc6_cfg_cfg_sg_window | Savitzky–Golay window"
-  ],
-  "configuration/Profiles": [
-    "selectbox | configuration_profile_selector | Profile",
-    "text_input | (no key) | Profile name"
-  ],
-  "configuration/Validation": [
-    "checkbox | _rc6_cfg_cfg_use_group_stratification | Use Group for stratification when available",
-    "multiselect | _rc6_cfg_cfg_validation_methods | Validation methods",
-    "number_input | _rc6_cfg_cfg_internal_cv_folds | Internal CV folds",
-    "number_input | _rc6_cfg_cfg_ks_pca_variance | KS PCA retained variance",
-    "number_input | _rc6_cfg_cfg_ks_sg_polyorder | KS sampling polynomial order",
-    "number_input | _rc6_cfg_cfg_ks_sg_window | KS sampling derivative window",
-    "number_input | _rc6_cfg_cfg_n_repeats | Monte Carlo repeats",
-    "number_input | _rc6_cfg_cfg_outer_cv_folds | Outer K-fold folds",
-    "number_input | _rc6_cfg_cfg_random_seed | Random seed",
-    "number_input | _rc6_cfg_cfg_validation_fraction | Holdout fraction",
-    "selectbox | _rc6_cfg_cfg_ks_axis_mode | OPUS axis for Kennard–Stone sampling",
-    "selectbox | _rc6_cfg_cfg_ks_representation | Kennard–Stone representation"
-  ],
-  "data/Data Acceptance": [
-    "multiselect | _rc6_value_data_properties | Properties to inspect"
-  ],
-  "data/Data Overview": [
-    "multiselect | _rc6_value_data_properties | Properties to inspect"
-  ],
-  "data/Input Data": [
-    "multiselect | (no key) | Search preprocessing",
-    "number_input | (no key) | Rank to save after search (0 uses recommendation)",
-    "number_input | (no key) | Search maximum (cm⁻¹)",
-    "number_input | (no key) | Search maximum rank",
-    "number_input | (no key) | Search minimum (cm⁻¹)",
-    "radio | (no key) | Calibration operation",
-    "selectbox | (no key) | Inverse transform for prediction",
-    "selectbox | (no key) | Rank for spectrum comparison",
-    "selectbox | (no key) | Search smoothing points",
-    "text_input | _rc6_value_archive_acquisition_folder | Original acquisition folder (optional)",
-    "text_input | _rc6_value_archive_method_path | Method file (.q2)",
-    "text_input | _rc6_value_soil_mir_output_input | Results directory",
-    "text_input | _rc6_value_soil_mir_reference_input | Reference workbook",
-    "text_input | _rc6_value_soil_mir_spectra_input | Spectra source folder (OPUS / CSV / PerkinElmer .sp)"
-  ],
   "history/Management": [
     "selectbox | _rc6_value_history_selected_<hash> | Select run",
     "text_input | _rc6_value_history_root | Results directory"
@@ -139,6 +78,82 @@
     "text_input | _rc6_value_history_root | Results directory"
   ],
   "home/Main": [],
+  "modeling/Data": [
+    "multiselect | (no key) | Search preprocessing",
+    "multiselect | _rc6_value_data_properties | Properties to inspect",
+    "number_input | (no key) | Rank to save after search (0 uses recommendation)",
+    "number_input | (no key) | Search maximum (cm⁻¹)",
+    "number_input | (no key) | Search maximum rank",
+    "number_input | (no key) | Search minimum (cm⁻¹)",
+    "radio | (no key) | Calibration operation",
+    "selectbox | (no key) | Inverse transform for prediction",
+    "selectbox | (no key) | Rank for spectrum comparison",
+    "selectbox | (no key) | Search smoothing points",
+    "text_input | _rc6_run_qc_manifest | Optional frozen QC manifest (JSON path)",
+    "text_input | _rc6_value_archive_acquisition_folder | Original acquisition folder (optional)",
+    "text_input | _rc6_value_archive_method_path | Method file (.q2)",
+    "text_input | _rc6_value_soil_mir_output_input | Results directory",
+    "text_input | _rc6_value_soil_mir_reference_input | Reference workbook",
+    "text_input | _rc6_value_soil_mir_spectra_input | Spectra source folder (OPUS / CSV / PerkinElmer .sp)"
+  ],
+  "modeling/Properties": [
+    "multiselect | _rc6_cfg_cfg_selected_properties | Properties",
+    "multiselect | _rc6_value_data_properties | Properties to inspect"
+  ],
+  "modeling/Train": [
+    "checkbox | _rc6_cfg_cfg_exclude_co2 | Exclude CO₂ region (2300–2400 cm⁻¹)",
+    "multiselect | _rc6_cfg_cfg_preprocessing_methods | Preprocessing methods to compare",
+    "multiselect | _rc6_cfg_cfg_sg_windows | Additional smoothing windows to compare",
+    "number_input | _rc6_cfg_cfg_inner_thread_limit | Inner numerical threads per worker",
+    "number_input | _rc6_cfg_cfg_max_rank | Maximum PLS rank",
+    "number_input | _rc6_cfg_cfg_outer_n_jobs | Outer parallel workers",
+    "number_input | _rc6_cfg_cfg_wn_max | Maximum (cm⁻¹)",
+    "number_input | _rc6_cfg_cfg_wn_min | Minimum (cm⁻¹)",
+    "selectbox | _rc6_cfg_cfg_sg_polyorder | Derivative polynomial order",
+    "selectbox | _rc6_cfg_cfg_sg_window | Savitzky–Golay window",
+    "selectbox | configuration_profile_selector | Profile",
+    "text_input | (no key) | Profile name",
+    "text_input | _rc6_cfg_ref_max_STC | STC maximum",
+    "text_input | _rc6_cfg_ref_max_STN | STN maximum",
+    "text_input | _rc6_cfg_ref_min_STC | STC minimum",
+    "text_input | _rc6_cfg_ref_min_STN | STN minimum"
+  ],
+  "modeling/Validation": [
+    "checkbox | _rc6_cfg_cfg_use_group_stratification | Use Group for stratification when available",
+    "multiselect | _rc6_cfg_cfg_validation_methods | Validation methods",
+    "number_input | _rc6_cfg_cfg_internal_cv_folds | Internal CV folds",
+    "number_input | _rc6_cfg_cfg_ks_pca_variance | KS PCA retained variance",
+    "number_input | _rc6_cfg_cfg_ks_sg_polyorder | KS sampling polynomial order",
+    "number_input | _rc6_cfg_cfg_ks_sg_window | KS sampling derivative window",
+    "number_input | _rc6_cfg_cfg_n_repeats | Monte Carlo repeats",
+    "number_input | _rc6_cfg_cfg_outer_cv_folds | Outer K-fold folds",
+    "number_input | _rc6_cfg_cfg_random_seed | Random seed",
+    "number_input | _rc6_cfg_cfg_validation_fraction | Holdout fraction",
+    "selectbox | _rc6_cfg_cfg_ks_axis_mode | OPUS axis for Kennard–Stone sampling",
+    "selectbox | _rc6_cfg_cfg_ks_representation | Kennard–Stone representation"
+  ],
+  "modeling_results/Detailed Results": [
+    "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
+    "selectbox | _rc6_value_result_property_<hash> | Soil property"
+  ],
+  "modeling_results/Diagnostics": [
+    "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
+    "selectbox | _rc6_value_result_property_<hash> | Soil property"
+  ],
+  "modeling_results/Export": [
+    "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
+    "selectbox | _rc6_value_result_property_<hash> | Soil property"
+  ],
+  "modeling_results/Overview": [
+    "number_input | (no key) | Rank to save (0 uses the validation recommendation)",
+    "selectbox | (no key) | Final preprocessing",
+    "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
+    "selectbox | _rc6_value_result_property_<hash> | Soil property",
+    "selectbox | _rc6_value_saved_refit_<hash>_STN_kfold | Saved refit for prediction",
+    "text_area | (no key) | Calibration scans to exclude (optional, one ID per line)",
+    "text_area | (no key) | Final regions (optional, one high low pair per line)",
+    "text_input | (no key) | Adjustment note"
+  ],
   "predict/Compatibility": [
     "checkbox | predict_confirm_<revision>_<hash>_<hash> | Confirm calculated endpoint extrapolation",
     "number_input | _rc6_value_predict_automatic_limit | Automatic extrapolation safety limit (cm⁻¹)",
@@ -195,12 +210,12 @@
     "toggle | _rc6_value_qc_cross_colour | Colour ratio bands"
   ],
   "qc/Export": [
-    "editable column | qc_table_agreed_<revision>_<hash> | Saved decision",
     "editable column | qc_table_agreed_<revision>_<hash> | Reason (optional)",
-    "editable column | qc_table_export_review_<revision>_<hash> | Saved decision",
+    "editable column | qc_table_agreed_<revision>_<hash> | Saved decision",
     "editable column | qc_table_export_review_<revision>_<hash> | Reason (optional)",
-    "editable column | qc_table_rescan_<revision>_<hash> | Saved decision",
+    "editable column | qc_table_export_review_<revision>_<hash> | Saved decision",
     "editable column | qc_table_rescan_<revision>_<hash> | Reason (optional)",
+    "editable column | qc_table_rescan_<revision>_<hash> | Saved decision",
     "file_uploader | (no key) | Inspect a QC manifest from this spectral source",
     "multiselect | _rc6_value_qc_export_choices | Decisions to export",
     "radio | _rc6_value_qc_export_format | File format",
@@ -214,10 +229,10 @@
     "checkbox | _rc6_value_qc_detailed | Show detailed metrics and error messages",
     "checkbox | _rc6_value_qc_pending | Pending decisions only",
     "checkbox | qc_confirm_clear_<revision> | Confirm clearing all manual and applied decisions",
-    "editable column | qc_table_all_files_<revision>_<hash> | Saved decision",
     "editable column | qc_table_all_files_<revision>_<hash> | Reason (optional)",
-    "editable column | qc_table_sample_<revision>_<hash> | Saved decision",
+    "editable column | qc_table_all_files_<revision>_<hash> | Saved decision",
     "editable column | qc_table_sample_<revision>_<hash> | Reason (optional)",
+    "editable column | qc_table_sample_<revision>_<hash> | Saved decision",
     "multiselect | _rc6_value_qc_decision_filter | Filter saved decisions",
     "multiselect | _rc6_value_qc_file_filter | Filter file diagnosis",
     "multiselect | _rc6_value_qc_plan_filter | Filter by plan completeness",
@@ -288,36 +303,5 @@
     "text_input | _rc6_value_qc_filename_template | Filename template",
     "text_input | _rc6_value_qc_output | QC output directory",
     "text_input | _rc6_value_qc_region_input | Diagnostic regions (lower-upper, comma separated)"
-  ],
-  "results/Detailed Results": [
-    "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
-    "selectbox | _rc6_value_result_property_<hash> | Soil property"
-  ],
-  "results/Diagnostics": [
-    "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
-    "selectbox | _rc6_value_result_property_<hash> | Soil property"
-  ],
-  "results/Export": [
-    "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
-    "selectbox | _rc6_value_result_property_<hash> | Soil property"
-  ],
-  "results/Model Selection": [
-    "number_input | (no key) | Rank to save (0 uses the validation recommendation)",
-    "selectbox | (no key) | Final preprocessing",
-    "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
-    "selectbox | _rc6_value_result_property_<hash> | Soil property",
-    "selectbox | _rc6_value_saved_refit_<hash>_STN_kfold | Saved refit for prediction",
-    "text_area | (no key) | Calibration scans to exclude (optional, one ID per line)",
-    "text_area | (no key) | Final regions (optional, one high low pair per line)",
-    "text_input | (no key) | Adjustment note"
-  ],
-  "results/Overview": [
-    "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
-    "selectbox | _rc6_value_result_property_<hash> | Soil property"
-  ],
-  "run/Execution": [],
-  "run/Preflight": [
-    "text_input | _rc6_run_qc_manifest | Optional frozen QC manifest (JSON path)"
-  ],
-  "run/Summary": []
+  ]
 }

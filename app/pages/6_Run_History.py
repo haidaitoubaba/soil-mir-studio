@@ -15,7 +15,7 @@ from soil_mir.services.model_catalog import list_model_catalog
 from soil_mir.services.profiles import profile_widget_updates
 from soil_mir.services.run_alias import alias_info, run_display_label, set_run_alias
 from soil_mir.ui_models import render_model_preview, select_catalog_model, use_in_predict
-from soil_mir.ui_state import remember_widget, request_section, reset_remembered, section_navigation
+from soil_mir.ui_state import open_modeling, remember_widget, request_section, reset_remembered, section_navigation
 from soil_mir.methods import (
     format_analysis_key,
     validation_method_label,
@@ -52,7 +52,7 @@ if browse_col.button("Browse", key="history_root_browse"):
 output_dir = remember_widget(path_col, "text_input", "Results directory",
                              key="history_root")
 if not output_dir.strip():
-    st.info("Choose the Results directory used on the Modeling Data page.")
+    st.info("Choose the Results directory used in Modeling → Data.")
     st.stop()
 output_dir = str(Path(output_dir).expanduser().resolve())
 st.session_state.rc6_history_root = output_dir
@@ -220,8 +220,7 @@ elif section == "Run Details":
                     if comparison.is_file()
                     else ""
                 )
-                request_section("results", "Overview")
-                st.switch_page("pages/4_Results.py")
+                open_modeling("Results")
 
     result_rows = []
     for result in manifest.get("results", []):
@@ -356,6 +355,8 @@ elif section == "Management":
                 st.session_state.update(profile_widget_updates(
                     session_values, session_values.get("soil_mir_selected_properties", [])
                 ))
+                st.session_state.pop("modeling_profile_source", None)
+                st.session_state.pop("loaded_profile_preprocessing", None)
                 st.session_state.rc6_configuration_dirty = False
                 st.session_state[
                     "soil_mir_resume_run_dir"
@@ -373,8 +374,7 @@ elif section == "Management":
                         key,
                         None,
                     )
-                request_section("run", "Preflight")
-                st.switch_page("pages/3_Run.py")
+                open_modeling("Train")
     failures = manifest.get("failures", [])
     if failures:
         st.subheader("Failed analyses")

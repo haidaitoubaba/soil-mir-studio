@@ -17,7 +17,6 @@ import pandas as pd
 from soil_mir.table_layout import excel_writer
 
 from .desktop_session import fingerprint
-from .export_figures import write_figures
 from .offline import offline_html
 
 
@@ -339,6 +338,9 @@ def export_cleaned(review, parent_path):
     rows = review_table(state)
     audit = rows.loc[rows["Confirm"].eq("YES")].rename(columns={"Reason": "Reasons"})
     properties = review.all_property_data()
+
+    # Opening Cleanup or exporting only the review workbook needs no PDF backend.
+    from .export_figures import write_figures
 
     with tempfile.TemporaryDirectory(prefix=".mir-export-", dir=parent) as temporary:
         stage = Path(temporary) / "ready"

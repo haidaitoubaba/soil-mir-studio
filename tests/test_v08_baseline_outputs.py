@@ -172,8 +172,7 @@ def calibration_run(tmp_path_factory):
     return datasets, outcome["results"]
 
 
-def test_modeling_outputs(request, calibration_run):
-    datasets, results = calibration_run
+def modeling_snapshot(datasets, results):
     actual = {"property_order": list(results), "properties": {}}
     for key, result in results.items():
         prop = result["property"]
@@ -195,7 +194,11 @@ def test_modeling_outputs(request, calibration_run):
             },
             "workbook": _workbook_snapshot(result["artifacts"]["workbook"]),
         }
-    assert_snapshot(request, "modeling.json", actual)
+    return actual
+
+
+def test_modeling_outputs(request, calibration_run):
+    assert_snapshot(request, "modeling.json", modeling_snapshot(*calibration_run))
 
 
 def _compatibility(report):

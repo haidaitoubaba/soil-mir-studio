@@ -7,7 +7,7 @@ from zipfile import BadZipFile
 import streamlit as st
 
 from soil_mir.services.local_paths import choose_local_path, open_local_folder
-from soil_mir.ui_state import request_section
+from soil_mir.ui_state import open_modeling
 
 from .auto_cleanup import prepare_batch, review_options, run_batch
 from .dataset_export import export_cleaned, export_review_only, overview, source_workbook
@@ -288,8 +288,7 @@ def handle_action():
 def render_workbench() -> None:
     state = st.session_state
     if "cleanup_pending_handoff" in state:
-        request_section("data", "Input Data")
-        st.switch_page("pages/1_Data.py")
+        open_modeling("Data")
 
     st.title("Cleanup")
     applied = state.get("rc6_data_applied_paths")

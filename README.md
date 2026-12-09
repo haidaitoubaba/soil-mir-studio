@@ -9,7 +9,7 @@ The app follows your system appearance by default, including the Cleanup workben
 ## Spectra sources and replicate QC
 
 Choose a local folder containing Bruker OPUS files, CSV spectra, PerkinElmer `.sp` files, or a
-mix. Spectral QC, Modeling Data, Predict, and new Cleanup sessions use the same spectral reader.
+mix. Spectral QC, Modeling, Predict, and new Cleanup sessions use the same spectral reader.
 CSV inputs use measured wavenumbers in cm⁻¹ and absorbance. Ascending and descending axes are
 accepted.
 
@@ -106,27 +106,31 @@ reopening extracted table scans in QC. Original input files stay in place.
 
 Open **Cleanup**, the first page under **Calibration**, to create a session or reopen an
 existing version 1 session. Choose the reference workbook, spectra folder, and output folder
-in Cleanup, or reuse paths already inspected in **Modeling Data**. New sessions read the
+in Cleanup, or reuse paths already inspected in **Modeling → Data**. New sessions read the
 measured spectral grid used for PLSR calibration. Existing sessions retain their saved spectra
 and review decisions.
 
 Complete the PCA and Half A/B reviews, then export the cleaned dataset from the Cleanup
 workbench. Click **Use in PLSR** to load the cleaned workbook and original spectra folder
-into **Modeling Data**. Inspect them to apply the inputs, then open **Configuration**
-to choose properties. Open **Run** for preflight and validation. Data Overview lists the
-reviewed properties. Exclusions apply per property and the original spectra files stay in place.
+into **Modeling → Data**. Click **Check data** to apply the inputs and see the reviewed
+properties. Select the properties to train and choose a validation method. Exclusions apply per property and the original spectra files stay in place.
 
 ## Current workflow
 
 Use **Spectral QC** directly for daily scan checks. If your modeling inputs are ready,
-open **Modeling Data** directly.
+open **Modeling** directly.
 
-1. **Modeling Data** — choose a local OPUS / CSV / PerkinElmer .sp spectra directory, reference workbook, and results directory. On macOS and Windows, use the native Browse buttons or enter paths directly. Each new App session starts with blank path fields. Successful inspection records the three paths locally for **Use last-used paths**. Choose properties and validation methods in Configuration before training, or explicitly load a saved profile.
-2. **Configuration** — select properties and validation/model-search settings.
-3. **Run** — run an explicit preflight feasibility check first, review its Pass/Fail table, then start nested validation in a responsive background job. Live progress remains visible, the run can be safely cancelled at scientific checkpoints, and incomplete runs remain resumable without repeating completed property/method combinations.
-4. **Results** — review outer-validation metrics, predictions, model selection, and saved artifacts.
-5. **Predict** — choose a final model directly from Run History or browse to any compatible `.joblib`, then apply it to an external OPUS / CSV / PerkinElmer .sp spectra directory in either prediction-only or external-validation mode. External validation uses the reference worksheet's exact `File Name` → `Sample` mapping, reports validation metrics, and exports a four-sheet Excel workbook.
-6. **Run History** — reopen persistent summaries and saved artifacts from earlier runs.
+1. **Data** — choose spectra, reference workbook, and results paths, then click **Check data**.
+   New sessions start with blank paths. **Use last-used paths** restores the three previously
+   checked paths. Select a frozen QC manifest here if you want to apply it.
+2. **Properties** — use **View** to review worksheet quality and **Train** to select targets.
+3. **Validation** — choose one or more methods. New sessions start with no method selected.
+4. **Train** — review the settings or load a profile. **Check and train** checks feasibility and
+   starts a background run. Review any warnings or exclusions before choosing **Continue training**.
+   **Check only** stops after preflight. Cancel safely and resume incomplete runs from **Run History**.
+5. **Results** — review outer validation, predictions, model selection, and saved files.
+6. **Predict** — choose a final model directly from Run History or browse to any compatible `.joblib`, then apply it to an external OPUS / CSV / PerkinElmer .sp spectra directory in either prediction-only or external-validation mode. External validation uses the reference worksheet's exact `File Name` → `Sample` mapping, reports validation metrics, and exports a four-sheet Excel workbook.
+7. **Run History** — reopen persistent summaries and saved artifacts from earlier runs.
 
 In every table in the app, the header row and the leading columns that name the row (such as
 Sample ID, File Name, Setting or Preprocessing, at most three) stay in view while you scroll.
@@ -180,7 +184,7 @@ automatic lambda estimation is an App extension. Each inner fold fits lambda on 
 references, inverts each held-out scan and scores physical soils equally in original units.
 An already transformed reference column is used directly for native method comparisons.
 
-**Configuration → Preprocessing** lists the support and window settings for each method.
+**Modeling → Train → Change settings** lists the support and window settings for each method.
 App extension candidates are labelled wherever methods can be selected. The default search
 uses the four first-derivative recipes. Standalone **MSC** and **2nd Derivative** are
 manual choices. MSC uses the validated bidiagonal response calculation. Standalone second
@@ -190,10 +194,10 @@ searched once regardless of the saved smoothing windows.
 
 Results includes the candidate table, rank curves, calibration roster and saved versus
 recommended rank. Existing joblib models use their saved prediction path. A new model requires
-new spectra to cover its recorded grid. Modeling Data also accepts paired OPUS .q2/.q2v files
+new spectra to cover its recorded grid. Modeling → Data also accepts paired OPUS .q2/.q2v files
 and an optional historical .q2o for controlled replay.
 
-After saving a manual refit in **Results → Model Selection**, select the saved rank and use
+After saving a manual refit in **Modeling → Results → Overview**, select the saved rank and use
 **Use this refit in Predict**. Predict verifies the model file and displays the active path and
 saved rank. The original model remains available in Results. Outer-validation metrics shown
 with a refit refer to the original validation run.

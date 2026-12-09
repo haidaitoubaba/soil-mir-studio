@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "legacy-main",
+  "settings": {
+    "soil_mir_selected_properties": [
+      "STC"
+    ],
+    "soil_mir_wn_range": [
+      650.0,
+      3900.0
+    ],
+    "soil_mir_validation_methods": [
+      "kfold"
+    ],
+    "soil_mir_random_seed": 91
+  }
+}

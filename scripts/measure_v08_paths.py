@@ -17,6 +17,7 @@ from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
 
 from measure_v08_real_qc import source_hashes
+from soil_mir.services.local_paths import save_path_preferences
 from soil_mir.services.model_catalog import list_model_catalog
 from soil_mir.ui_navigation import section_key
 
@@ -98,35 +99,51 @@ def summarize_switches(trials, scan_count):
     }
 
 
-def modeling_path(spectra, reference, output):
+def edit_training_cell(app, editor, row):
+    # AppTest exposes the dataframe but has no editing method. Send the same
+    # widget-state payload as a checkbox edit in the Streamlit data editor.
+    from streamlit.proto.WidgetStates_pb2 import WidgetState
+
+    states = app._tree.get_widget_states()
+    widget = WidgetState()
+    widget.id = editor.proto.id
+    widget.string_value = json.dumps({"edited_rows": {row: {"Train": True}},
+                                      "added_rows": [], "deleted_rows": []})
+    states.widgets.append(widget)
+    app._run(states)
+
+
+def modeling_path(spectra, reference, output, *, restore_paths=False):
     run = PathRun()
-    run.page("1_Data.py", "Open Modeling Data")
-    for field, path in (("spectra", spectra), ("reference", reference), ("output", output)):
-        run.set("text_input", f"_rc6_value_soil_mir_{field}_input", str(path))
-    run.button("Inspect data")
-    run.page("2_Configuration.py", "Open Configuration")
-    run.set("multiselect", "_rc6_cfg_cfg_selected_properties", ["STC"])
-    run.section("configuration", "Validation")
+    run.page("2_Modeling.py", "Open Modeling")
+    if restore_paths:
+        run.button("Use last-used paths")
+    else:
+        for field, path in (("spectra", spectra), ("reference", reference), ("output", output)):
+            run.set("text_input", f"_rc6_value_soil_mir_{field}_input", str(path))
+    run.button("Check data")
+    assert run.app.session_state["rc6_section_modeling"] == "Properties"
+    editor, = [node for node in run.app.dataframe if "Train" in node.value]
+    row = editor.value.index[editor.value["Property"].eq("STC")][0]
+    run.step("Tick STC for training", lambda: edit_training_cell(run.app, editor, int(row)))
+    assert run.app.session_state["cfg_selected_properties"] == ["STC"]
+    run.section("modeling", "Validation")
     run.set("multiselect", "_rc6_cfg_cfg_validation_methods", ["kfold"])
-    run.button("Validate and save configuration")
-    run.page("3_Run.py", "Open Run")
-    run.button("Run preflight check")
+    run.button("Check and train")
     assert run.app.session_state["soil_mir_preflight_passed"]
-    run.button("Continue to Execution")
-    run.button("Start validation")
 
     def wait_for_first_model():
-        # AppTest has no browser timer. Wait for the actual background job and run
-        # its normal completion render once, without counting a user operation.
+        # AppTest has no browser timer. Wait for the real job, then let the
+        # normal completion render open Results without user input.
         if "soil_mir_active_validation_job" in run.app.session_state:
             job = run.app.session_state["soil_mir_active_validation_job"]
             assert job.future.result(timeout=60)["status"] == "completed"
-            run.app.run()
-        assert run.app.session_state["soil_mir_last_run_outcome"]["status"] == "completed"
-        result = run.app.session_state["soil_mir_results"]["STC::kfold"]
-        assert Path(result["artifacts"]["model"]).is_file()
 
-    run.step("Background validation and completion render", wait_for_first_model, actions=0)
+    run.step("Background validation", wait_for_first_model, actions=0)
+    run.step("Open Results automatically", run.app.run, actions=0)
+    assert run.app.session_state["soil_mir_last_run_outcome"]["status"] == "completed"
+    result = run.app.session_state["soil_mir_results"]["STC::kfold"]
+    assert Path(result["artifacts"]["model"]).is_file()
     return run
 
 
@@ -185,7 +202,7 @@ def main():
     if args.repeats < 1:
         parser.error("--repeats must be positive")
     local = args.spectra_dir.expanduser().resolve(strict=True) if args.spectra_dir else None
-    trials = {name: [] for name in ("qc", "modeling", "results",
+    trials = {name: [] for name in ("qc", "modeling", "modeling_last_used_paths", "results",
                                     "predict_file", "predict_catalog")}
     switches = {"samples": []}
     scan_counts = {}
@@ -218,13 +235,19 @@ def main():
                 trials["modeling"].append(modeling.steps.copy())
                 model = Path(modeling.app.session_state["soil_mir_results"]["STC::kfold"]
                              ["artifacts"]["model"])
-                modeling.page("4_Results.py", "Open Results")
+                assert modeling.app.session_state["rc6_section_modeling"] == "Results"
                 assert modeling.app.metric
                 trials["results"].append(modeling.steps[-1:])
                 for catalog, key in ((False, "predict_file"), (True, "predict_catalog")):
                     prediction = prediction_path(external, library, model, iteration / key,
                                                  catalog=catalog)
                     trials[key].append(prediction.steps)
+                restored_library = iteration / "last_used_library"
+                restored_library.mkdir()
+                save_path_preferences(calibration, reference, restored_library)
+                restored = modeling_path(calibration, reference, restored_library,
+                                         restore_paths=True)
+                trials["modeling_last_used_paths"].append(restored.steps.copy())
                 if local:
                     qc = qc_path(local)
                     trials["local_qc"].append(qc.steps.copy())

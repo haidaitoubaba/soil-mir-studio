@@ -33,10 +33,10 @@ def render_home():
         st.page_link("pages/1_Cleanup.py", label="Cleanup", icon=":material/cleaning_services:")
         st.caption("Review spectra and reference values before calibration.")
     with modeling_data:
-        st.page_link("pages/1_Data.py", label="Modeling Data", icon=":material/database:")
+        st.page_link("pages/2_Modeling.py", label="Modeling", icon=":material/database:")
         st.caption("Open a spectra folder and reference workbook for modeling.")
 
-    st.caption("After inspecting the modeling data, open Configuration, Run, and Results.")
+    st.caption("Check your data, choose validation settings, and train in Modeling.")
 
     st.subheader("Local-first design")
     st.write(

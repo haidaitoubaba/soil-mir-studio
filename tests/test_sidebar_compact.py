@@ -15,8 +15,7 @@ TOGGLE = "sidebar_compact_toggle"
 EXPANDED = [
     ("markdown", "### :material/eco: Soil MIR Studio"), ("caption", "Workspace"),
     ("page_link", "Home"), ("page_link", "Spectral QC"), ("divider", "---"),
-    ("caption", "Calibration"), ("page_link", "Cleanup"), ("page_link", "Modeling Data"),
-    ("page_link", "Configuration"), ("page_link", "Run"), ("page_link", "Results"),
+    ("caption", "Calibration"), ("page_link", "Cleanup"), ("page_link", "Modeling"),
     ("divider", "---"), ("page_link", "Predict"), ("page_link", "Run History"),
     ("divider", "---"), ("caption", ":material/hard_drive: Local workspace"),
 ]

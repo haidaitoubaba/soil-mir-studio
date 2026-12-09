@@ -5,12 +5,13 @@ from soil_mir.ui_navigation import ICONS, PAGES, section_key
 
 
 def test_rc6_navigation_inventory():
-    section_pages = [name for name in SECTIONS if name not in {"data", "qc"}]
-    assert [p[0] for p in PAGES] == ["home", "qc", "cleanup", "data", *section_pages]
-    assert PAGES[3][1] == "Modeling Data"
+    assert [p[0] for p in PAGES] == ["home", "qc", "cleanup", "modeling", "predict", "history"]
+    assert PAGES[3][1] == "Modeling"
     assert all(s in ICONS for sections in SECTIONS.values() for s in sections)
-    assert len(SECTIONS) == 7
-    assert sum(map(len, SECTIONS.values())) == 30
+    assert len(SECTIONS) == 5
+    assert sum(map(len, SECTIONS.values())) == 23
+    assert SECTIONS["modeling"] == ("Data", "Properties", "Validation", "Train", "Results")
+    assert SECTIONS["modeling_results"] == ("Overview", "Diagnostics", "Detailed Results", "Export")
     assert SECTIONS["qc"] == ("Setup", "Samples", "Compare", "Export", "Calibration")
     assert all(len(set(sections)) == len(sections) for sections in SECTIONS.values())
 
@@ -26,8 +27,8 @@ def test_navigation_and_value_survive_hidden_widget():
     app = AppTest.from_string("""
 import streamlit as st
 from soil_mir.ui_state import section_navigation, remember_widget
-section = section_navigation("data")
-if section == "Input Data":
+section = section_navigation("modeling")
+if section == "Data":
     remember_widget(st, "text_input", "Directory", key="directory")
 else:
     st.write(section)
@@ -35,9 +36,9 @@ else:
     app.run()
     assert not app.exception
     app.text_input[0].set_value("/example/spectra").run()
-    app.button(key=section_key("data", "Data Overview")).click().run()
+    app.button(key=section_key("modeling", "Properties")).click().run()
     assert len(app.text_input) == 0
-    app.button(key=section_key("data", "Input Data")).click().run()
+    app.button(key=section_key("modeling", "Data")).click().run()
     assert not app.exception
     assert app.text_input[0].value == "/example/spectra"
 

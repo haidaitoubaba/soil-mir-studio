@@ -17,7 +17,7 @@ from soil_mir.validation import (
 )
 
 
-def _dataset(groups=2):
+def _dataset(groups=2, *, sample_count=8):
     rng = np.random.default_rng(20260923)
     axis = np.linspace(600, 4000, 64)
     rows = []
@@ -25,7 +25,7 @@ def _dataset(groups=2):
     keys = []
     labels = []
 
-    for index in range(8):
+    for index in range(sample_count):
         sample = f"S{index:02d}"
         group = str(index % groups)
         signal = (

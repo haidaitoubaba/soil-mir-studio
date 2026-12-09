@@ -122,9 +122,9 @@ def render_setup():
         directory = applied_directory(state)
         st.text_input("Spectra source folder (linked)", value=directory, disabled=True)
         if not directory or not Path(directory).is_dir():
-            invalidate_source(state, "The linked Modeling Data directory is unavailable.")
+            invalidate_source(state, "The linked Modeling spectra folder is unavailable.")
             st.warning(
-                "Inspect the directory again in Modeling Data or choose an independent folder."
+                "Check the folder again in Modeling → Data or choose an independent folder."
             )
             st.stop()
     else:

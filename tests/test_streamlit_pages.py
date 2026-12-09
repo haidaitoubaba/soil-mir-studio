@@ -7,12 +7,9 @@ from streamlit.testing.v1 import AppTest
 ROOT = Path(__file__).resolve().parents[1]
 APP_FILES = [
     ROOT / "app" / "Home.py",
-    ROOT / "app" / "pages" / "1_Data.py",
     ROOT / "app" / "pages" / "1_Spectral_QC.py",
     ROOT / "app" / "pages" / "1_Cleanup.py",
-    ROOT / "app" / "pages" / "2_Configuration.py",
-    ROOT / "app" / "pages" / "3_Run.py",
-    ROOT / "app" / "pages" / "4_Results.py",
+    ROOT / "app" / "pages" / "2_Modeling.py",
     ROOT / "app" / "pages" / "5_Predict.py",
     ROOT / "app" / "pages" / "6_Run_History.py",
 ]
@@ -33,7 +30,7 @@ def test_streamlit_page_renders_without_exception(path):
 
 
 def test_cancelled_run_guidance_points_only_to_run_history():
-    source = (ROOT / "app" / "pages" / "3_Run.py").read_text(encoding="utf-8")
+    source = (ROOT / "src" / "soil_mir" / "ui_modeling_train.py").read_text(encoding="utf-8")
     assert "Resume this run from Run History." in source
     assert "Use Resume on this page or in Run History." not in source
 

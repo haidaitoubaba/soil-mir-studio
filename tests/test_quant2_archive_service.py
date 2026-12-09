@@ -237,7 +237,7 @@ def test_modeling_data_page_displays_both_downloadable_comparisons(tmp_path, mon
     saved, _ = archive(tmp_path)
     monkeypatch.setattr(service, "load_quant2", lambda _: saved)
     monkeypatch.setattr(ui_archive, "load_quant2", lambda _: saved)
-    page = Path(__file__).resolve().parents[1] / "app" / "pages" / "1_Data.py"
+    page = Path(__file__).resolve().parents[1] / "app" / "pages" / "2_Modeling.py"
     app = AppTest.from_file(page, default_timeout=120).run()
     choices = iter([saved.path, tmp_path, None])
     monkeypatch.setattr(local_paths, "choose_local_path", lambda *a, **kw: next(choices))
