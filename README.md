@@ -72,13 +72,13 @@ differs within one setting, for example a `-noCO2` file that records atmospheric
 
 Replicates are checked within each setting, so `NSDA-1030 [Bruker]`, `NSDA-1030 [PerkinElmer]`
 and `NSDA-1030 [PerkinElmer · noCO2]` are reviewed separately. Samples measured with more than one
-setting also get **Cross-setting comparison** tables under Diagnostics and in the report. Every pair
-of settings is compared on its own (3 settings give 3 pairs per sample): Pearson r, NRMSE, SAM and
+setting also get **Cross-setting comparison** tables in **Spectral QC → Compare** and in the report.
+Every pair of settings is compared on its own (3 settings give 3 pairs per sample): Pearson r, NRMSE, SAM and
 regional RMSE (edge regions cut to the shared range, as the column name shows) for every scan pair
 across the two settings, next to each setting's replicate differences and their ratio. Each pair of
 settings uses the wavenumber range its own scans share, so adding a setting does not change the
 results of the other pairs. A list of settings shows how many samples and scans each has, and the
-tables can be filtered by pair of settings. Diagnostics also plots the scans of a chosen sample
+tables can be filtered by pair of settings. **Compare** also plots the scans of a chosen sample
 with one colour per setting (choose which settings to show) and the mean of setting A minus the
 mean of setting B for any two settings. Both charts offer the same **Display preprocessing** options
 as the other spectra plots. For either the cross-setting or sample plots, choose a QC region or a
@@ -90,8 +90,9 @@ ratio sits next to that sample's replicate Pearson r), a chart with one point pe
 chosen sample drawn as a line, and a CSV export (**Export sample metrics by method**). The Sample inspector shows the selected sample's
 row for every method, and the report adds the sheet Cross-setting methods by sample.
 The ratio is grouped into Consistent (≤ 1.5), Systematic offset (1.5–3)
-and Large difference (> 3) bands, coloured in the tables; these bands are app rules of thumb. A **How to read these metrics** panel in Diagnostics, column
-tooltips and the report sheet How to read explain every value and the thresholds in use.
+and Large difference (> 3) bands, coloured in the tables; these bands are app rules of thumb.
+A **How to read these metrics** panel in **Compare**, column tooltips and the report sheet
+How to read explain every value and the thresholds in use.
 These values are for comparison only; they never change pass/fail results or the scans a decision
 strategy keeps. Folders with one setting show the same results as before, and a folder with only
 Bruker and PerkinElmer scans gives the same values as v0.7.1.
@@ -104,9 +105,9 @@ reopening extracted table scans in QC. Original input files stay in place.
 
 ## Cleanup before modelling
 
-Open **Cleanup**, the first page under **Calibration**, to create a session or reopen an
-existing version 1 session. Choose the reference workbook, spectra folder, and output folder
-in Cleanup, or reuse paths already inspected in **Modeling → Data**. New sessions read the
+Open **Cleanup** to create a session or reopen an existing version 1 session. Choose the reference
+workbook, spectra folder, and output folder, or click **Use paths from Modeling** to reuse inputs
+already inspected in **Modeling → Data**. New sessions read the
 measured spectral grid used for PLSR calibration. Existing sessions retain their saved spectra
 and review decisions.
 
@@ -115,22 +116,52 @@ workbench. Click **Use in PLSR** to load the cleaned workbook and original spect
 into **Modeling → Data**. Click **Check data** to apply the inputs and see the reviewed
 properties. Select the properties to train and choose a validation method. Exclusions apply per property and the original spectra files stay in place.
 
-## Current workflow
+## Workspace
 
-Use **Spectral QC** directly for daily scan checks. If your modeling inputs are ready,
-open **Modeling** directly.
+- **Home** opens recent projects and starts spectral QC, cleanup, modeling, or prediction.
+- **Spectral QC** takes you through **Setup**, **Samples**, **Compare**, **Export**, and
+  **Calibration**. In **Samples**, review scan scores and decisions. In **Calibration**,
+  freeze a reviewed selection for optional use in Modeling.
+- **Cleanup** runs independently for PCA, Half A, Half B, and Export.
+- **Modeling** takes you through **Data**, **Properties**, **Validation**, **Train**, and **Results**.
+- **Predict** uses **Model**, **Input and run**, and **Results**.
+- **Run History** reopens saved runs and models. Use **Run Library** for the QUANT2 archive tool.
 
-1. **Data** — choose spectra, reference workbook, and results paths, then click **Check data**.
-   New sessions start with blank paths. **Use last-used paths** restores the three previously
-   checked paths. Select a frozen QC manifest here if you want to apply it.
+### Optional projects
+
+Create or open a project on **Home**. New projects live in the system Documents folder under
+`Soil MIR Studio/Projects/<project name>/`. The project supplies these output defaults:
+
+| Task | Default project folder |
+| --- | --- |
+| Spectral QC | `Spectral_QC/` |
+| Cleanup | `Cleanup/` |
+| Modeling and Run History | `Results/` |
+| Prediction workbooks | `Results/predictions/` |
+
+Previously chosen paths and paths you enter or browse to take precedence. **Use current project
+results** jumps to the project folder for the active task in Predict or Run History. The app
+shows output locations and flags folders it cannot write to. Original spectra folders are
+read-only inputs. In Predict, choose external spectra and any measured reference workbook
+separately. Recent projects are stored locally in `~/.soil_mir_app/projects.json`, alongside
+the last-used path settings. You can close a project on **Home** and work with individual paths.
+
+### Modeling and prediction
+
+1. **Modeling → Data** — choose spectra, a reference workbook, and a results path, then click
+   **Check data**. **Use last-used paths** restores the three previously checked paths.
+   You can explicitly select a Cleanup export or frozen QC manifest here.
 2. **Properties** — use **View** to review worksheet quality and **Train** to select targets.
 3. **Validation** — choose one or more methods. New sessions start with no method selected.
 4. **Train** — review the settings or load a profile. **Check and train** checks feasibility and
    starts a background run. Review any warnings or exclusions before choosing **Continue training**.
    **Check only** stops after preflight. Cancel safely and resume incomplete runs from **Run History**.
-5. **Results** — review outer validation, predictions, model selection, and saved files.
-6. **Predict** — choose a final model directly from Run History or browse to any compatible `.joblib`, then apply it to an external OPUS / CSV / PerkinElmer .sp spectra directory in either prediction-only or external-validation mode. External validation uses the reference worksheet's exact `File Name` → `Sample` mapping, reports validation metrics, and exports a four-sheet Excel workbook.
-7. **Run History** — reopen persistent summaries and saved artifacts from earlier runs.
+5. **Results** — review outer validation, model selection, diagnostics, and exports.
+6. **Predict → Model** — select a saved model from the results library or browse to a compatible
+   `.joblib`, then preview and confirm it. In **Input and run**, select external OPUS, CSV or
+   PerkinElmer `.sp` spectra and select prediction-only or external validation. External validation
+   uses the reference worksheet's exact `File Name` → `Sample` mapping. **Results** shows the metrics
+   and offers a four-sheet Excel workbook.
 
 In every table in the app, the header row and the leading columns that name the row (such as
 Sample ID, File Name, Setting or Preprocessing, at most three) stay in view while you scroll.
@@ -161,7 +192,7 @@ Parsed OPUS and PerkinElmer .sp spectra are cached locally using file size and m
 files can therefore be reused across STC/STN analyses without bypassing any property-specific
 filtering, preprocessing, model selection, or validation.
 
-Every new model runs QUANT2 General A in the existing Run workflow. K-fold, Monte Carlo,
+Every new model runs QUANT2 General A in **Modeling → Train**. K-fold, Monte Carlo,
 LOSO, LOGO and Kennard–Stone determine the outer soil split. Each outer training set runs
 its own optimization, and the deployment model runs it again on the eligible calibration set.
 General A starts with ten intervals, compares each candidate at its PRESS-recommended rank,
@@ -202,18 +233,17 @@ After saving a manual refit in **Modeling → Results → Overview**, select the
 saved rank. The original model remains available in Results. Outer-validation metrics shown
 with a refit refer to the original validation run.
 
-In **Spectral QC → Setup**, the QC output directory is filled with the `Spectral_QC` folder
-alongside the selected spectra directory and follows it when you choose another spectra folder.
-Enter or browse for another report directory to keep it fixed; **Use suggested folder** goes back
-to following the spectra folder. In
-**Export spectra by review decision**, enter or browse for a separate export folder, or click
+Without a project, **Spectral QC → Setup** suggests a `Spectral_QC` folder alongside the selected
+spectra folder. **Use suggested folder** restores the active project's QC folder or this
+source-based suggestion. Under **Export spectra by review decision** in **Spectral QC → Export**,
+enter or browse for a separate export folder, or click
 **Use QC output directory**. **File format** copies the original files, or writes **CSV table**
 files: one per setting with the raw absorbance of the selected scans from high to low
 wavenumber, either one row per scan or one row per wavenumber, with Sample ID, File Name,
 Replicate ID, Setting and Decision. The columns are the wavenumbers most scans of that setting
 were measured at; a scan measured at slightly different wavenumbers is linearly interpolated onto
 them (empty where it was not measured) and marked in `Exported_Spectra.csv`. After a successful export to a timestamped
-folder, the export field is cleared. Select frozen QC selections in **Run → Preflight**.
+folder, the export field returns to its default. Apply a frozen QC selection in **Modeling → Data**.
 
 Outer validation splits can run in parallel using the legacy-compatible default of four shared-memory
 workers while numerical libraries inside each worker are limited to one thread. This avoids nested

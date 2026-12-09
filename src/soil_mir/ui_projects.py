@@ -1,0 +1,68 @@
+"""Session project and path defaults shared by the workflow pages."""
+from pathlib import Path
+
+import streamlit as st
+
+from soil_mir.services.projects import PROJECT_FOLDERS, check_output_directory, protect_spectra
+from soil_mir.ui_state import reset_remembered
+
+
+def project_folder(area):
+    root = st.session_state.get("soil_mir_project")
+    return str(Path(root) / PROJECT_FOLDERS[area]) if root else ""
+
+
+def known_spectra_folders():
+    state = st.session_state
+    desktop = state.get("cleanup_desktop")
+    return (
+        state.get("soil_mir_spectra_dir"),
+        state.get("rc6_value_soil_mir_spectra_input"),
+        state.get("rc6_value_qc_dir"),
+        state.get("soil_mir_predict_spectra_input"),
+        state.get("cleanup_path_drafts", {}).get("newSession", {}).get("spectra"),
+        desktop.state.get("spectra_dir") if desktop is not None else None,
+    )
+
+
+def keep_project_path(key):
+    """A typed or browsed value takes precedence over subsequent project defaults."""
+    st.session_state[f"project_default_{key}"] = None
+
+
+def apply_project_default(key, area, *, plain=False, chosen=False, suggested=None):
+    """Refresh an implicit path when the active project changes or closes."""
+    state = st.session_state
+    saved = key if plain else f"rc6_value_{key}"
+    marker = f"project_default_{key}"
+    current = state.get(saved, "")
+    previous = state.get(marker, "")
+    follows_default = previous is not None and current == previous
+    default = project_folder(area)
+    if default and suggested is not None:
+        default = suggested
+    if (chosen or follows_default) and current != default:
+        if plain:
+            state[saved] = default
+        else:
+            reset_remembered(key, default)
+        state[marker] = default
+    elif chosen:
+        state[marker] = default
+
+
+def show_output_directory(path, label, *spectra_folders, allow_missing=True):
+    """Show the effective project destination while permitting checks that do not write."""
+    if not path:
+        return False
+    active = st.session_state.get("soil_mir_project")
+    try:
+        if active:
+            st.caption(f"{label} · {Path(path).expanduser().resolve()}")
+            check_output_directory(path, *spectra_folders, allow_missing=allow_missing)
+        else:
+            protect_spectra(path, *spectra_folders)
+    except (OSError, ValueError, RuntimeError) as exc:
+        st.warning(f"{label}: {exc}")
+        return False
+    return True

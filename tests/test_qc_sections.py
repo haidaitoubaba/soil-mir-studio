@@ -175,14 +175,16 @@ def test_quick_reference_changes_review_and_saved_snapshot(tmp_path, monkeypatch
         return result
 
     monkeypatch.setattr(MemoryMediaFileStorage, "load_and_get_id", capture_file)
+    spectra = tmp_path / "spectra"
+    spectra.mkdir()
     axis = np.linspace(500., 4100., 901)
     for rep in (1, 2, 3):
         values = 1 + np.sin(axis / 170.) + rep * .001 * np.cos(axis / 70.)
-        np.savetxt(tmp_path / f"S_{rep}.csv", np.column_stack((axis, values)),
+        np.savetxt(spectra / f"S_{rep}.csv", np.column_stack((axis, values)),
                    delimiter=",", header="wavenumber_cm_1,absorbance", comments="")
     output = tmp_path / "output"
     app = AppTest.from_file(PAGE, default_timeout=30).run()
-    app.text_input(key="_rc6_value_qc_dir").set_value(str(tmp_path)).run()
+    app.text_input(key="_rc6_value_qc_dir").set_value(str(spectra)).run()
     app.text_input(key="_rc6_value_qc_output").set_value(str(output)).run()
     assert app.radio(key="_rc6_value_qc_reference_mode").value == "Replicate 1"
     button(app, "Run QC").click().run()

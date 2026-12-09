@@ -141,7 +141,7 @@ def test_fresh_and_rc4_upgrade_sessions_start_blank(tmp_path, monkeypatch):
     assert saved.read_bytes() == original
 
 
-def test_other_pages_reuse_project_paths_only_when_requested(tmp_path):
+def test_without_project_other_pages_keep_independent_paths(tmp_path):
     paths = {
         "5_Predict.py": ("_rc6_predict_path_rc6_predict_root_input",),
         "6_Run_History.py": ("_rc6_value_history_root",),
@@ -157,8 +157,7 @@ def test_other_pages_reuse_project_paths_only_when_requested(tmp_path):
         assert all(app.text_input(key=field).value == "" for field in fields)
         if page == "5_Predict.py":
             key = "rc6_predict_root_input"
-            app.button(key=f"project_results_{key}").click().run()
-            assert app.text_input(key=f"_rc6_predict_path_{key}").value == str(tmp_path)
+            assert app.button(key=f"project_results_{key}").disabled
             run, _ = create_run(tmp_path, "calibration", "TC")
             model = run / "model.joblib"
             app.session_state["soil_mir_predict_model_input"] = str(model)
@@ -168,11 +167,9 @@ def test_other_pages_reuse_project_paths_only_when_requested(tmp_path):
             assert all(not app.text_input(key=f"_rc6_predict_path_{key}").value for key in keys)
             key = "soil_mir_predict_output_input"
             assert app.text_input(key=f"_rc6_predict_path_{key}").value == ""
-            app.button(key=f"project_results_{key}").click().run()
-            assert app.text_input(key=f"_rc6_predict_path_{key}").value == str(tmp_path)
+            assert app.button(key=f"project_results_{key}").disabled
         elif page == "6_Run_History.py":
-            app.button(key="history_use_project_results").click().run()
-            assert app.text_input(key="_rc6_value_history_root").value == str(tmp_path)
+            assert app.button(key="history_use_project_results").disabled
         else:
             app.button(key="rc7_qc_linked").click().run()
             assert app.session_state["rc7_qc_source_mode"] == "linked"

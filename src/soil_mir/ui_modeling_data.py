@@ -32,6 +32,10 @@ from soil_mir.services.acceptance import (
     run_data_acceptance,
 )
 from soil_mir.services import local_paths
+from soil_mir.services.projects import protect_spectra
+from soil_mir.ui_projects import (
+    apply_project_default, keep_project_path, known_spectra_folders, show_output_directory,
+)
 
 
 def source_identity(spectra, reference, output):
@@ -74,6 +78,8 @@ def render_data():
         ):
             if value := preferences.get(saved_key):
                 reset_remembered(widget_key, value)
+                if saved_key == "output_dir":
+                    keep_project_path(widget_key)
                 path = Path(value).expanduser()
                 if not (path.is_file() if is_file else path.is_dir()):
                     missing.append(label)
@@ -107,6 +113,7 @@ def render_data():
                 reset_remembered("soil_mir_spectra_input", str(detected_layout.spectra_dir))
                 reset_remembered("soil_mir_reference_input", str(detected_layout.reference_excel))
                 reset_remembered("soil_mir_output_input", str(detected_layout.output_dir))
+                keep_project_path("soil_mir_output_input")
                 st.rerun()
 
     st.caption(
@@ -176,13 +183,17 @@ def render_data():
         else:
             if selected is not None:
                 reset_remembered("soil_mir_output_input", str(selected))
+                keep_project_path("soil_mir_output_input")
+    apply_project_default("soil_mir_output_input", "results")
     with output_path_col:
         output_text = remember_widget(
             st, "text_input", "Results directory",
             key="soil_mir_output_input",
+            on_change=lambda: keep_project_path("soil_mir_output_input"),
             placeholder="/path/to/soil_mir_results",
         ).strip()
 
+    output_ready = show_output_directory(output_text, "Modeling results", *known_spectra_folders())
     transfer = st.session_state.get("cleanup_handoff")
     from_cleanup = (
         transfer is not None
@@ -199,6 +210,7 @@ def render_data():
         "Check data",
         type="primary",
         use_container_width=False,
+        disabled=bool(output_text and not output_ready),
     ):
         if (
             not spectra_text
@@ -230,6 +242,7 @@ def render_data():
             metadata = load_property_metadata(reference_path)
             source = "results"
             output_path = Path(output_text).expanduser()
+            protect_spectra(output_path / ".soil_mir_cache", *known_spectra_folders())
             check_results_folder(output_path)
             source = "preflight"
             identity = source_identity(spectra_path, reference_path, output_path)
@@ -288,6 +301,7 @@ def render_data():
             st.session_state[
                 "soil_mir_output_dir"
             ] = str(output_path)
+            keep_project_path("soil_mir_output_input")
             st.session_state[
                 "soil_mir_properties"
             ] = properties

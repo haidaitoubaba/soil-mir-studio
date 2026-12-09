@@ -11,7 +11,10 @@ import pandas as pd
 import streamlit as st
 from soil_mir.ui_tables import edit_table, show_table
 
-from soil_mir.ui_qc_setup import render_setup
+from soil_mir.ui_projects import (
+    apply_project_default, keep_project_path, known_spectra_folders, show_output_directory,
+)
+from soil_mir.ui_qc_setup import qc_output_default, render_setup
 from soil_mir.ui_qc_source import (
     canonical_directory, effective_directory, guard_source, invalidate_source, source_mode,
 )
@@ -853,6 +856,8 @@ else:
         st.stop()
     config, criteria, output = context
     directory, inventory, _, batch_label, *_ = config
+    qc_output_default(state, directory)
+    output = state.get("rc6_value_qc_output", output).strip()
     try:
         if canonical_directory(directory) != canonical_directory(current_directory):
             invalidate_source(state, "The spectral source changed.")
@@ -924,6 +929,9 @@ tables = st.session_state.rc6_qc_tables
 if section == "Setup":
     st.success("QC results are current. Open Samples to review them.")
     st.stop()
+output_ready = (show_output_directory(output, "QC reports and snapshots", directory,
+                                      *known_spectra_folders())
+                if section in ("Export", "Calibration") else bool(output))
 if not output and section == "Calibration":
     st.warning("Choose a QC output directory in Setup.")
     st.stop()
@@ -1242,7 +1250,7 @@ elif section == "Export":
                            file_name=f"Rescan_List_{timestamp}.csv", mime="text/csv")
     if not output:
         st.info("Choose a QC output directory in Setup to save reports and snapshots.")
-    if st.button("Save Excel QC report", disabled=not output):
+    if st.button("Save Excel QC report", disabled=not output_ready):
         try:
             folder = Path(output).expanduser()
             folder.mkdir(parents=True, exist_ok=True)
@@ -1304,7 +1312,7 @@ elif section == "Export":
         state.pop("qc_snapshot_signature", None)
         state.pop("qc_snapshot_payload", None)
 
-    if st.button("Save review snapshot", disabled=not output):
+    if st.button("Save review snapshot", disabled=not output_ready):
         try:
             folder = Path(output).expanduser() / f"QC_{timestamp}"
             folder.mkdir(parents=True, exist_ok=False)
@@ -1350,12 +1358,18 @@ elif section == "Export":
                              prompt="Choose a parent folder for this export")
     if selected is not None:
         reset_remembered("qc_export_parent", str(selected))
+        keep_project_path("qc_export_parent")
     if reset_col.button("Use QC output directory", key="qc_default_export", disabled=not output,
                         wrap=True):
         reset_remembered("qc_export_parent", output)
+        keep_project_path("qc_export_parent")
+    apply_project_default("qc_export_parent", "qc", suggested=output)
     export_parent = remember_widget(
         destination_col, "text_input", "Export folder", key="qc_export_parent",
+        on_change=lambda: keep_project_path("qc_export_parent"),
     ).strip()
+    export_ready = show_output_directory(export_parent, "Spectra export", directory,
+                                         *known_spectra_folders())
     try:
         export_rows = decision_export_rows(
             tables["File QC"], st.session_state.qc_reviews, export_choices
@@ -1363,7 +1377,7 @@ elif section == "Export":
         count = len(export_rows)
         st.write(f"{count} {'spectrum' if count == 1 else 'spectra'} selected for "
                  f"{'copying' if file_format == ORIGINAL_FILES else 'the CSV tables'}.")
-        if st.button("Export selected spectra", disabled=not export_rows or not export_parent):
+        if st.button("Export selected spectra", disabled=not export_rows or not export_ready):
             try:
                 target, count = export_decision_spectra(
                     data, tables, st.session_state.qc_reviews, export_choices,
@@ -1372,6 +1386,7 @@ elif section == "Export":
                 )
                 st.session_state.qc_export_folder = str(target)
                 reset_remembered("qc_export_parent", "")
+                state.pop("project_default_qc_export_parent", None)
                 state.qc_export_notice = f"Exported {count} spectra to {target}"
                 st.rerun()
             except (OSError, ValueError) as exc:
@@ -1447,7 +1462,7 @@ elif section == "Calibration":
             f"_{min_retained}_{allow_single}" + (f"_{setting}" if settings else ""),
     )
     if st.button("Freeze reviewed spectra for calibration",
-                 disabled=not confirmed or (bool(settings) and setting is None)):
+                 disabled=not output_ready or not confirmed or (bool(settings) and setting is None)):
         try:
             cross_batch, full_tables = comparison_data(data, criteria, tables)
             payload = build_manifest(

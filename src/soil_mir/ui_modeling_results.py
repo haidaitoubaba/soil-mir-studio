@@ -24,7 +24,9 @@ from soil_mir.plotting import (
 from soil_mir.general_a_settings import GENERAL_A_METHODS, is_general_a_version, method_option_label
 from soil_mir.reporting import read_run_manifest
 from soil_mir.services.model_catalog import catalog_options, list_model_catalog
+from soil_mir.services.projects import protect_spectra
 from soil_mir.ui_models import use_in_predict
+from soil_mir.ui_projects import known_spectra_folders, show_output_directory
 from soil_mir.regions import (
     build_tolerance_comparison,
 )
@@ -64,6 +66,8 @@ def render_results():
         if alias_error:
             st.warning(f"Run display name unavailable: {alias_error}")
         st.success(f"Saved locally: {last_run}")
+        refit_ready = show_output_directory(last_run, "Run artifacts", *known_spectra_folders(),
+                                            allow_missing=False)
 
     run_key = hashlib.sha256(str(last_run or "session").encode()).hexdigest()[:16]
     property_options = list(dict.fromkeys(item["property"] for item in results.values()))
@@ -320,7 +324,8 @@ def render_results():
                             "Calibration scans to exclude (optional, one ID per line)"
                         )
                         reason = st.text_input("Adjustment note")
-                        submitted = st.form_submit_button("Fit and save final model")
+                        submitted = st.form_submit_button("Fit and save final model",
+                                                          disabled=not refit_ready)
                     if submitted:
                         try:
                             pairs = [
@@ -332,6 +337,11 @@ def render_results():
                                 raise ValueError(
                                     "Each spectral region needs a high and a low wavenumber."
                                 )
+                            config = load_run_config(last_run)
+                            sources = (*known_spectra_folders(), config.get("spectra_dir"))
+                            protect_spectra(last_run, *sources)
+                            cache = Path(config.get("output_dir") or Path(last_run).parent)
+                            protect_spectra(cache / ".soil_mir_cache", *sources)
                             refit = refit_saved_run_rank(
                                 last_run,
                                 property_name=selected_property,

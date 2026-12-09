@@ -115,6 +115,8 @@ class Workbench {
       anchor.click();
     });
     for (const id of ["clear-plot", "clear-table"]) click(id, () => this.toggleSelection([], true));
+    click("select-table-all", () => this.toggleSelection(this.visible.map(row => row.file), true));
+    click("unselect-table-all", () => this.toggleSelection([], true));
     this.el("filter").oninput = () => this.refreshView();
     click("reset-filters", () => {
       this.el("filter").value = "";
@@ -216,7 +218,8 @@ class Workbench {
     if (!this.data) {
       const {newSession = {}, autoOutput = "", dialogs = {}} = data.pathDrafts ?? {};
       for (const field of this.newSession.fields) this.el("new-" + field).value = newSession[field] ?? "";
-      this.el("auto-output").value = autoOutput;
+      this.el("new-output").value ||= data.projectOutput;
+      this.el("auto-output").value = autoOutput || data.projectOutput;
       this.sessionPaths = new Map(Object.entries(dialogs));
     }
     const switchingSession = this.openRevision !== data.openRevision;
@@ -255,10 +258,16 @@ class Workbench {
   }
 
   savePathDrafts() {
-    if (this.sessionAction) this.sessionPaths.set(this.sessionAction, this.el("session-path").value.trim());
+    if (this.sessionAction) {
+      const path = this.el("session-path").value.trim();
+      this.sessionPaths.set(this.sessionAction, path === this.sessionProjectPath ? "" : path);
+    }
+    const newSession = this.newSession.paths();
+    const autoOutput = this.el("auto-output").value.trim();
+    if (newSession.output === this.data.projectOutput) newSession.output = "";
     this.setStateValue("paths", {
-      newSession: this.newSession.paths(),
-      autoOutput: this.el("auto-output").value.trim(),
+      newSession,
+      autoOutput: autoOutput === this.data.projectOutput ? "" : autoOutput,
       dialogs: Object.fromEntries(this.sessionPaths),
     });
   }
@@ -394,8 +403,9 @@ class Workbench {
     const [title, help, path, button] = options[kind];
     this.el("session-dialog-title").textContent = title;
     this.el("session-dialog-help").textContent = help;
-    this.el("session-path").value = this.sessionPaths.get(kind) ?? "";
-    this.sessionSuggestedPath = path ?? "";
+    this.sessionProjectPath = this.data.projectDialogs?.[kind] ?? "";
+    this.el("session-path").value = this.sessionPaths.get(kind) || this.sessionProjectPath;
+    this.sessionSuggestedPath = this.sessionProjectPath || path || "";
     this.el("session-suggested-path").hidden = !this.sessionSuggestedPath;
     this.setSessionPickerState(false);
     this.el("session-dialog-action").textContent = button;
@@ -693,6 +703,10 @@ class Workbench {
   renderSelection() {
     const full = this.tab === "full";
     const count = this.selected.size;
+    this.el("select-table-all").hidden = full;
+    this.el("unselect-table-all").hidden = full;
+    this.el("select-table-all").disabled = count === this.visible.length;
+    this.el("unselect-table-all").disabled = count === 0;
     const rows = !full ? this.affected() : [];
     const sampleCount = new Set(rows.map(row => row.sample)).size;
     this.el("selection-count").textContent = full ? "Full dataset is read-only."

@@ -7,6 +7,7 @@ from soil_mir.ui_modeling_config import (
 from soil_mir.ui_modeling_data import render_data, render_properties
 from soil_mir.ui_modeling_results import render_results
 from soil_mir.ui_modeling_train import render_active_validation, render_outcome, render_preflight
+from soil_mir.ui_projects import known_spectra_folders, show_output_directory
 from soil_mir.ui_state import request_section, section_navigation
 
 
@@ -33,6 +34,8 @@ elif section == "Validation":
             request_section("modeling", "Train")
             st.rerun()
 elif section == "Train":
+    if output := state.get("soil_mir_output_dir"):
+        show_output_directory(output, "Training results", *known_spectra_folders())
     if active:
         render_active_validation()
     else:

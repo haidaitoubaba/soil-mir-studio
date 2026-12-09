@@ -20,8 +20,13 @@ from soil_mir.services.qc_manifest import (
     tag_candidates,
 )
 from soil_mir.services.spectral_qc import file_inventory, prepare_review_batch
+from soil_mir.services.projects import protect_spectra
 from soil_mir.setting_tags import setting_label, setting_sort_key
 from soil_mir.ui_navigation import tile_button
+from soil_mir.ui_projects import (
+    apply_project_default, keep_project_path, known_spectra_folders, project_folder,
+    show_output_directory,
+)
 from soil_mir.ui_qc_source import (
     applied_directory, choose_source, completed_batch, default_qc_output,
     follow_suggested_output, guard_source, invalidate_source, source_mode,
@@ -107,6 +112,21 @@ def setting_tag_choices(tags: dict[str, int], pattern: str) -> tuple[str, ...]:
     return tuple(disabled)
 
 
+def qc_output_default(state, directory, *, reset=False):
+    project = project_folder("qc")
+    suggested = project or default_qc_output(directory)
+    if project and state.get("rc6_value_qc_output") == state.get("rc7_qc_output_suggested"):
+        if "project_default_qc_output" not in state:
+            reset_remembered("qc_output", "")
+    apply_project_default("qc_output", "qc", chosen=reset and bool(project))
+    if not project:
+        if reset:
+            reset_remembered("qc_output", "")
+            state.pop("project_default_qc_output", None)
+        follow_suggested_output(state, suggested)
+    return suggested
+
+
 def render_setup():
     # An invalid draft must not leave a previously valid setup masquerading as current.
     st.session_state.pop("rc6_qc_setup", None)
@@ -114,7 +134,7 @@ def render_setup():
     state = st.session_state
     a, b = st.columns(2)
     mode = source_mode(state)
-    tile_button(a, "Use current project spectra", "link", key="rc7_qc_linked",
+    tile_button(a, "Use Modeling spectra", "link", key="rc7_qc_linked",
                 selected=mode == "linked", on_click=choose_source, args=(state, "linked"))
     tile_button(b, "Independent", "folder_open", key="rc7_qc_independent",
                 selected=mode == "independent", on_click=choose_source, args=(state, "independent"))
@@ -156,18 +176,22 @@ def render_setup():
                              prompt="Choose the QC output directory")
     if selected is not None:
         reset_remembered("qc_output", str(selected))
-    suggested = default_qc_output(directory.strip())
+        keep_project_path("qc_output")
+    suggested = qc_output_default(state, directory.strip())
     if reset_col.button("Use suggested folder", key="qc_default_output",
                         disabled=not suggested, help=suggested or None, wrap=True):
-        reset_remembered("qc_output", "")
-    follow_suggested_output(state, suggested)
+        qc_output_default(state, directory.strip(), reset=True)
     output = remember_widget(
         text_col, "text_input", "QC output directory", key="qc_output",
-        help="Where QC reports and calibration manifests are saved. It follows the spectra "
-             "folder until you choose or type another folder.",
+        on_change=lambda: keep_project_path("qc_output"),
+        help="QC reports and calibration manifests go to the project folder or a suggested "
+             "folder next to the spectra. You can choose another folder.",
     ).strip()
     if output:
-        st.code(output, language=None, wrap_lines=True)
+        if not project_folder("qc"):
+            st.code(output, language=None, wrap_lines=True)
+        show_output_directory(output, "QC reports and snapshots", directory,
+                              *known_spectra_folders())
     batch_label = remember_widget(st, "text_input", "Lab / instrument / batch label (optional)",
                                   key="qc_batch_label")
     grouping = st.container()
@@ -516,10 +540,12 @@ def render_setup():
     if st.button("Run QC", type="primary", disabled=not groups):
         progress = st.progress(0., text="Reading spectra")
         try:
+            cache_root = Path.home() / ".soil_mir_app" / "qc_cache"
+            protect_spectra(cache_root, directory, *known_spectra_folders())
             data = prepare_review_batch(
                 directory, pattern=pattern, batch_label=batch_label, expected=expected,
                 lower=lower, upper=upper, exclude_co2=exclude_co2, regions=regions,
-                cache_root=Path.home() / ".soil_mir_app" / "qc_cache",
+                cache_root=cache_root,
                 progress=lambda fraction, message: progress.progress(fraction, text=message),
                 mapping=mapping, range_mode=range_mode, expected_overrides=overrides,
                 laboratory=laboratory, instrument_expected=instrument_expected,

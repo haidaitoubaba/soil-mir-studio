@@ -16,7 +16,12 @@ from soil_mir.io.scan_sources import reference_keys
 from soil_mir.io.spectra import list_spectrum_names, source_path
 from soil_mir.methods import validation_method_label
 from soil_mir.services.model_catalog import NOT_RECORDED, list_model_catalog, model_file_identity
+from soil_mir.services.projects import protect_spectra
 from soil_mir.ui_models import render_model_preview
+from soil_mir.ui_projects import (
+    apply_project_default, keep_project_path, known_spectra_folders, project_folder,
+    show_output_directory,
+)
 from soil_mir.general_a_settings import is_general_a_version
 from soil_mir.ui_state import remember_widget, request_section, reset_remembered, section_navigation
 
@@ -123,18 +128,22 @@ def catalog_label(entry):
     ))
 
 
-def path_widget(label, key, *, kind, prompt, placeholder, reuse_project_results=False):
-    if reuse_project_results:
-        project_results = state.get("soil_mir_output_dir", "")
+def path_widget(label, key, *, kind, prompt, placeholder, project_area=None):
+    if project_area:
+        project_results = project_folder(project_area)
         if st.button("Use current project results", key=f"project_results_{key}",
                      disabled=not project_results):
-            state[key] = project_results
+            apply_project_default(key, project_area, plain=True, chosen=True)
+        else:
+            apply_project_default(key, project_area, plain=True)
     text_col, browse_col = st.columns([5, 1], vertical_alignment="bottom")
     if browse_col.button("Browse…", key=f"browse_{key}", use_container_width=True):
         try:
             path = choose_local_path(kind, prompt=prompt)
             if path is not None:
                 state[key] = str(path)
+                if project_area:
+                    keep_project_path(key)
         except Exception as exc:
             st.error(str(exc))
     widget = f"_rc6_predict_path_{key}"
@@ -143,6 +152,8 @@ def path_widget(label, key, *, kind, prompt, placeholder, reuse_project_results=
 
     def store():
         state[key] = state[widget]
+        if project_area:
+            keep_project_path(key)
 
     result = text_col.text_input(label, key=widget, placeholder=placeholder, on_change=store)
     state[key] = result
@@ -192,7 +203,7 @@ if section == "Model":
         root_text = path_widget(
             "Model library / Results directory", "rc6_predict_root_input",
             kind="directory", prompt="Choose model library", placeholder="/path/to/results",
-            reuse_project_results=True,
+            project_area="results",
         )
         try:
             root = str(Path(root_text).expanduser().resolve()) if root_text.strip() else ""
@@ -403,7 +414,7 @@ if section == "Input and run":
         "Prediction results directory", "soil_mir_predict_output_input",
         kind="directory", prompt="Choose prediction results folder",
         placeholder="/path/to/results",
-        reuse_project_results=True,
+        project_area="predictions",
     )
 else:
     (
@@ -411,6 +422,26 @@ else:
     ) = state.get("rc6_predict_inputs", ("", "External validation", "", "", None, None, None))
     limits = state.get("rc6_predict_limits", ("Automatic", 0.25, 10.0))
     output_dir = state.get("soil_mir_predict_output_input", "")
+
+output_ready = False
+cache_root = Path.home() / ".soil_mir_app" / "prediction_cache"
+if section == "Input and run" and output_dir.strip():
+    try:
+        output_root = Path(output_dir).expanduser()
+        project_predictions = project_folder("predictions")
+        use_project_leaf = (
+            project_predictions and output_root.resolve() == Path(project_predictions).resolve()
+        )
+    except (OSError, ValueError, RuntimeError):
+        st.warning("Choose a valid prediction results folder.")
+    else:
+        prediction_folder = output_root if use_project_leaf else output_root / "predictions"
+        cache_parent = output_root.parent if use_project_leaf else output_root
+        proposed_cache = cache_parent / ".soil_mir_cache"
+        sources = known_spectra_folders()
+        output_ready = show_output_directory(prediction_folder, "Prediction workbooks", *sources)
+        if output_ready and show_output_directory(proposed_cache, "Prediction cache", *sources):
+            cache_root = proposed_cache
 
 
 def input_identity():
@@ -521,7 +552,7 @@ if section == "Input and run":
     ))
     run_col, check_col = st.columns(2)
     run = run_col.button("Run prediction", type="primary",
-                         disabled=not config_id or not output_dir.strip() or blocked)
+                         disabled=not config_id or not output_ready or blocked)
     check = check_col.button("Check only", disabled=not config_id)
 
 if check or run:
@@ -534,9 +565,7 @@ if check or run:
         if check:
             invalidate_compatibility()
             confirmed_signature = None
-        output_root = Path(output_dir).expanduser() if output_dir.strip() else None
-        cache_root = (output_root / ".soil_mir_cache" if output_root is not None
-                      else Path.home() / ".soil_mir_app" / "prediction_cache")
+        protect_spectra(cache_root, *known_spectra_folders())
         if run:
             try:
                 output_root.mkdir(parents=True, exist_ok=True)
@@ -565,8 +594,9 @@ if check or run:
             bundle = result["bundle"]
             property_name = str(bundle.get("property_name", "prediction"))
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-            workbook_path = (output_root / "predictions"
-                             / f"{timestamp}_{_safe_name(property_name)}_predictions.xlsx")
+            workbook_path = prediction_folder / (
+                f"{timestamp}_{_safe_name(property_name)}_predictions.xlsx"
+            )
             try:
                 save_prediction_results(
                     result["file_predictions"], result["sample_predictions"], result["metrics"],

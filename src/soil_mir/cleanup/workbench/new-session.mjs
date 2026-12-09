@@ -19,7 +19,9 @@ class NewSession {
     this.el("new-use-project-paths").onclick = () => {
       const paths = workbench.data.currentProjectPaths;
       if (!paths || this.pending) return;
-      for (const field of this.fields) this.el("new-" + field).value = paths[field];
+      for (const field of this.fields) {
+        if (field !== "output" || !workbench.data.projectOutput) this.el("new-" + field).value = paths[field];
+      }
       this.invalidatePreview();
       workbench.savePathDrafts();
     };
