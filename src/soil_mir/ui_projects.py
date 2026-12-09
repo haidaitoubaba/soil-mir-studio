@@ -66,14 +66,16 @@ def current_results_button(key, area, *, button_key, plain=False):
         apply_project_default(key, area, plain=plain, chosen=chosen)
 
 
-def show_output_directory(path, label, *spectra_folders, allow_missing=True):
-    """Show the effective project destination while permitting checks that do not write."""
-    if not path or not st.session_state.get("soil_mir_project"):
-        return bool(path)
+def show_output_directory(path, label, *spectra_folders, allow_missing=True, validate=True):
+    """Show the effective destination and apply the existing project checks when requested."""
+    if not path:
+        return False
+    check = validate and bool(st.session_state.get("soil_mir_project"))
     try:
         st.caption(f"{label} · {Path(path).expanduser().resolve()}")
-        check_output_directory(path, *spectra_folders, allow_missing=allow_missing)
+        if check:
+            check_output_directory(path, *spectra_folders, allow_missing=allow_missing)
     except (OSError, ValueError, RuntimeError) as exc:
         st.warning(f"{label}: {exc}")
-        return False
+        return not check
     return True

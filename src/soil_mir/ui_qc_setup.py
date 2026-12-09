@@ -194,12 +194,7 @@ def render_setup():
         on_change=lambda: keep_project_path("qc_output"),
         help=help_text,
     ).strip()
-    if output:
-        if project:
-            show_output_directory(output, "QC reports and snapshots", directory,
-                                  *known_spectra_folders())
-        else:
-            st.code(output, language=None, wrap_lines=True)
+    show_output_directory(output, "QC reports and snapshots", directory, *known_spectra_folders())
     batch_label = remember_widget(st, "text_input", "Lab / instrument / batch label (optional)",
                                   key="qc_batch_label")
     grouping = st.container()

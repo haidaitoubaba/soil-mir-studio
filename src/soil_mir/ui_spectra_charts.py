@@ -241,16 +241,23 @@ def cross_setting_figure(
 
 def sample_figure(
     overlay: pd.DataFrame, difference: pd.DataFrame | None, method: str, unit: str,
-    filenames: list[str], suspect: str | None, *, dark: bool,
+    filenames: list[str], selected: str | None, *, dark: bool, reference: str | None = None,
 ) -> go.Figure:
     fig = _spectra_figure(f"Spectral overlay — {method}", f"Pairwise difference — {method}",
                           difference, unit, "File")
     colors = {name: TABLEAU_10[i % len(TABLEAU_10)] for i, name in enumerate(filenames)}
     colors[SAMPLE_AVERAGE] = "#E4ECE8" if dark else "#263238"
+    roles = {
+        (True, True): ("selected / reference", 3, "dash", 1),
+        (True, False): ("selected", 3, "solid", 1),
+        (False, True): ("reference", 2, "dash", 1),
+        (False, False): ("other", 1, "solid", 0.5),
+    }
     for name, points in overlay.groupby("File", sort=False):
+        role, width, dash, opacity = roles[name == selected, name == reference]
         fig.add_trace(_spectrum(
-            points, name, colors[name], dash="dash" if name == SAMPLE_AVERAGE else "solid",
-            width=3 if name == suspect else 1.5, name=name, legend="legend", showlegend=True,
+            points, name, colors[name], dash=dash, width=width, opacity=opacity,
+            name=f"{name} ({role})", legend="legend", showlegend=True,
         ), row=1, col=1)
     if difference is not None and not difference.empty:
         fig.update_layout(legend2=dict(title_text="Difference", orientation="h",
