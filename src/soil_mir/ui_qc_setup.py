@@ -142,6 +142,11 @@ def render_setup():
                                     key="qc_dir")
         if directory.strip():
             state.rc7_qc_source_mode = "independent"
+    source_summary = st.empty()
+    if directory.strip():
+        source_path = Path(directory.strip()).expanduser()
+        folder_name = source_path.name or source_path.anchor
+        source_summary.caption(f"Selected folder · {folder_name}")
     stale = guard_source(state, directory)
     if stale:
         st.warning(f"{stale} Run QC again before reviewing, exporting or freezing.")
@@ -368,19 +373,22 @@ def render_setup():
                                                      disabled_tags=disabled_tags)
         scope = hashlib.sha256(repr((directory, inventory, pattern, mapping,
                                      disabled_tags)).encode()).hexdigest()
-        with grouping:
-            physical = {scans[0].sample for scans in groups.values()}
-            settings = {
-                setting_label(scan_instrument(scan.filename), scan.tag)
-                for scans in groups.values() for scan in scans
-            }
-            st.subheader("Detected groups")
-            st.write(f"{len(physical)} samples · {len(settings)} instrument settings · "
-                     f"{len(names)} scans")
-            count_mode = remember_widget(
-                st, "selectbox", "Replicate plan", key="qc_count_mode",
-                options=["Batch default with sample exceptions", "Planned count unknown"],
-            )
+        physical = {scans[0].sample for scans in groups.values()}
+        settings = {
+            setting_label(scan_instrument(scan.filename), scan.tag)
+            for scans in groups.values() for scan in scans
+        }
+        sample_label = "sample" if len(physical) == 1 else "samples"
+        setting_label_text = "instrument setting" if len(settings) == 1 else "instrument settings"
+        scan_label = "scan" if len(names) == 1 else "scans"
+        source_summary.caption(
+            f"Selected folder · {folder_name} · {len(physical)} {sample_label} · "
+            f"{len(settings)} {setting_label_text} · {len(names)} {scan_label}"
+        )
+        count_mode = remember_widget(
+            grouping, "selectbox", "Replicate plan", key="qc_count_mode",
+            options=["Batch default with sample exceptions", "Planned count unknown"],
+        )
         expected, instrument_expected = None, None
         if count_mode != "Planned count unknown":
             guesses = detect_expected(groups)

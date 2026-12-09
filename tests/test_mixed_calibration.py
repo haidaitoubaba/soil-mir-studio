@@ -224,7 +224,9 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
     assert app.radio(key=INSTRUMENT_RADIO).options == INSTRUMENTS
     assert app.radio(key=INSTRUMENT_RADIO).value is None
     assert any(item.value == "Choose the setting for calibration." for item in app.info)
-    assert any("Retained: 8; excluded: 0; pending: 0" in item.value for item in app.markdown)
+    assert "Scans to retain: 8 · Scans to exclude: 0 · Scans to resolve before freezing: 0" in {
+        item.value for item in app.markdown
+    }
     confirm().check().run()
     assert app.radio(key=INSTRUMENT_RADIO).value is None and button(app, FREEZE).disabled
     for instrument in INSTRUMENTS:
@@ -234,7 +236,7 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
         assert button(app, FREEZE).disabled and not confirm().value
         chosen = sorted(name for name in raw if scan_instrument(name) == instrument)
         omitted = len(raw) - len(chosen)
-        assert any(f"not included (other settings): {omitted}" in item.value
+        assert any(f"Scans outside selected setting: {omitted}" in item.value
                    for item in app.markdown)
         confirm().check().run()
         button(app, FREEZE).click().run()

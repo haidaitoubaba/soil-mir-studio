@@ -1,4 +1,5 @@
 from contextlib import ExitStack
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -41,6 +42,36 @@ def save_decision(app, decision, reason):
     next(field for field in app.text_area if field.label == "Reason (optional)").set_value(reason)
     button(app, "Save review decision").click().run()
     assert not app.exception and not app.error
+
+
+def test_review_and_calibration_counts_distinguish_suggested_and_saved(workbench):
+    app = workbench
+    assert any(
+        c.value == "Selected folder · scans · 2 samples · 1 instrument setting · 6 scans"
+        for c in app.caption
+    )
+    run_qc(app)
+    batch, = [block for block in app.expander if block.label == "Batch review decisions"]
+    assert not batch.proto.expanded
+    assert {metric.label: metric.value for metric in batch.metric} == {
+        "Scans pending review": "6", "Saved: Keep": "0", "Saved: Exclude": "0",
+        "Saved: Rescan required": "0",
+    }
+
+    section(app, "Export")
+    preview, = [node for node in app.dataframe if (node.key or "").startswith("qc_table_agreed_")]
+    columns = json.loads(preview.proto.columns)
+    assert columns["Recommended decision"]["label"] == "Suggested decision"
+    assert columns["Manual decision"]["label"] == "Saved decision"
+    assert preview.value["Recommended decision"].eq("Keep").all()
+    assert preview.value["Manual decision"].eq("Pending review").all()
+    assert not app.session_state["qc_reviews"]
+
+    section(app, "Calibration")
+    assert "Scans to retain: 6 · Scans to exclude: 0 · Scans to resolve before freezing: 0" in {
+        line.value for line in app.markdown
+    }
+    assert not app.session_state["qc_reviews"]
 
 
 def test_review_actions_preserve_scope_reasons_and_revision(workbench):

@@ -136,9 +136,11 @@ def bulk_selection_buttons(key, checkbox_keys=(), *, options=()):
         else:
             reset_remembered(key, list(options) if selected else [])
 
-    left, right = st.columns(2)
-    left.button("Select all", key=f"{key}_select_all", on_click=select_all, args=(True,))
-    right.button("Unselect all", key=f"{key}_unselect_all", on_click=select_all, args=(False,))
+    with st.container(horizontal=True, gap="small"):
+        st.button("Select all", key=f"{key}_select_all", on_click=select_all, args=(True,),
+                  wrap=True)
+        st.button("Unselect all", key=f"{key}_unselect_all", on_click=select_all, args=(False,),
+                  wrap=True)
 
 
 def qc_multiselect(label, *, key, options, **kwargs):

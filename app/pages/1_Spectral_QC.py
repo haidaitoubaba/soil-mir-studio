@@ -140,8 +140,9 @@ def review_editor(frame, key, file_table):
             disabled=[c for c in frame.columns if c not in ("Manual decision", "Manual reason")],
             column_config={
                 **score_format(frame),
+                "Recommended decision": st.column_config.TextColumn("Suggested decision"),
                 "Manual decision": st.column_config.SelectboxColumn(
-                    "Manual decision", options=list(DECISION_ORDER), required=True
+                    "Saved decision", options=list(DECISION_ORDER), required=True
                 ),
                 "Manual reason": st.column_config.TextColumn("Reason (optional)"),
             },
@@ -629,11 +630,12 @@ def advance_sample(sample):
 @st.fragment
 def sample_workbench(data, criteria, tables, queue_rows):
     check_sample_source(data)
-    queue, detail = st.columns([1, 2.6], gap="large")
+    queue, detail = st.columns([1, 2], gap="medium")
     summary = tables["Sample QC"]
     file_table = tables["File QC"]
     with queue:
         st.subheader("Sample queue")
+        picker = st.container()
         statuses = qc_multiselect(
             "Show sample statuses", key="qc_status_filter",
             options=SAMPLE_STATUSES, default=SAMPLE_STATUSES,
@@ -658,7 +660,7 @@ def sample_workbench(data, criteria, tables, queue_rows):
         if not options:
             st.info("No samples match these filters.")
             return
-        sample = remember_widget(st, "selectbox", "Sample ID", key="qc_sample", options=options)
+        sample = remember_widget(picker, "selectbox", "Sample ID", key="qc_sample", options=options)
         show_table(queued, hide_index=True, height=220)
     with detail:
         scans = data.groups[sample]
@@ -670,20 +672,21 @@ def sample_workbench(data, criteria, tables, queue_rows):
         filenames = [scan.filename for scan in scans]
         file_rows = file_table.loc[file_table["Sample ID"] == sample]
         sample_row = summary.loc[summary["Sample ID"] == sample].iloc[0]
-        apply_col, undo_col, next_col = st.columns([1.5, 1.3, 1])
         actionable = (
             file_rows["Recommended decision"].isin(["Keep", "Rescan required"])
             & file_rows["Decision source"].eq("Not reviewed")
         ).any()
-        if apply_col.button("Apply recommendations for this group", disabled=not actionable):
-            apply_recommendations({"File QC": file_rows})
-        if undo_col.button("Undo last review change",
-                           disabled=not st.session_state.get("qc_review_history")):
-            undo_review()
         index = options.index(sample)
         next_sample = options[min(index + 1, len(options) - 1)]
-        next_col.button("Next sample", disabled=sample == next_sample,
-                        on_click=advance_sample, args=(next_sample,))
+        with st.container(horizontal=True, gap="small"):
+            if st.button("Apply recommendations for this group", disabled=not actionable,
+                         wrap=True):
+                apply_recommendations({"File QC": file_rows})
+            if st.button("Undo last review change", wrap=True,
+                         disabled=not st.session_state.get("qc_review_history")):
+                undo_review()
+            st.button("Next sample", disabled=sample == next_sample,
+                      on_click=advance_sample, args=(next_sample,), wrap=True)
         sample_evidence(data, criteria, tables, sample, sample_row, filenames)
         sample_review(criteria, sample, file_rows, filenames)
 
@@ -692,25 +695,25 @@ def batch_review(data, criteria, tables):
     file_table = tables["File QC"]
     strategy = criteria.decision_strategy
     comparison_method = criteria.comparison_method
-    st.subheader("Batch review decisions")
     st.caption("Scope: scans in this batch.")
     cols = st.columns(4)
     for col, choice in zip(cols, DECISION_ORDER):
-        col.metric(choice, int((file_table["Manual decision"] == choice).sum()))
-    show_table(file_table["Recommended decision"].value_counts().rename("Recommended files"))
+        label = "Scans pending review" if choice == "Pending review" else f"Saved: {choice}"
+        col.metric(label, int((file_table["Manual decision"] == choice).sum()))
+    suggestions = file_table["Recommended decision"].value_counts()
+    show_table(suggestions.rename_axis("Suggested decision").rename("Scans"))
     if strategy == "Routine QC":
         display_scores(tables["Sample QC"])
     st.caption("Apply recommendations to unreviewed scans across the batch. "
                "Scans without a recommendation stay pending.")
     pending_files = file_table.loc[file_table["Manual decision"] == "Pending review"].copy()
-    st.write(f"Pending review: {len(pending_files)} files")
     if not pending_files.empty:
         pending_files["Pending cause"] = pending_files.apply(
             lambda row: "Explicitly saved Pending" if row["Decision source"] != "Not reviewed"
             else "Awaiting batch application" if row["Recommended decision"] != "Pending review"
             else row["Recommendation reason"], axis=1,
         )
-        show_table(pending_files["Pending cause"].value_counts().rename("Files"),
+        show_table(pending_files["Pending cause"].value_counts().rename("Scans"),
                      hide_index=False)
     if strategy == "Routine QC":
         conflicts = tables["File QC"].loc[
@@ -930,18 +933,6 @@ if section == "Samples":
         st.write(f"{passed} of {total} {unit} passed. Check the remaining groups in the queue.")
     for col, status in zip(st.columns(4), SAMPLE_STATUSES):
         col.metric(status, int(counts.get(status, 0)))
-    metadata_warnings = tables.get("Spectrum metadata warnings")
-    if metadata_warnings is not None:
-        flagged = metadata_warnings["File Name"].nunique()
-        st.warning(
-            f"{flagged} PerkinElmer .sp {'scan needs' if flagged == 1 else 'scans need'} a check: "
-            "the sample name stored in the file, the atmospheric correction or the wavenumber "
-            "spacing differs. "
-            "QC results are not changed by these checks."
-        )
-        with st.expander("PerkinElmer file checks"):
-            show_table(metadata_warnings, hide_index=True)
-
     file_table = tables["File QC"]
     pending = file_table.loc[file_table["Manual decision"].eq("Pending review"), "Sample ID"]
     queue_rows = summary[["Sample ID", "Sample QC", "Plan completeness"]].copy()
@@ -951,7 +942,16 @@ if section == "Samples":
         "Pending scans", key=lambda counts: counts.gt(0), ascending=False, kind="stable",
     )
     sample_workbench(data, criteria, tables, queue_rows)
-    batch_review(data, criteria, tables)
+    metadata_warnings = tables.get("Spectrum metadata warnings")
+    if metadata_warnings is not None:
+        flagged = metadata_warnings["File Name"].nunique()
+        scan_label = "scan" if flagged == 1 else "scans"
+        with st.expander(f"PerkinElmer file checks · {flagged} {scan_label} flagged"):
+            st.warning("Check the sample name, atmospheric correction, or wavenumber spacing. "
+                       "These checks leave QC results as reported.")
+            show_table(metadata_warnings, hide_index=True)
+    with st.expander("Batch review decisions"):
+        batch_review(data, criteria, tables)
 
 elif section == "Compare":
     cross_batch, comparison_tables = comparison_data(data, criteria, tables)
@@ -1102,12 +1102,14 @@ elif section == "Export":
         )
     elif export_view == "Agreed spectra":
         agreed = tables["Agreed Spectra"]
-        st.caption(
-            "Keep recommendations under the active policy, not an approved PLSR selection. "
-            "Manual decisions remain separate."
-        )
-        st.write(f"{len(agreed)} agreed spectra across {agreed['Sample ID'].nunique()} samples.")
-        review_editor(agreed, "agreed", tables["File QC"])
+        st.caption("Suggested decisions come from QC. Saved decisions are recorded during review.")
+        groups = agreed["Sample ID"].nunique()
+        st.write(f"Suggested Keep: {len(agreed)} scans across {groups} QC groups.")
+        preview_columns = [
+            "Sample ID", "File Name", "Recommended decision", "Manual decision", "Decision source",
+        ]
+        preview = agreed[[*preview_columns, *agreed.columns.drop(preview_columns)]]
+        review_editor(preview, "agreed", tables["File QC"])
         st.download_button("Export Agreed Spectra", agreed.to_csv(index=False).encode("utf-8-sig"),
                            file_name=f"Agreed_Spectra_{timestamp}.csv", mime="text/csv")
     elif export_view == "Review decisions":
@@ -1340,12 +1342,14 @@ elif section == "Calibration":
             setting=setting,
         )
         omitted = len(selection_preview.get("not_included", []))
-        omitted_count = f"; not included (other settings): {omitted}" if omitted else ""
+        omitted_count = f" · Scans outside selected setting: {omitted}" if omitted else ""
         st.write(
-            f"Retained: {len(selection_preview['retained'])}; "
-            f"excluded: {len(selection_preview['excluded'])}; "
-            f"pending: {len(selection_preview['pending'])}{omitted_count}"
+            f"Scans to retain: {len(selection_preview['retained'])} · "
+            f"Scans to exclude: {len(selection_preview['excluded'])} · "
+            f"Scans to resolve before freezing: {len(selection_preview['pending'])}{omitted_count}"
         )
+        st.caption("The preview includes saved Keep decisions and suggested Keep from passing "
+                   "groups awaiting confirmation.")
         with st.expander("Retained scans by sample"):
             show_table(pd.DataFrame(list(selection_preview["retained_counts"].items()),
                                       columns=["Sample ID", "Retained scans"]), hide_index=True)
