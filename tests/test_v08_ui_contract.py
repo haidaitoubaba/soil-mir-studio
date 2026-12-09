@@ -1,0 +1,412 @@
+"""Preserve configurable inputs across pages and prevent new bulk-selection gaps."""
+from collections import defaultdict
+from io import BytesIO
+import json
+from pathlib import Path
+
+import joblib
+import numpy as np
+import re
+
+import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from pe_sp_fixture import write_pe_sp
+from soil_mir.services.model_catalog import list_model_catalog
+from soil_mir.services.profiles import save_profile
+from soil_mir.ui_navigation import PAGES, section_key
+from soil_mir.ui_state import SECTIONS
+from test_csv_workflow import long_table
+from test_prediction_helpers import _bundle
+from test_quant2_archive_service import archive
+from test_v08_baseline_outputs import _qc_inputs, calibration_run  # noqa: F401
+from v08_baseline_data import ROOT, paired_inputs
+from v08_snapshot import FIXTURES, load, record
+from v08_cleanup_contract import cleanup_contract
+
+BULK_BUTTONS = {"Select all", "Unselect all"}
+INPUTS = {
+    "checkbox", "color_picker", "date_input", "file_uploader", "multiselect", "number_input",
+    "radio", "select_slider", "selectbox", "slider", "text_area", "text_input", "time_input",
+    "toggle",
+}
+FILES = {name: filename or "Home.py" for name, _, filename, _ in PAGES}
+HASH = re.compile(r"(?<![a-f0-9])[a-f0-9]{64}(?![a-f0-9])|(?<![a-f0-9])[a-f0-9]{16}(?![a-f0-9])")
+RUN_ID = re.compile(r"\b\d{8}_\d{6}(?:_\d{6})?(?=\b|_)|(?<=_)\d{8}_\d{6}(?:_\d{6})?(?=\b|_)")
+
+
+def stable_key(key):
+    if key is None:
+        return None
+    key = RUN_ID.sub("<run>", HASH.sub("<hash>", str(key)))
+    for pattern, substitute in (
+        (r"^(qc_mapping_upload_|qc_confirm_clear_)\d+$", r"\1<revision>"),
+        (r"^qc_freeze_confirm_\d+_.+$", "qc_freeze_confirm_<selection>"),
+        (r"^(predict_confirm_)\d+_", r"\1<revision>_"),
+        (r"^(_rc6_value_qc_(?:file|plot)_)(?!filter$).+$", r"\1<sample>"),
+        (r"^(qc_overrides_<hash>_)\d+$", r"\1<revision>"),
+        (r"^(qc_table_\w+_)\d+_<hash>$", r"\1<revision>_<hash>"),
+    ):
+        key = re.sub(pattern, substitute, key)
+    return key
+
+
+def _editor_inputs(node):
+    columns = json.loads(node.proto.columns or "{}")
+    result = []
+    for name, dtype in node.value.dtypes.items():
+        entry = columns.get(str(name), {})
+        if entry is None or entry.get("disabled"):
+            continue
+        label = entry.get("label") or str(name)
+        kind = entry.get("type_config", {}).get("type")
+        checkbox = kind == "checkbox" or pd.api.types.is_bool_dtype(dtype)
+        result.append(("checkbox column" if checkbox else "editable column",
+                       stable_key(node.key), label))
+    return result
+
+
+def _scopes(block, ancestors=()):
+    if not hasattr(block, "children"):
+        yield block, ancestors
+        return
+    for child in block.children.values():
+        yield from _scopes(child, (*ancestors, block))
+
+
+def _describe(identity):
+    kind, key, label = identity
+    return f"{kind} | {key or '(no key)'} | {label}"
+
+
+def native_contract(app):
+    """Return the observed parameters and lists missing either local bulk button."""
+    inputs, lists, buttons = set(), [], []
+    checkbox_groups = defaultdict(list)
+    for node, ancestors in _scopes(app._tree):
+        if node.type in INPUTS:
+            identity = (node.type, stable_key(getattr(node, "key", None)), node.label)
+            inputs.add(identity)
+            if node.type == "multiselect":
+                lists.append((identity, ancestors))
+            elif node.type == "checkbox" and len(ancestors) > 1:
+                # A keyed group, or adjacent unkeyed checkboxes in a local
+                # container, can represent choices without using multiselect.
+                local = ancestors[-1]
+                scope = next((block for block in reversed(ancestors[1:]) if block.key), local)
+                checkbox_groups[id(scope)].append((identity, ancestors, scope))
+        elif node.type == "dataframe":
+            selection_modes = {
+                node.proto.SelectionMode.Name(mode) for mode in node.proto.selection_mode
+            }
+            offers_multiple = any(mode.startswith("MULTI_") for mode in selection_modes)
+            if offers_multiple:
+                identity = ("table selection", stable_key(node.key), "Table selection")
+                inputs.add(identity)
+                lists.append((identity, ancestors))
+            if node.editing_mode != "read_only" and not node.proto.disabled:
+                for identity in _editor_inputs(node):
+                    inputs.add(identity)
+                    if identity[0] == "checkbox column":
+                        lists.append((identity, ancestors))
+        elif node.type == "button" and node.label in BULK_BUTTONS:
+            buttons.append((node, ancestors))
+
+    for group in checkbox_groups.values():
+        if len(group) < 2:
+            continue
+        _, scopes, scope = group[0]
+        keys = [item[0][1] for item in group]
+        # Independently named Boolean settings may share a panel. Treat
+        # a keyed group, a local unkeyed group, or repeated option keys as a list.
+        option_prefixes = {re.sub(r"_[^_]+$", "", key) for key in keys if key}
+        prefix = next(iter(option_prefixes)) if len(option_prefixes) == 1 else ""
+        shared_prefix = prefix and (
+            not prefix.startswith("_rc6_value_") or "_" in prefix.removeprefix("_rc6_value_")
+        )
+        regional_options = all((key or "").startswith("_rc6_value_qc_reg_on_") for key in keys)
+        local_unkeyed = scope.type not in {"main", "sidebar"} and not any(keys)
+        if not (scope.key or local_unkeyed or shared_prefix or regional_options):
+            continue
+        scope_end = next(index + 1 for index, block in enumerate(scopes) if block is scope)
+        identity = ("checkbox list", stable_key(scope.key),
+                    " | ".join(sorted(item[0][2] for item in group)))
+        lists.append((identity, scopes[:scope_end]))
+    violations = set()
+    for identity, ancestors in lists:
+        found = set()
+        for scope in reversed(ancestors[1:]):
+            # Only one list may borrow an unqualified pair from this scope.
+            if sum(any(block is scope for block in parents) for _, parents in lists) == 1:
+                found |= {button.label for button, parents in buttons
+                          if any(block is scope for block in parents)}
+            if found == BULK_BUTTONS:
+                break
+        for label in BULK_BUTTONS - found:
+            violations.add(f"{_describe(identity)} | missing {label}")
+    return inputs, violations
+
+
+class Contract:
+    def __init__(self):
+        self.sections = defaultdict(set)
+        self.violations = set()
+
+    def collect(self, page, app):
+        assert not app.exception, (page, [item.value for item in app.exception])
+        assert not app.error, (page, [item.value for item in app.error])
+        section = app.session_state["rc6_section_" + page] if page in SECTIONS else "Main"
+        inputs, violations = native_contract(app)
+        self.sections[f"{page}/{section}"].update(inputs)
+        self.violations.update(violations)
+
+    def open(self, page, state=None):
+        app = AppTest.from_file(ROOT / "app" / FILES[page], default_timeout=60)
+        for key, value in (state or {}).items():
+            app.session_state[key] = value
+        self.collect(page, app.run())
+        return app
+
+    def section(self, page, app, name):
+        app.button(key=section_key(page, name)).click().run()
+        self.collect(page, app)
+
+    def set(self, page, app, kind, key, value):
+        getattr(app, kind)(key=key).set_value(value).run()
+        self.collect(page, app)
+
+    def click(self, page, app, label):
+        button, = [button for button in app.button if button.label == label]
+        assert not button.disabled
+        button.click().run()
+        self.collect(page, app)
+
+
+def _qc(contract, tmp_path, monkeypatch):
+    page = "qc"
+    source = tmp_path / "qc-spectra"
+    _qc_inputs(source, monkeypatch)
+    axis = np.linspace(4000, 450, 121)
+    write_pe_sp(source / "unmatched.sp", np.sin(axis / 150), axis[0], axis[-1])
+    labs = tmp_path / "qc-laboratories"
+    labs.mkdir()
+    long_table(labs)
+    linked = contract.open(page, {"rc7_data_applied_spectra_dir": str(labs)})
+    linked.button(key="rc7_qc_linked").click().run()
+    contract.collect(page, linked)
+    mapping = BytesIO()
+    pd.DataFrame({"File Name": ["NSDA-1_1_A1.0"], "Sample": ["NSDA-1"],
+                  "Replicate": [1]}).to_excel(mapping, index=False)
+    app = contract.open(page, {"rc6_qc_mapping": ("mapping.xlsx", mapping.getvalue())})
+    contract.click(page, app, "Remove identity mapping")
+    contract.set(page, app, "selectbox", "_rc6_value_qc_pattern", "Custom")
+    contract.set(page, app, "radio", "_rc6_value_qc_custom_syntax", "Advanced regular expression")
+    contract.set(page, app, "selectbox", "_rc6_value_qc_pattern", "Auto")
+    contract.set(page, app, "radio", "_rc6_value_qc_range_mode", "manual")
+    contract.set(page, app, "radio", "_rc6_value_qc_range_mode", "auto")
+    contract.set(page, app, "radio", "_rc6_value_qc_mode", "Advanced")
+    for check in list(app.checkbox):
+        if check.key and check.key.startswith("_rc6_value_qc_reg_on_") and not check.value:
+            contract.set(page, app, "checkbox", check.key, True)
+    contract.set(page, app, "radio", "_rc6_value_qc_mode", "USDA-inspired")
+    contract.set(page, app, "text_input", "_rc6_value_qc_dir", str(source))
+    contract.click(page, app, "Run QC")
+    assert app.session_state["rc6_section_qc"] == "Overview"
+    for name in SECTIONS[page][2:]:
+        contract.section(page, app, name)
+        if name == "Diagnostics":
+            contract.click(page, app, "Compare all preprocessing methods")
+            for key in ("_rc6_value_qc_preview_method", "_rc6_value_qc_cross_method",
+                        "_rc6_value_qc_cross_stats_method"):
+                if any(widget.key == key for widget in app.selectbox):
+                    contract.set(page, app, "selectbox", key, "SG Smoothing")
+            for key in ("_rc6_value_qc_cross_range", "_rc6_value_qc_preview_range"):
+                contract.set(page, app, "selectbox", key, "Custom")
+            contract.click(page, app, "Compare all preprocessing methods")
+        if name == "Export":
+            contract.set(page, app, "radio", "_rc6_value_qc_export_format", "CSV table")
+            for choice in ("Review decisions", "Rescan list", "USDA scan scores"):
+                contract.set(page, app, "radio", "_rc6_value_qc_export_view", choice)
+            contract.click(page, app, "Save review snapshot")
+            snapshot = Path(app.session_state["qc_saved_folder"]) / "QC_Manifest.json"
+            uploader, = [item for item in app.file_uploader if "manifest" in item.label]
+            uploader.set_value((snapshot.name, snapshot.read_bytes(), "application/json")).run()
+            contract.collect(page, app)
+        if name == "Calibration":
+            contract.set(page, app, "radio", "_rc6_value_qc_calibration_setting", "Bruker")
+
+
+def _modeling(contract, tmp_path, monkeypatch, results):
+    spectra, reference = paired_inputs(tmp_path / "inputs")
+    output = tmp_path / "output"
+    output.mkdir()
+    saved, _ = archive(tmp_path)
+    monkeypatch.setattr("soil_mir.ui_archive.load_quant2", lambda path: saved)
+    monkeypatch.setattr("soil_mir.services.quant2_archive.load_quant2", lambda path: saved)
+    save_profile(output, "baseline", {"soil_mir_selected_properties": ["STC"]})
+    app = contract.open("home")
+    app.switch_page(FILES["data"]).run()
+    contract.collect("data", app)
+    for field, path in (("spectra", spectra), ("reference", reference), ("output", output)):
+        contract.set("data", app, "text_input", f"_rc6_value_soil_mir_{field}_input", str(path))
+    contract.set("data", app, "text_input", "_rc6_value_archive_method_path", str(saved.path))
+    contract.click("data", app, "Build from archive")
+    contract.click("data", app, "Inspect data")
+    contract.set("data", app, "multiselect", "_rc6_value_data_properties", ["STC", "STN"])
+    contract.section("data", app, "Data Acceptance")
+    contract.section("data", app, "Input Data")
+
+    app.switch_page(FILES["configuration"]).run()
+    contract.collect("configuration", app)
+    contract.set("configuration", app, "multiselect", "_rc6_cfg_cfg_selected_properties",
+                 ["STC", "STN"])
+    for name in SECTIONS["configuration"][1:]:
+        contract.section("configuration", app, name)
+        if name == "Validation":
+            contract.set("configuration", app, "multiselect", "_rc6_cfg_cfg_validation_methods",
+                         ["kfold", "monte_carlo", "kennard_stone"])
+            contract.set("configuration", app, "selectbox", "_rc6_cfg_cfg_ks_representation",
+                         "derivative_snv")
+    contract.click("configuration", app, "Validate and save configuration")
+    app.switch_page(FILES["run"]).run()
+    contract.collect("run", app)
+    for name in SECTIONS["run"][1:]:
+        contract.section("run", app, name)
+
+    legacy_config = contract.open("configuration", {
+        "soil_mir_properties": ["STC"], "soil_mir_sg_polyorder": 3,
+    })
+    contract.section("configuration", legacy_config, "Preprocessing")
+
+    workbook = Path(results["STC::kfold"]["artifacts"]["workbook"])
+    run_dir = workbook.parents[2]
+    app = contract.open("results", {"soil_mir_results": results,
+                                    "soil_mir_last_run_dir": str(run_dir)})
+    for name in SECTIONS["results"][1:]:
+        contract.section("results", app, name)
+        if name == "Model Selection":
+            contract.click("results", app, "Fit and save final model")
+    return run_dir.parent, spectra, reference
+
+
+def _predict_and_history(contract, tmp_path, library, spectra, reference):
+    page = "predict"
+    app = contract.open(page)
+    contract.set(page, app, "text_input", "_rc6_predict_path_rc6_predict_root_input", str(library))
+    entry = next(item for item in list_model_catalog(library) if item["property"] == "STC")
+    for label, value in (
+        ("Calibration run", entry["run_id"]), ("Soil property", "STC"),
+        ("Validation method", "kfold"), ("Model variant", entry["id"]),
+    ):
+        widget, = [widget for widget in app.selectbox if widget.label == label]
+        contract.set(page, app, "selectbox", widget.key, value)
+    contract.set(page, app, "radio", "_rc6_value_predict_source", "Browse model file")
+
+    legacy = tmp_path / "legacy.joblib"
+    joblib.dump(_bundle(np.linspace(600, 4001, 64)), legacy)
+    contract.set(page, app, "text_input", "_rc6_predict_path_rc6_predict_manual_path", str(legacy))
+    contract.click(page, app, "Preview selected model")
+    contract.click(page, app, "Use selected model file")
+    contract.section(page, app, "Input Data")
+    contract.set(page, app, "text_input", "_rc6_predict_path_soil_mir_predict_spectra_input",
+                 str(spectra))
+    contract.set(page, app, "text_input", "_rc6_predict_path_soil_mir_predict_reference_input",
+                 str(reference))
+    contract.set(page, app, "selectbox", "_rc6_value_predict_reference_sheet", "STC")
+    contract.set(page, app, "checkbox", "_rc6_value_predict_crop", True)
+    contract.section(page, app, "Compatibility")
+    contract.set(page, app, "radio", "_rc6_value_predict_extrapolation_mode", "Manual")
+    contract.set(page, app, "radio", "_rc6_value_predict_extrapolation_mode", "Automatic")
+    contract.click(page, app, "Check spectral compatibility")
+    for name in ("Prediction", "Results"):
+        contract.section(page, app, name)
+
+    app = contract.open("history")
+    contract.set("history", app, "text_input", "_rc6_value_history_root", str(library))
+    selected, = [widget for widget in app.selectbox if widget.label == "Select run"]
+    contract.set("history", app, "selectbox", selected.key, entry["run_id"])
+    for name in SECTIONS["history"][1:]:
+        contract.section("history", app, name)
+        if name == "Saved Models":
+            for label, value in (("Soil property", "STC"), ("Validation method", "kfold"),
+                                 ("Model variant", entry["id"])):
+                widget, = [widget for widget in app.selectbox if widget.label == label]
+                contract.set("history", app, "selectbox", widget.key, value)
+
+
+@pytest.fixture(scope="module")
+def observed_contract(tmp_path_factory, request):
+    tmp_path = tmp_path_factory.mktemp("v08-ui")
+    _, results = request.getfixturevalue("calibration_run")
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        contract = Contract()
+        for page in FILES:
+            contract.open(page)
+        _qc(contract, tmp_path, monkeypatch)
+        library, spectra, reference = _modeling(contract, tmp_path, monkeypatch, results)
+        _predict_and_history(contract, tmp_path, library, spectra, reference)
+        component_sections, component_violations = cleanup_contract()
+        contract.sections.update(component_sections)
+        contract.violations.update(component_violations)
+    return contract
+
+
+def test_ui_parameters_survive_relayout(request, observed_contract):
+    actual = {section: sorted(_describe(item) for item in items)
+              for section, items in sorted(observed_contract.sections.items())}
+    if request.config.getoption("--update-baseline"):
+        record("ui_parameters.json", actual, indent=2)
+        return
+    expected = load("ui_parameters.json")
+    available = {item for items in actual.values() for item in items}
+    missing = {section: sorted(set(items) - available) for section, items in expected.items()
+               if set(items) - available}
+    assert not missing, f"Missing configurable inputs from the v0.7.4 sections: {missing}"
+
+
+def test_multiselect_lists_have_bulk_buttons(request, observed_contract):
+    name = "ui_bulk_exceptions.json"
+    if request.config.getoption("--update-baseline"):
+        # Initial capture is explicit. Later refreshes may only remove exceptions.
+        if (FIXTURES / name).exists():
+            assert observed_contract.violations <= set(load(name)), "New bulk-selection violations"
+        record(name, sorted(observed_contract.violations), indent=2)
+        return
+    allowed = set(load(name))
+    unexpected = observed_contract.violations - allowed
+    assert not unexpected, "New bulk-selection violations:\n" + "\n".join(sorted(unexpected))
+    resolved = allowed - observed_contract.violations
+    assert not resolved, (
+        "Remove resolved exceptions with --update-baseline -k multiselect_lists:\n"
+        + "\n".join(sorted(resolved))
+    )
+
+
+def test_bulk_buttons_only_cover_their_own_choice_list():
+    app = AppTest.from_string("""
+import streamlit as st
+
+with st.container(key="covered"):
+    st.multiselect("Properties", ["STC", "STN"], key="properties")
+    st.button("Select all")
+    st.button("Unselect all")
+
+with st.container(key="uncovered"):
+    st.multiselect("Methods", ["A", "B"], key="methods")
+
+st.checkbox("Raw spectra", key="candidate_raw")
+st.checkbox("SNV", key="candidate_snv")
+""").run()
+    assert not app.exception
+    _, violations = native_contract(app)
+    assert violations == {
+        f"{item} | missing {label}"
+        for item in ("multiselect | methods | Methods",
+                     "checkbox list | (no key) | Raw spectra | SNV")
+        for label in BULK_BUTTONS
+    }
