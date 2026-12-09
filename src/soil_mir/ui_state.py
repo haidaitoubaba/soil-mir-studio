@@ -9,7 +9,7 @@ from soil_mir.ui_navigation import ICONS, section_key, tile_button
 
 SECTIONS = {
     "data": ("Input Data", "Data Overview", "Data Acceptance"),
-    "qc": ("Setup", "Overview", "Diagnostics", "Review", "Export", "Calibration"),
+    "qc": ("Setup", "Samples", "Compare", "Export", "Calibration"),
     "configuration": ("General", "Validation", "Preprocessing", "Advanced", "Profiles"),
     "run": ("Preflight", "Execution", "Summary"),
     "results": ("Overview", "Model Selection", "Diagnostics", "Detailed Results", "Export"),
@@ -39,9 +39,12 @@ def section_navigation(page):
     options = SECTIONS[page]
     saved = f"rc6_section_{page}"
     requested = st.session_state.pop(f"rc6_requested_section_{page}", None)
-    current = valid_choice(
-        requested if requested is not None else st.session_state.get(saved), options
-    )
+    previous = requested if requested is not None else st.session_state.get(saved)
+    if page == "qc":
+        previous = {"Overview": "Samples", "Review": "Samples", "Diagnostics": "Compare"}.get(
+            previous, previous,
+        )
+    current = valid_choice(previous, options)
     st.session_state[saved] = current
 
     def select(value):
@@ -55,7 +58,7 @@ def section_navigation(page):
 
 
 def browse_button(container, *, key, kind, prompt):
-    if container.button("Browse…", key=key, use_container_width=True):
+    if container.button("Browse…", key=key, use_container_width=True, wrap=True):
         try:
             return local_paths.choose_local_path(kind, prompt=prompt)
         except (OSError, RuntimeError) as exc:
@@ -122,6 +125,29 @@ def reset_remembered(key, value):
     """Reset the persistent and transient value before rendering the widget."""
     st.session_state[f"rc6_value_{key}"] = deepcopy(value)
     st.session_state.pop(f"_rc6_value_{key}", None)
+
+
+def bulk_selection_buttons(key, checkbox_keys=(), *, options=()):
+    """Update only the adjacent selection, before its widgets render again."""
+    def select_all(selected):
+        if checkbox_keys:
+            for item in checkbox_keys:
+                reset_remembered(item, selected)
+        else:
+            reset_remembered(key, list(options) if selected else [])
+
+    with st.container(horizontal=True, gap="small"):
+        st.button("Select all", key=f"{key}_select_all", on_click=select_all, args=(True,),
+                  wrap=True)
+        st.button("Unselect all", key=f"{key}_unselect_all", on_click=select_all, args=(False,),
+                  wrap=True)
+
+
+def qc_multiselect(label, *, key, options, **kwargs):
+    with st.container(key=f"{key}_choices"):
+        selected = remember_widget(st, "multiselect", label, key=key, options=options, **kwargs)
+        bulk_selection_buttons(key, options=options)
+    return selected
 
 
 def clear_run_preflight(state):

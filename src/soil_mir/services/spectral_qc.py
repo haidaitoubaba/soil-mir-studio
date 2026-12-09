@@ -92,6 +92,23 @@ def prepare_batch(
     cache_root=None, progress=None, mapping=None, range_mode="auto", expected_overrides=None,
     laboratory=None, instrument_expected=None, disabled_tags=(),
 ):
+    batch = prepare_review_batch(
+        directory, pattern=pattern, batch_label=batch_label, expected=expected,
+        lower=lower, upper=upper, exclude_co2=exclude_co2, regions=regions,
+        cache_root=cache_root, progress=progress, mapping=mapping, range_mode=range_mode,
+        expected_overrides=expected_overrides, laboratory=laboratory,
+        instrument_expected=instrument_expected, disabled_tags=disabled_tags,
+    )
+    return prepare_cross_setting(batch)
+
+
+def prepare_review_batch(
+    directory, *, pattern="Auto", batch_label="", expected=3,
+    lower=600., upper=4000., exclude_co2=False, regions=REGIONS,
+    cache_root=None, progress=None, mapping=None, range_mode="auto", expected_overrides=None,
+    laboratory=None, instrument_expected=None, disabled_tags=(),
+):
+    """Prepare the scans and within-setting evidence used for QC decisions."""
     directory = str(Path(directory).expanduser().resolve())
     inventory = file_inventory(directory, laboratory)
     if not inventory:
@@ -211,10 +228,6 @@ def prepare_batch(
         pair_data[sample] = (entries, group_error)
         if progress:
             progress(i / count, f"Comparing sample {i}/{count}")
-    cross_setting = _cross_setting(
-        groups, raw, raw_errors, effective_lower if native_bounds else None,
-        effective_upper if native_bounds else None, exclude_co2, regions,
-    )
     sp_metadata = _sp_metadata(directory, names)
     if file_inventory(directory, laboratory) != inventory:
         raise ValueError("Files changed during QC. Please rerun.")
@@ -231,9 +244,17 @@ def prepare_batch(
                             if count != setting_targets.get(group_setting(sample), expected)
                             or sample in (expected_overrides or {})},
         laboratory=laboratory, raw_errors=raw_errors,
-        cross_setting=cross_setting, sp_metadata=sp_metadata,
+        sp_metadata=sp_metadata,
         instrument_expected=instrument_expected, disabled_tags=disabled_tags,
     )
+
+
+def prepare_cross_setting(batch):
+    """Add the cross-setting pair evidence used for comparisons and reports."""
+    return replace(batch, cross_setting=_cross_setting(
+        batch.groups, batch.raw, batch.raw_errors, batch.effective_lower,
+        batch.effective_upper, batch.exclude_co2, batch.regions,
+    ))
 
 
 DISPLAY_METHODS = ["Raw Spectra", *(m for m in PREPROCESSING_NAMES if m != "Raw Spectra")]
@@ -987,7 +1008,13 @@ def _quick_policy(dual, rows):
 
 
 def evaluate_batch(batch, criteria, decisions=None):
-    """Reclassify cached pair metrics without reading or aligning spectra again."""
+    """Reclassify cached pair metrics and include the full set of report tables."""
+    review = evaluate_review(batch, criteria, decisions)
+    return complete_batch_tables(review, batch_comparison_tables(batch, criteria, review))
+
+
+def evaluate_review(batch, criteria, decisions=None):
+    """Evaluate scan and sample decisions from the prepared batch evidence."""
     decisions = decisions or {}
     samples, pairs, regional, files, rescans, comparison = [], [], [], [], [], []
     quick_rows = []
@@ -1266,30 +1293,6 @@ def evaluate_batch(batch, criteria, decisions=None):
         "All-pairwise expected pairs", "All-pairwise Pearson min similarity (%)",
         "Method agreement", "Replicate 1 suspected (Pearson)", "Active all-pair QC",
     ])
-    sensitivity = []
-    for threshold in sorted({99.3, 99.5, 99.6, 99.7, 99.8, criteria.similarity}):
-        rows = [_method_comparison(batch, sample, criteria, threshold, quick_groups.get(sample))
-                for sample in batch.groups]
-        counts = Counter((r["USDA-style status"], r["All-pairwise Pearson status"]) for r in rows)
-        usda_n = sum(c for (u, _), c in counts.items() if u != "Incomplete")
-        pearson_n = sum(c for (_, p), c in counts.items() if p != "Incomplete")
-        u = sum(c for (u, _), c in counts.items() if u == "Pass")
-        a = sum(c for (_, p), c in counts.items() if p == "Pass")
-        n = sum(c for statuses, c in counts.items() if "Incomplete" not in statuses)
-        agree = counts["Pass", "Pass"] + counts["Not pass", "Not pass"]
-        sensitivity.append({
-            "Threshold (%)": threshold, "Comparable samples": n,
-            "Not comparable": len(rows) - n, "USDA evaluable": usda_n,
-            "All-pairwise evaluable": pearson_n,
-            "USDA-style pass": u, "All-pairwise Pearson pass": a,
-            "USDA-style pass rate (%)": 100 * u / usda_n if usda_n else None,
-            "All-pairwise pass rate (%)": 100 * a / pearson_n if pearson_n else None,
-            "Agreement (%)": 100 * agree / n if n else None,
-            "USDA pass / all-pair not pass": counts["Pass", "Not pass"],
-            "All-pair pass / USDA not pass": counts["Not pass", "Pass"],
-            "Replicate 1 suspected (triplets)": sum(r["Replicate 1 suspected (Pearson)"]
-                                                    for r in rows),
-        })
     pair_frame = pd.DataFrame(pairs)
     file_frame = pd.DataFrame(files)
     agreed_columns = [
@@ -1363,20 +1366,6 @@ def evaluate_batch(batch, criteria, decisions=None):
         "Evaluable sample pass rate (%)": 100 * statuses.get("Pass", 0) / evaluated
         if evaluated else None,
     }
-    valid = sample_frame.loc[
-        sample_frame["Sample QC"] != "Incomplete"
-    ] if not sample_frame.empty else sample_frame
-    diagnostics = []
-    for column in ("Max NRMSE (%)", "Min similarity (%)"):
-        values = valid.get(column, pd.Series(dtype=float)).dropna().to_numpy()
-        if column == "Min similarity (%)":
-            values = 1 - values / 100
-        diagnostics.append({
-            "Metric": column if column.startswith("Max") else "1 - Min Pearson r",
-            "Valid sample groups": len(values),
-            "Exploratory MAD threshold": mad_threshold(values),
-            "Note": "Diagnostic only; not an acceptance limit",
-        })
     setting_targets = batch.instrument_expected or {}
     settings = {
         "Directory": batch.directory, "Batch": batch.batch_label, "Pattern": batch.pattern,
@@ -1421,18 +1410,79 @@ def evaluate_batch(batch, criteria, decisions=None):
             "Weight", "Weight source", "Weighting", "Advanced status", "Advanced reason", "Reason",
             "Advanced NRMSE (%)", "Advanced regional RMSE (AU)",
         ]),
-        "Threshold Sensitivity": pd.DataFrame(sensitivity),
         "Settings": pd.DataFrame(list(settings.items()), columns=["Field", "Value"]),
+    }
+    warnings = _metadata_warnings(batch)
+    if warnings:
+        tables["Spectrum metadata warnings"] = pd.DataFrame(
+            warnings, columns=["File Name", "Sample ID", "Warning", "Detail"])
+    return tables
+
+
+def batch_comparison_tables(batch, criteria, review):
+    """Calculate the batch-wide diagnostics independent of manual review decisions."""
+    quick_groups = (_native_groups(batch, criteria.reference_mode)
+                    if criteria.usda_algorithm == QUICK_COMPARE_VERSION else {})
+    sample_frame = review["Sample QC"]
+    sensitivity = []
+    for threshold in sorted({99.3, 99.5, 99.6, 99.7, 99.8, criteria.similarity}):
+        rows = [_method_comparison(batch, sample, criteria, threshold, quick_groups.get(sample))
+                for sample in batch.groups]
+        counts = Counter((r["USDA-style status"], r["All-pairwise Pearson status"]) for r in rows)
+        usda_n = sum(c for (u, _), c in counts.items() if u != "Incomplete")
+        pearson_n = sum(c for (_, p), c in counts.items() if p != "Incomplete")
+        u = sum(c for (u, _), c in counts.items() if u == "Pass")
+        a = sum(c for (_, p), c in counts.items() if p == "Pass")
+        n = sum(c for statuses, c in counts.items() if "Incomplete" not in statuses)
+        agree = counts["Pass", "Pass"] + counts["Not pass", "Not pass"]
+        sensitivity.append({
+            "Threshold (%)": threshold, "Comparable samples": n,
+            "Not comparable": len(rows) - n, "USDA evaluable": usda_n,
+            "All-pairwise evaluable": pearson_n,
+            "USDA-style pass": u, "All-pairwise Pearson pass": a,
+            "USDA-style pass rate (%)": 100 * u / usda_n if usda_n else None,
+            "All-pairwise pass rate (%)": 100 * a / pearson_n if pearson_n else None,
+            "Agreement (%)": 100 * agree / n if n else None,
+            "USDA pass / all-pair not pass": counts["Pass", "Not pass"],
+            "All-pair pass / USDA not pass": counts["Not pass", "Pass"],
+            "Replicate 1 suspected (triplets)": sum(r["Replicate 1 suspected (Pearson)"]
+                                                    for r in rows),
+        })
+    valid = sample_frame.loc[
+        sample_frame["Sample QC"] != "Incomplete"
+    ] if not sample_frame.empty else sample_frame
+    diagnostics = []
+    for column in ("Max NRMSE (%)", "Min similarity (%)"):
+        values = valid.get(column, pd.Series(dtype=float)).dropna().to_numpy()
+        if column == "Min similarity (%)":
+            values = 1 - values / 100
+        diagnostics.append({
+            "Metric": column if column.startswith("Max") else "1 - Min Pearson r",
+            "Valid sample groups": len(values),
+            "Exploratory MAD threshold": mad_threshold(values),
+            "Note": "Diagnostic only; not an acceptance limit",
+        })
+    tables = {
+        "Threshold Sensitivity": pd.DataFrame(sensitivity),
         "Threshold diagnostics": pd.DataFrame(diagnostics),
     }
     # Added only when the batch has the data, so other batches keep the same report.
     if batch.cross_setting:
         tables.update(cross_setting_tables(batch))
         tables["Setting list"] = setting_list(batch)
-    warnings = _metadata_warnings(batch)
-    if warnings:
-        tables["Spectrum metadata warnings"] = pd.DataFrame(
-            warnings, columns=["File Name", "Sample ID", "Warning", "Detail"])
+    return tables
+
+
+def complete_batch_tables(review, comparison):
+    """Restore the original report table order when adding batch diagnostics."""
+    tables = dict(review)
+    settings = tables.pop("Settings")
+    warnings = tables.pop("Spectrum metadata warnings", None)
+    tables["Threshold Sensitivity"] = comparison["Threshold Sensitivity"]
+    tables["Settings"] = settings
+    tables.update(comparison)
+    if warnings is not None:
+        tables["Spectrum metadata warnings"] = warnings
     return tables
 
 

@@ -1,4 +1,4 @@
-"""Measure v0.7.4's shortest UI paths with AppTest.
+"""Measure the shortest UI paths and QC sample switching with AppTest.
 
 Run with PYTHONPATH=src. Each widget change, button click, or page navigation
 counts as one action. Home rendering and automatic reruns/polls do not count.
@@ -8,7 +8,7 @@ import argparse
 import json
 import os
 from pathlib import Path
-from statistics import median
+from statistics import median, quantiles
 import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
 
+from measure_v08_real_qc import source_hashes
 from soil_mir.services.model_catalog import list_model_catalog
 from soil_mir.ui_navigation import section_key
 
@@ -65,20 +66,36 @@ def qc_path(spectra):
     run.page("1_Spectral_QC.py", "Open Spectral QC")
     run.set("text_input", "_rc6_value_qc_dir", str(spectra))
     run.button("Run QC")
-    assert run.app.session_state["rc6_section_qc"] == "Overview"
+    assert run.app.session_state["rc6_section_qc"] == "Samples"
     assert not run.app.session_state["rc6_qc_tables"]["Sample QC"].empty
     return run
 
 
-def diagnostics_steps(run):
+def sample_switch_steps(run):
     start = len(run.steps)
-    run.button("Open Diagnostics")
     sample = run.app.selectbox(key="_rc6_value_qc_sample")
-    assert len(sample.options) >= 2, "Diagnostics timing requires two sample groups."
-    next_sample = sample.options[1] if sample.options[1] != sample.value else sample.options[0]
-    run.set("selectbox", sample.key, next_sample, "Switch Diagnostics sample")
-    assert run.app.selectbox(key=sample.key).value == next_sample
+    groups = run.app.session_state["qc_data"].groups
+    original = sample.value
+    physical = groups[original][0].sample
+    second = next(
+        (name for name in sample.options if groups[name][0].sample != physical), None,
+    )
+    assert second is not None, "Switch timing requires two physical samples."
+    for name in (second, original):
+        run.set("selectbox", sample.key, name, "Switch sample")
+        assert run.app.selectbox(key=sample.key).value == name
     return run.steps[start:]
+
+
+def summarize_switches(trials, scan_count):
+    times = [step["ms"] for trial in trials for step in trial]
+    return {
+        "scans": scan_count,
+        "switches": len(times),
+        "p50_ms": round(median(times), 1),
+        "p95_ms": round(quantiles(times, n=100, method="inclusive")[94], 1),
+        "max_ms": round(max(times), 1),
+    }
 
 
 def modeling_path(spectra, reference, output):
@@ -162,16 +179,20 @@ def summarize(trials):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spectra-dir", type=Path,
-                        help="Optionally measure QC and Diagnostics on this local folder.")
+                        help="Optionally measure QC and sample switching on this local folder.")
     parser.add_argument("--repeats", type=int, default=5)
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("--repeats must be positive")
     local = args.spectra_dir.expanduser().resolve(strict=True) if args.spectra_dir else None
-    trials = {name: [] for name in ("qc", "diagnostics", "modeling", "results",
+    trials = {name: [] for name in ("qc", "modeling", "results",
                                     "predict_file", "predict_catalog")}
+    switches = {"samples": []}
+    scan_counts = {}
+    before = source_hashes(local) if local else None
     if local:
-        trials.update(local_qc=[], local_diagnostics=[])
+        trials["local_qc"] = []
+        switches["local_samples"] = []
 
     # Initialize the plotting backend before isolating app preferences and caches.
     import matplotlib
@@ -191,7 +212,8 @@ def main():
             with patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
                 qc = qc_path(calibration)
                 trials["qc"].append(qc.steps.copy())
-                trials["diagnostics"].append(diagnostics_steps(qc))
+                scan_counts["samples"] = len(qc.app.session_state["qc_data"].inventory)
+                switches["samples"].append(sample_switch_steps(qc))
                 modeling = modeling_path(calibration, reference, library)
                 trials["modeling"].append(modeling.steps.copy())
                 model = Path(modeling.app.session_state["soil_mir_results"]["STC::kfold"]
@@ -206,12 +228,17 @@ def main():
                 if local:
                     qc = qc_path(local)
                     trials["local_qc"].append(qc.steps.copy())
-                    trials["local_diagnostics"].append(diagnostics_steps(qc))
+                    scan_counts["local_samples"] = len(qc.app.session_state["qc_data"].inventory)
+                    switches["local_samples"].append(sample_switch_steps(qc))
 
+    if local:
+        assert source_hashes(local) == before, "Source SHA-256 changed during the measurement."
     print(json.dumps({
         "repeats": args.repeats,
-        **({} if local else {"local_qc": "Skipped (no --spectra-dir)"}),
+        **({"local_source_sha256_unchanged": True} if local
+           else {"local_qc": "Skipped (no --spectra-dir)"}),
         **{name: summarize(runs) for name, runs in trials.items()},
+        **{name: summarize_switches(runs, scan_counts[name]) for name, runs in switches.items()},
     }, ensure_ascii=False, indent=2))
 
 

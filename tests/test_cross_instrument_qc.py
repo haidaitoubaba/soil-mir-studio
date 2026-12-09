@@ -335,6 +335,7 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     from streamlit.testing.v1 import AppTest
 
     from soil_mir.io import cache
+    from soil_mir.ui_navigation import section_key
 
     raw = _mixed()
     for name, (values, axis) in raw.items():
@@ -352,7 +353,11 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     app.selectbox(key="_rc6_value_qc_count_mode").set_value("Planned count unknown").run()
     next(w for w in app.button if w.label == "Run QC").click().run()
     assert not app.exception
-    next(w for w in app.button if w.label == "Open Diagnostics").click().run()
+    def open_section(name):
+        app.button(key=section_key("qc", name)).click().run()
+        assert not app.exception
+
+    open_section("Compare")
     assert not app.exception
     assert app.selectbox(key="_rc6_value_qc_cross_sample").options == ["NSDA-1"]
     methods = ["Raw Spectra"] + [m for m in PREPROCESSING_NAMES if m != "Raw Spectra"]
@@ -373,8 +378,18 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     toggle.set_value(False).run()
     assert not app.exception
 
-    def plotted_axes():
-        charts = app.get("plotly_chart")
+    def capture_sections():
+        current = app.session_state["rc6_section_qc"]
+        panels = {}
+        for name in ("Compare", "Samples"):
+            if app.session_state["rc6_section_qc"] != name:
+                open_section(name)
+            panels[name] = list(app.main)
+        if app.session_state["rc6_section_qc"] != current:
+            open_section(current)
+        return panels
+
+    def plotted_axes(charts):
         assert len(charts) == 4
         assert not app.get("arrow_vega_lite_chart") and not app.get("vega_lite_chart")
         axes = {}
@@ -400,15 +415,20 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
             "File A", "File B", "Pearson r (%)",
         ]
 
+    def charts_and_tables(panels):
+        nodes = panels["Compare"] + panels["Samples"]
+        return ([node for node in nodes if node.type == "plotly_chart"],
+                [node.value for node in nodes if node.type == "dataframe"])
+
     def check_plots(group, bounds, range_index):
         assert not app.exception
-        for name, axis in plotted_axes().items():
+        charts, current = charts_and_tables(capture_sections())
+        for name, axis in plotted_axes(charts).items():
             if name in group:
                 assert not axis.empty and axis.between(*bounds).all()
                 assert len(axis) < len(full_axes[name])
             else:
                 pd.testing.assert_series_equal(axis, full_axes[name])
-        current = [element.value for element in app.dataframe]
         main = [frame for frame in current if not is_range_stats(frame)]
         assert len(main) == len(main_tables)
         for before, after in zip(main_tables, main):
@@ -421,25 +441,26 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
         assert any(c.value.startswith(f"Statistics for {low}–{high} cm⁻¹") for c in app.caption)
 
     app.selectbox(key="_rc6_value_qc_cross_method").set_value("Raw Spectra").run()
-    full_axes = plotted_axes()
-    tables = [element.value for element in app.dataframe]
+    panels = capture_sections()
+    charts, tables = charts_and_tables(panels)
+    full_axes = plotted_axes(charts)
     main_tables = [frame for frame in tables if not is_range_stats(frame)]
     full_stats = [frame for frame in tables if is_range_stats(frame)]
-    elements = list(app.main)
-    chart_positions = [i for i, node in enumerate(elements) if node.type == "plotly_chart"]
-    table_positions = [i for i, node in enumerate(elements)
-                       if node.type == "dataframe" and is_range_stats(node.value)]
-    assert chart_positions[2] < table_positions[0] < chart_positions[3]
-    assert chart_positions[3] < table_positions[1]
+    for elements in panels.values():
+        chart_positions = [i for i, node in enumerate(elements) if node.type == "plotly_chart"]
+        table_position, = [i for i, node in enumerate(elements)
+                           if node.type == "dataframe" and is_range_stats(node.value)]
+        assert chart_positions[-1] < table_position
     assert full_stats[0]["Pairs"].tolist() == [6, 3, 1]
     ratio_text = "Cross ÷ replicate NRMSE for Bruker vs PerkinElmer in this range: "
     assert any(m.value.startswith(ratio_text) for m in app.markdown)
     cross_charts = {name for name in full_axes if name.startswith("NSDA-1")}
     sample_charts = set(full_axes) - cross_charts
     assert len(cross_charts) == len(sample_charts) == 2
-    for index, (key, group) in enumerate([
-        ("qc_cross_range", cross_charts), ("qc_preview_range", sample_charts),
+    for index, (section_name, key, group) in enumerate([
+        ("Compare", "qc_cross_range", cross_charts), ("Samples", "qc_preview_range", sample_charts),
     ]):
+        open_section(section_name)
         control = f"_rc6_value_{key}"
         select = app.selectbox(key=control)
         assert select.options[0] == "Full range" and select.options[-1] == "Custom"
@@ -455,7 +476,8 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
         assert not app.exception
         message = "Choose a range with at least 10 spectral points to compute statistics."
         assert message in [w.value for w in app.info]
-        assert sum(is_range_stats(element.value) for element in app.dataframe) == 1
+        _, tables = charts_and_tables(capture_sections())
+        assert sum(is_range_stats(frame) for frame in tables) == 1
         app.selectbox(key=control).set_value("Full range").run()
 
     scans = next(w for w in app.multiselect if w.label == "Show spectra")
@@ -463,7 +485,8 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     scans.set_value(visible).run()
     app.selectbox(key="_rc6_value_qc_preview_method").set_value("SNV").run()
     assert not app.exception
-    stats = [element.value for element in app.dataframe if is_range_stats(element.value)]
+    _, tables = charts_and_tables(capture_sections())
+    stats = [frame for frame in tables if is_range_stats(frame)]
     assert stats[1][["File A", "File B"]].to_numpy().tolist() == [visible]
     assert "Mean difference (preprocessed units)" in stats[1]
 
@@ -473,7 +496,8 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     assert "xaxis2" not in sample["layout"] and len(sample["data"]) == 1
     assert any("Pairwise difference needs two selected spectra" in w.value for w in app.info)
     next(w for w in app.multiselect if w.label == "Show spectra").set_value([]).run()
-    assert not app.exception and len(app.get("plotly_chart")) == 3
+    remaining_charts, _ = charts_and_tables(capture_sections())
+    assert not app.exception and len(remaining_charts) == 3
     assert any("No points from the selected spectra" in w.value for w in app.info)
 
 

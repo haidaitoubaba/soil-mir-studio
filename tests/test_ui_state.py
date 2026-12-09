@@ -10,7 +10,8 @@ def test_rc6_navigation_inventory():
     assert PAGES[3][1] == "Modeling Data"
     assert all(s in ICONS for sections in SECTIONS.values() for s in sections)
     assert len(SECTIONS) == 7
-    assert sum(map(len, SECTIONS.values())) == 31
+    assert sum(map(len, SECTIONS.values())) == 30
+    assert SECTIONS["qc"] == ("Setup", "Samples", "Compare", "Export", "Calibration")
     assert all(len(set(sections)) == len(sections) for sections in SECTIONS.values())
 
 
@@ -47,10 +48,10 @@ import streamlit as st
 from soil_mir.ui_state import section_navigation, request_section
 section = section_navigation("qc")
 if st.button("Run QC"):
-    request_section("qc", "Overview")
+    request_section("qc", "Samples")
     st.rerun()
 """)
     app.run()
     next(b for b in app.button if b.label == "Run QC").click().run()
     assert not app.exception
-    assert app.session_state["rc6_section_qc"] == "Overview"
+    assert app.session_state["rc6_section_qc"] == "Samples"
