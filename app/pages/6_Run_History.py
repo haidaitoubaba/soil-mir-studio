@@ -17,8 +17,7 @@ from soil_mir.services.run_alias import alias_info, run_display_label, set_run_a
 from soil_mir.ui_archive import archive_input
 from soil_mir.ui_models import render_model_preview, select_catalog_model, use_in_predict
 from soil_mir.ui_projects import (
-    apply_project_default, keep_project_path, known_spectra_folders, project_folder,
-    show_output_directory,
+    current_results_button, keep_project_path, known_spectra_folders, show_output_directory,
 )
 from soil_mir.ui_state import (
     open_modeling, qc_multiselect, remember_widget, request_section, reset_remembered,
@@ -45,10 +44,7 @@ st.caption(
 
 
 section = section_navigation("history")
-project_results = project_folder("results")
-if st.button("Use current project results", key="history_use_project_results",
-             disabled=not project_results):
-    apply_project_default("history_root", "results", chosen=True)
+current_results_button("history_root", "results", button_key="history_use_project_results")
 path_col, browse_col = st.columns([5, 1], vertical_alignment="bottom")
 if browse_col.button("Browse", key="history_root_browse"):
     try:
@@ -58,7 +54,6 @@ if browse_col.button("Browse", key="history_root_browse"):
             keep_project_path("history_root")
     except Exception as exc:
         st.error(str(exc))
-apply_project_default("history_root", "results")
 output_dir = remember_widget(path_col, "text_input", "Results directory", key="history_root",
                              on_change=lambda: keep_project_path("history_root"))
 if section == "Run Library" or not output_dir.strip():

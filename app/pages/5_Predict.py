@@ -19,7 +19,7 @@ from soil_mir.services.model_catalog import NOT_RECORDED, list_model_catalog, mo
 from soil_mir.services.projects import protect_spectra
 from soil_mir.ui_models import render_model_preview
 from soil_mir.ui_projects import (
-    apply_project_default, keep_project_path, known_spectra_folders, project_folder,
+    current_results_button, keep_project_path, known_spectra_folders, project_folder,
     show_output_directory,
 )
 from soil_mir.general_a_settings import is_general_a_version
@@ -130,12 +130,7 @@ def catalog_label(entry):
 
 def path_widget(label, key, *, kind, prompt, placeholder, project_area=None):
     if project_area:
-        project_results = project_folder(project_area)
-        if st.button("Use current project results", key=f"project_results_{key}",
-                     disabled=not project_results):
-            apply_project_default(key, project_area, plain=True, chosen=True)
-        else:
-            apply_project_default(key, project_area, plain=True)
+        current_results_button(key, project_area, button_key=f"project_results_{key}", plain=True)
     text_col, browse_col = st.columns([5, 1], vertical_alignment="bottom")
     if browse_col.button("Browse…", key=f"browse_{key}", use_container_width=True):
         try:
@@ -423,17 +418,16 @@ else:
     limits = state.get("rc6_predict_limits", ("Automatic", 0.25, 10.0))
     output_dir = state.get("soil_mir_predict_output_input", "")
 
-output_ready = False
-cache_root = Path.home() / ".soil_mir_app" / "prediction_cache"
-if section == "Input and run" and output_dir.strip():
+project_predictions = project_folder("predictions")
+output_ready = bool(output_dir.strip())
+output_root = prediction_folder = cache_root = None
+if project_predictions and section == "Input and run" and output_ready:
     try:
         output_root = Path(output_dir).expanduser()
-        project_predictions = project_folder("predictions")
-        use_project_leaf = (
-            project_predictions and output_root.resolve() == Path(project_predictions).resolve()
-        )
+        use_project_leaf = output_root.resolve() == Path(project_predictions).resolve()
     except (OSError, ValueError, RuntimeError):
         st.warning("Choose a valid prediction results folder.")
+        output_ready = False
     else:
         prediction_folder = output_root if use_project_leaf else output_root / "predictions"
         cache_parent = output_root.parent if use_project_leaf else output_root
@@ -565,7 +559,15 @@ if check or run:
         if check:
             invalidate_compatibility()
             confirmed_signature = None
-        protect_spectra(cache_root, *known_spectra_folders())
+        if not project_predictions:
+            output_root = Path(output_dir).expanduser() if output_dir.strip() else None
+            if output_root is not None:
+                prediction_folder = output_root / "predictions"
+                cache_root = output_root / ".soil_mir_cache"
+        if cache_root is None:
+            cache_root = Path.home() / ".soil_mir_app" / "prediction_cache"
+        if project_predictions:
+            protect_spectra(cache_root, *known_spectra_folders())
         if run:
             try:
                 output_root.mkdir(parents=True, exist_ok=True)

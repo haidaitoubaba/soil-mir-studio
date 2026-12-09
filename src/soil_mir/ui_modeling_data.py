@@ -34,7 +34,8 @@ from soil_mir.services.acceptance import (
 from soil_mir.services import local_paths
 from soil_mir.services.projects import protect_spectra
 from soil_mir.ui_projects import (
-    apply_project_default, keep_project_path, known_spectra_folders, show_output_directory,
+    apply_project_default, keep_project_path, known_spectra_folders, project_folder,
+    show_output_directory,
 )
 
 
@@ -242,7 +243,8 @@ def render_data():
             metadata = load_property_metadata(reference_path)
             source = "results"
             output_path = Path(output_text).expanduser()
-            protect_spectra(output_path / ".soil_mir_cache", *known_spectra_folders())
+            if project_folder("results"):
+                protect_spectra(output_path / ".soil_mir_cache", *known_spectra_folders())
             check_results_folder(output_path)
             source = "preflight"
             identity = source_identity(spectra_path, reference_path, output_path)

@@ -241,7 +241,7 @@ def test_cleanup_and_frozen_qc_are_only_used_by_explicit_action(tmp_path, monkey
 
 def open_history(app, section_name, run_dir):
     app.switch_page("pages/6_Run_History.py").run()
-    app.text_input(key="_rc6_value_history_root").set_value(str(run_dir.parent)).run()
+    button(app, "Use current project results").click().run()
     next(item for item in app.selectbox if item.label == "Select run").set_value(run_dir.name).run()
     section(app, section_name, "history")
 
@@ -291,7 +291,7 @@ def wait_for_training(app):
     assert not app.exception and not app.error
 
 
-def test_open_previous_run_from_history_and_use_results_in_predict(calibration_run):
+def test_open_previous_run_from_history_and_use_project_results_in_predict(calibration_run):
     _, results = calibration_run
     run_dir = Path(results["STC::kfold"]["artifacts"]["workbook"]).parents[2]
     app = AppTest.from_file(HOME, default_timeout=60)
@@ -309,8 +309,7 @@ def test_open_previous_run_from_history_and_use_results_in_predict(calibration_r
     assert any(item.value == "Outer-split RMSE" for item in app.subheader)
 
     app.switch_page("pages/5_Predict.py").run()
-    assert app.button(key="project_results_rc6_predict_root_input").disabled
-    app.text_input(key="_rc6_predict_path_rc6_predict_root_input").set_value(str(run_dir.parent)).run()
+    app.button(key="project_results_rc6_predict_root_input").click().run()
     assert not app.exception
     assert app.session_state["rc6_section_predict"] == "Model"
     assert app.text_input(key="_rc6_predict_path_rc6_predict_root_input").value == str(run_dir.parent)

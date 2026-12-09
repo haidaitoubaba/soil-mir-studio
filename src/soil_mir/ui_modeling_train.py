@@ -23,7 +23,7 @@ from soil_mir.services.qc_manifest import read_manifest
 from soil_mir.services.run_control import start_validation_job
 from soil_mir.ui_modeling_config import apply_configuration, validate_current_configuration
 from soil_mir.ui_modeling_errors import check_results_folder, show_modeling_error
-from soil_mir.ui_projects import known_spectra_folders
+from soil_mir.ui_projects import known_spectra_folders, project_folder
 from soil_mir.ui_state import clear_run_preflight, request_section
 from soil_mir.ui_tables import show_table
 
@@ -448,10 +448,12 @@ def render_preflight(action):
         if action:
             source = "results"
             output = Path(state.soil_mir_output_dir).expanduser()
-            protect_spectra(output / ".soil_mir_cache", *known_spectra_folders())
-            protect_spectra(output, *known_spectra_folders())
-            if resume_dir:
-                protect_spectra(resume_dir, *known_spectra_folders())
+            if project_folder("results"):
+                sources = known_spectra_folders()
+                protect_spectra(output / ".soil_mir_cache", *sources)
+                protect_spectra(output, *sources)
+                if resume_dir:
+                    protect_spectra(resume_dir, *sources)
             check_results_folder(output)
     except Exception as exc:
         show_modeling_error(exc, "Training inputs could not be checked. Review your paths and try again.",
@@ -590,7 +592,8 @@ def queue_training(payload, qc, resume_dir):
         st.error("Preflight data are unavailable. Check again before training.")
         return
     try:
-        protect_spectra(resume_dir or payload["output_dir"], *known_spectra_folders())
+        if project_folder("results"):
+            protect_spectra(resume_dir or payload["output_dir"], *known_spectra_folders())
         job = start_validation_job(
             datasets=datasets,
             properties=payload["properties"],

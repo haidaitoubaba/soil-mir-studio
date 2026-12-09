@@ -134,7 +134,9 @@ def render_setup():
     state = st.session_state
     a, b = st.columns(2)
     mode = source_mode(state)
-    tile_button(a, "Use Modeling spectra", "link", key="rc7_qc_linked",
+    project = project_folder("qc")
+    linked_label = "Use Modeling spectra" if project else "Use current project spectra"
+    tile_button(a, linked_label, "link", key="rc7_qc_linked",
                 selected=mode == "linked", on_click=choose_source, args=(state, "linked"))
     tile_button(b, "Independent", "folder_open", key="rc7_qc_independent",
                 selected=mode == "independent", on_click=choose_source, args=(state, "independent"))
@@ -181,17 +183,23 @@ def render_setup():
     if reset_col.button("Use suggested folder", key="qc_default_output",
                         disabled=not suggested, help=suggested or None, wrap=True):
         qc_output_default(state, directory.strip(), reset=True)
+    help_text = (
+        "QC reports and calibration manifests go to the project folder. "
+        "You can choose another folder." if project else
+        "Where QC reports and calibration manifests are saved. It follows the spectra "
+        "folder until you choose or type another folder."
+    )
     output = remember_widget(
         text_col, "text_input", "QC output directory", key="qc_output",
         on_change=lambda: keep_project_path("qc_output"),
-        help="QC reports and calibration manifests go to the project folder or a suggested "
-             "folder next to the spectra. You can choose another folder.",
+        help=help_text,
     ).strip()
     if output:
-        if not project_folder("qc"):
+        if project:
+            show_output_directory(output, "QC reports and snapshots", directory,
+                                  *known_spectra_folders())
+        else:
             st.code(output, language=None, wrap_lines=True)
-        show_output_directory(output, "QC reports and snapshots", directory,
-                              *known_spectra_folders())
     batch_label = remember_widget(st, "text_input", "Lab / instrument / batch label (optional)",
                                   key="qc_batch_label")
     grouping = st.container()
@@ -541,7 +549,8 @@ def render_setup():
         progress = st.progress(0., text="Reading spectra")
         try:
             cache_root = Path.home() / ".soil_mir_app" / "qc_cache"
-            protect_spectra(cache_root, directory, *known_spectra_folders())
+            if project:
+                protect_spectra(cache_root, directory, *known_spectra_folders())
             data = prepare_review_batch(
                 directory, pattern=pattern, batch_label=batch_label, expected=expected,
                 lower=lower, upper=upper, exclude_co2=exclude_co2, regions=regions,

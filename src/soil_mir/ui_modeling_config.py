@@ -513,7 +513,6 @@ def render_profiles():
         st.caption("Check your data and results folder to use saved profiles.")
         return
     available_properties = st.session_state.get("soil_mir_properties", [])
-    destination = profile_directory(output_dir)
     with st.popover("Profiles"):
         try:
             profiles = list_profiles(output_dir)
@@ -598,7 +597,9 @@ def render_profiles():
                         use_container_width=True,
                     ):
                         try:
-                            protect_spectra(destination, *known_spectra_folders())
+                            if project_folder("results"):
+                                protect_spectra(profile_directory(output_dir),
+                                                *known_spectra_folders())
                             delete_profile(
                                 output_dir,
                                 pending_delete,
@@ -643,9 +644,9 @@ def render_profiles():
         ):
             try:
                 values = validate_current_configuration()
-                protect_spectra(destination, *known_spectra_folders())
                 if project_folder("results"):
-                    check_output_directory(destination, *known_spectra_folders(), allow_missing=True)
+                    check_output_directory(profile_directory(output_dir),
+                                           *known_spectra_folders(), allow_missing=True)
                 path = save_profile(
                     output_dir,
                     profile_name,

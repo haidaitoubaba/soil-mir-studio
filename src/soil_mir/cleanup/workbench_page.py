@@ -50,12 +50,11 @@ def background_executor():
 
 
 def check_cleanup_output(path, *spectra, file_or_new_folder=False):
-    if path and str(path).strip():
-        target = Path(path).expanduser()
+    if project_folder("cleanup") and path and str(path).strip():
+        target = Path(str(path).strip()).expanduser()
         sources = (*known_spectra_folders(), *spectra)
         protect_spectra(target, *sources)
-        if project_folder("cleanup"):
-            check_output_directory(target.parent if file_or_new_folder else target, *sources)
+        check_output_directory(target.parent if file_or_new_folder else target, *sources)
 
 
 def import_action(event):
@@ -226,7 +225,7 @@ def execute_action(event):
         desktop.select(event.get("name"))
         return None
     if kind == "save-copy":
-        destination = str(event.get("path", "")).strip()
+        destination = str(event.get("path", ""))
         check_cleanup_output(destination, file_or_new_folder=True)
         path = desktop.save_as(destination)
         return f"Saved Cleanup review copy to {path}"

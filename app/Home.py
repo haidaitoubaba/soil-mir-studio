@@ -7,7 +7,7 @@ import streamlit as st
 from soil_mir.services.projects import prepare_project, recent_projects, remember_project
 from soil_mir.ui_navigation import PAGES, render_sidebar, tile_button
 from soil_mir.ui_projects import known_spectra_folders
-from soil_mir.ui_state import browse_button, request_section
+from soil_mir.ui_state import browse_button
 
 
 st.set_page_config(
@@ -62,17 +62,14 @@ def render_home():
             select_project(path)
 
     tasks = {
-        "qc": ("Check spectra (QC)", "Setup"),
-        "cleanup": ("Clean up data", None),
-        "modeling": ("Build a model", "Data"),
-        "predict": ("Predict", "Model"),
+        "qc": "Check spectra (QC)",
+        "cleanup": "Clean up data",
+        "modeling": "Build a model",
+        "predict": "Predict",
     }
     pages = [(identifier, path, icon) for identifier, _, path, icon in PAGES if identifier in tasks]
     for col, (identifier, path, icon) in zip(st.columns(len(pages)), pages):
-        label, section = tasks[identifier]
-        if tile_button(col, label, icon, key=f"home_{identifier}", selected=False):
-            if section is not None:
-                request_section(identifier, section)
+        if tile_button(col, tasks[identifier], icon, key=f"home_{identifier}", selected=False):
             st.switch_page(path)
 
 

@@ -40,9 +40,10 @@ def test_predict_catalog_never_applies_implicit_model(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ui_models, "preview_model", preview)
     app = AppTest.from_file(PAGES / "5_Predict.py", default_timeout=30)
+    app.session_state["soil_mir_output_dir"] = str(tmp_path)
     app.run()
     assert not app.exception
-    app.text_input(key="_rc6_predict_path_rc6_predict_root_input").set_value(str(tmp_path)).run()
+    app.button(key="project_results_rc6_predict_root_input").click().run()
     catalog = _widget(app.selectbox, "Saved model")
     assert catalog.value is None
     assert any("SNV · rank 2 · R² 0.8 (source validation)" in label for label in catalog.options)

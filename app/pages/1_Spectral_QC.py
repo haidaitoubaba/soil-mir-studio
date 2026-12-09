@@ -12,7 +12,8 @@ import streamlit as st
 from soil_mir.ui_tables import edit_table, show_table
 
 from soil_mir.ui_projects import (
-    apply_project_default, keep_project_path, known_spectra_folders, show_output_directory,
+    apply_project_default, keep_project_path, known_spectra_folders, project_folder,
+    show_output_directory,
 )
 from soil_mir.ui_qc_setup import qc_output_default, render_setup
 from soil_mir.ui_qc_source import (
@@ -856,8 +857,10 @@ else:
         st.stop()
     config, criteria, output = context
     directory, inventory, _, batch_label, *_ = config
-    qc_output_default(state, directory)
-    output = state.get("rc6_value_qc_output", output).strip()
+    if project_folder("qc") or state.get("project_default_qc_output"):
+        qc_output_default(state, directory)
+        output = state.get("rc6_value_qc_output", output).strip()
+        state.rc6_qc_setup = (config, criteria, output)
     try:
         if canonical_directory(directory) != canonical_directory(current_directory):
             invalidate_source(state, "The spectral source changed.")

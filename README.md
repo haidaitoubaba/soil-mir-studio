@@ -106,8 +106,9 @@ reopening extracted table scans in QC. Original input files stay in place.
 ## Cleanup before modelling
 
 Open **Cleanup** to create a session or reopen an existing version 1 session. Choose the reference
-workbook, spectra folder, and output folder, or click **Use paths from Modeling** to reuse inputs
-already inspected in **Modeling → Data**. New sessions read the
+workbook, spectra folder, and output folder. **Use current project paths** reuses paths already
+inspected in **Modeling → Data**. With a project open, **Use paths from Modeling** imports those
+inputs and keeps the Cleanup output you see. New sessions read the
 measured spectral grid used for PLSR calibration. Existing sessions retain their saved spectra
 and review decisions.
 
@@ -139,12 +140,13 @@ Create or open a project on **Home**. New projects live in the system Documents 
 | Modeling and Run History | `Results/` |
 | Prediction workbooks | `Results/predictions/` |
 
-Previously chosen paths and paths you enter or browse to take precedence. **Use current project
-results** jumps to the project folder for the active task in Predict or Run History. The app
-shows output locations and flags folders it cannot write to. Original spectra folders are
-read-only inputs. In Predict, choose external spectra and any measured reference workbook
-separately. Recent projects are stored locally in `~/.soil_mir_app/projects.json`, alongside
-the last-used path settings. You can close a project on **Home** and work with individual paths.
+Previously chosen paths and paths you enter or browse to take precedence. In Predict and Run
+History, **Use current project results** fills the project's folder for the active task. Without
+an open project, it reuses the current Modeling results directory once one is available. With a
+project open, the app checks that output folders are writable and outside the original spectra
+folder. In Predict, choose external spectra and any measured reference workbook separately.
+Recent projects are stored locally in `~/.soil_mir_app/projects.json`, alongside the last-used path
+settings. You can close a project on **Home** and work with individual paths.
 
 ### Modeling and prediction
 

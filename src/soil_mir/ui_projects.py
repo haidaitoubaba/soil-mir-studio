@@ -3,7 +3,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from soil_mir.services.projects import PROJECT_FOLDERS, check_output_directory, protect_spectra
+from soil_mir.services.projects import PROJECT_FOLDERS, check_output_directory
 from soil_mir.ui_state import reset_remembered
 
 
@@ -51,17 +51,28 @@ def apply_project_default(key, area, *, plain=False, chosen=False, suggested=Non
         state[marker] = default
 
 
+def current_results_button(key, area, *, button_key, plain=False):
+    """Use the project's results or the current Modeling results on request."""
+    project_results = project_folder(area)
+    results = project_results or st.session_state.get("soil_mir_output_dir", "")
+    chosen = st.button("Use current project results", key=button_key, disabled=not results)
+    if chosen and not project_results:
+        if plain:
+            st.session_state[key] = results
+        else:
+            reset_remembered(key, results)
+        keep_project_path(key)
+    else:
+        apply_project_default(key, area, plain=plain, chosen=chosen)
+
+
 def show_output_directory(path, label, *spectra_folders, allow_missing=True):
     """Show the effective project destination while permitting checks that do not write."""
-    if not path:
-        return False
-    active = st.session_state.get("soil_mir_project")
+    if not path or not st.session_state.get("soil_mir_project"):
+        return bool(path)
     try:
-        if active:
-            st.caption(f"{label} · {Path(path).expanduser().resolve()}")
-            check_output_directory(path, *spectra_folders, allow_missing=allow_missing)
-        else:
-            protect_spectra(path, *spectra_folders)
+        st.caption(f"{label} · {Path(path).expanduser().resolve()}")
+        check_output_directory(path, *spectra_folders, allow_missing=allow_missing)
     except (OSError, ValueError, RuntimeError) as exc:
         st.warning(f"{label}: {exc}")
         return False

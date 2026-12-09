@@ -134,6 +134,9 @@ class NewSession {
 
   update(data) {
     clearTimeout(this.poll);
+    this.el("new-use-project-paths").textContent = data.projectOutput
+      ? "Use paths from Modeling"
+      : "Use current project paths";
     this.pending = Boolean(data.importProgress);
     if (this.pending) {
       this.message(data.importProgress.message);

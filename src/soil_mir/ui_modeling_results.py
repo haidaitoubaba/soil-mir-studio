@@ -26,7 +26,7 @@ from soil_mir.reporting import read_run_manifest
 from soil_mir.services.model_catalog import catalog_options, list_model_catalog
 from soil_mir.services.projects import protect_spectra
 from soil_mir.ui_models import use_in_predict
-from soil_mir.ui_projects import known_spectra_folders, show_output_directory
+from soil_mir.ui_projects import known_spectra_folders, project_folder, show_output_directory
 from soil_mir.regions import (
     build_tolerance_comparison,
 )
@@ -337,11 +337,12 @@ def render_results():
                                 raise ValueError(
                                     "Each spectral region needs a high and a low wavenumber."
                                 )
-                            config = load_run_config(last_run)
-                            sources = (*known_spectra_folders(), config.get("spectra_dir"))
-                            protect_spectra(last_run, *sources)
-                            cache = Path(config.get("output_dir") or Path(last_run).parent)
-                            protect_spectra(cache / ".soil_mir_cache", *sources)
+                            if project_folder("results"):
+                                config = load_run_config(last_run)
+                                sources = (*known_spectra_folders(), config.get("spectra_dir"))
+                                protect_spectra(last_run, *sources)
+                                cache = Path(config.get("output_dir") or Path(last_run).parent)
+                                protect_spectra(cache / ".soil_mir_cache", *sources)
                             refit = refit_saved_run_rank(
                                 last_run,
                                 property_name=selected_property,

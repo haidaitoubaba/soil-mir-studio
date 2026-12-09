@@ -8,6 +8,7 @@ from streamlit.testing.v1 import AppTest
 
 from soil_mir.services import projects
 from soil_mir.services.local_paths import load_path_preferences, save_path_preferences
+from soil_mir.ui_navigation import section_key
 from v08_baseline_data import ROOT, external_prediction_inputs, legacy_prediction_model
 
 
@@ -78,6 +79,11 @@ def test_no_project_keeps_existing_page_defaults(project_settings, tmp_path, mon
         assert any(item.label.endswith(label) for item in app.button)
     app.button(key="home_modeling").click().run()
     assert app.title[0].value == "Modeling"
+    app.button(key=section_key("modeling", "Validation")).click().run()
+    app.switch_page("Home.py").run()
+    app.button(key="home_modeling").click().run()
+    assert app.session_state["rc6_section_modeling"] == "Validation"
+    app.button(key=section_key("modeling", "Data")).click().run()
     for page, (key, _) in OUTPUTS.items():
         visit(app, page)
         assert app.text_input(key=key).value == ""
@@ -89,13 +95,13 @@ def test_no_project_keeps_existing_page_defaults(project_settings, tmp_path, mon
     visit(app, "cleanup")
     assert payloads[-1]["projectOutput"] == ""
     assert payloads[-1]["pathDrafts"] == {}
-    app.session_state["soil_mir_output_dir"] = str(tmp_path / "old modeling results")
     for page in ("predict", "history"):
         visit(app, page)
         button, = [item for item in app.button if item.label == "Use current project results"]
         assert button.disabled
     use_prediction_model(app, legacy_prediction_model(tmp_path / "model.joblib"))
     assert app.text_input(key=PREDICTION_OUTPUT).value == ""
+    assert app.button(key="project_results_soil_mir_predict_output_input").disabled
     assert not project_settings[1].exists()
 
 
@@ -127,6 +133,7 @@ def test_create_and_open_projects_and_keep_manual_paths(project_settings, tmp_pa
 
     second = tmp_path / "Opened project"
     second.mkdir()
+    app.session_state["soil_mir_output_dir"] = str(tmp_path / "earlier modeling results")
     app.switch_page("Home.py").run()
     app.text_input(key="open_project_path").set_value(str(second)).run()
     action(app, "Open project")
@@ -189,6 +196,7 @@ def test_prediction_writes_in_project_leaf_and_respects_manual_output(project_se
     app.session_state["rc6_requested_section_predict"] = "Input and run"
     app.run()
     action(app, "Use current project results")
+    assert app.text_input(key=PREDICTION_OUTPUT).value == str(workbook_folder)
     action(app, "Run prediction")
     project_result = app.session_state["soil_mir_prediction_result"]
     assert project_result["workbook_path"].parent == workbook_folder
