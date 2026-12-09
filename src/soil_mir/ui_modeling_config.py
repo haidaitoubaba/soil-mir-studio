@@ -5,6 +5,7 @@ import math
 from copy import deepcopy
 
 import streamlit as st
+from soil_mir.ui_modeling_errors import show_modeling_error
 from soil_mir.ui_tables import show_table
 
 from soil_mir.ui_state import clear_run_preflight, show_effective_windows
@@ -65,6 +66,24 @@ DEFAULTS = {
 
 DEFAULT_RANGE = (600.0, 4000.0)
 PROFILE_SESSION_KEYS = set(PROFILE_WIDGET_KEYS) | {"soil_mir_reference_ranges"}
+WIDGET_LIMITS = {
+    "cfg_wn_min": (400.0, 4000.0),
+    "cfg_wn_max": (400.0, 4000.0),
+    "cfg_internal_cv_folds": (2, 20),
+    "cfg_outer_cv_folds": (2, 20),
+    "cfg_n_repeats": (1, 500),
+    "cfg_validation_fraction": (0.05, 0.95),
+    "cfg_ks_sg_window": (3, None),
+    "cfg_ks_sg_polyorder": (0, None),
+    "cfg_ks_pca_variance": (0.50, 0.999),
+    "cfg_random_seed": (0, None),
+    "cfg_max_rank": (1, 50),
+    "cfg_outer_n_jobs": (1, 32),
+    "cfg_inner_thread_limit": (1, 8),
+}
+KS_REPRESENTATIONS = ("raw", "derivative_snv", "pca")
+KS_AXIS_LABELS = {"native_npt": "Declared valid points (NPT)",
+                  "legacy_array_length": "Historical array length"}
 VALIDATION_DESCRIPTIONS = {
     "kfold": "Split soils into folds and test on each fold once.",
     "monte_carlo": "Randomly set aside a new set of soils for each repeat.",
@@ -116,6 +135,8 @@ def cfg_widget(container, kind, label, *args, key, **kwargs):
         state[key] = deepcopy(state[widget_key])
         configuration_edited()
 
+    if kind == "number_input" and key in WIDGET_LIMITS:
+        kwargs["min_value"], kwargs["max_value"] = WIDGET_LIMITS[key]
     result = getattr(container, kind)(label, *args, key=widget_key, on_change=store, **kwargs)
     state[key] = deepcopy(result)
     return result
@@ -193,8 +214,6 @@ def render_validation():
     with validation_left:
         cfg_widget(st, "number_input",
             "Internal CV folds",
-            min_value=2,
-            max_value=20,
             step=1,
             key=PROFILE_WIDGET_KEYS[
                 "soil_mir_internal_cv_folds"
@@ -202,8 +221,6 @@ def render_validation():
         )
         cfg_widget(st, "number_input",
             "Outer K-fold folds",
-            min_value=2,
-            max_value=20,
             step=1,
             key=PROFILE_WIDGET_KEYS[
                 "soil_mir_outer_cv_folds"
@@ -215,8 +232,6 @@ def render_validation():
         )
         cfg_widget(st, "number_input",
             "Monte Carlo repeats",
-            min_value=1,
-            max_value=500,
             step=1,
             key=PROFILE_WIDGET_KEYS[
                 "soil_mir_n_repeats"
@@ -230,8 +245,6 @@ def render_validation():
     with validation_right:
         cfg_widget(st, "number_input",
             "Holdout fraction",
-            min_value=0.05,
-            max_value=0.95,
             step=0.05,
             key=PROFILE_WIDGET_KEYS[
                 "soil_mir_validation_fraction"
@@ -262,11 +275,7 @@ def render_validation():
         )
         ks_representation = cfg_widget(st, "selectbox",
             "Kennard–Stone representation",
-            [
-                "raw",
-                "derivative_snv",
-                "pca",
-            ],
+            KS_REPRESENTATIONS,
             key=PROFILE_WIDGET_KEYS[
                 "soil_mir_ks_representation"
             ],
@@ -277,20 +286,17 @@ def render_validation():
         )
         if "kennard_stone" in validation_methods:
             cfg_widget(st, "selectbox", "OPUS axis for Kennard–Stone sampling",
-                       ["native_npt", "legacy_array_length"],
+                       tuple(KS_AXIS_LABELS),
                        key=PROFILE_WIDGET_KEYS["soil_mir_ks_axis_mode"],
-                       format_func={"native_npt": "Declared valid points (NPT)",
-                                    "legacy_array_length": "Historical array length"}.get,
+                       format_func=KS_AXIS_LABELS.get,
                        help="This grid is used only to select the Kennard–Stone soils.")
         if "kennard_stone" in validation_methods and ks_representation == "derivative_snv":
-            cfg_widget(st, "number_input", "KS sampling derivative window", min_value=3, step=2,
+            cfg_widget(st, "number_input", "KS sampling derivative window", step=2,
                        key=PROFILE_WIDGET_KEYS["soil_mir_ks_sg_window"])
-            cfg_widget(st, "number_input", "KS sampling polynomial order", min_value=0, step=1,
+            cfg_widget(st, "number_input", "KS sampling polynomial order", step=1,
                        key=PROFILE_WIDGET_KEYS["soil_mir_ks_sg_polyorder"])
         cfg_widget(st, "number_input",
             "KS PCA retained variance",
-            min_value=0.50,
-            max_value=0.999,
             step=0.01,
             key=PROFILE_WIDGET_KEYS[
                 "soil_mir_ks_pca_variance"
@@ -307,7 +313,6 @@ def render_validation():
             st,
             "number_input",
             "Random seed",
-            min_value=0,
             step=1,
             key=PROFILE_WIDGET_KEYS["soil_mir_random_seed"],
         )
@@ -321,16 +326,12 @@ def render_settings():
         lower_col, upper_col = st.columns(2)
         cfg_widget(lower_col, "number_input",
             "Minimum (cm⁻¹)",
-            min_value=400.0,
-            max_value=4000.0,
             step=0.0001,
             format="%.4f",
             key="cfg_wn_min",
         )
         cfg_widget(upper_col, "number_input",
             "Maximum (cm⁻¹)",
-            min_value=400.0,
-            max_value=4000.0,
             step=0.0001,
             format="%.4f",
             key="cfg_wn_max",
@@ -414,8 +415,6 @@ def render_settings():
             st,
             "number_input",
             "Maximum PLS rank",
-            min_value=1,
-            max_value=50,
             step=1,
             key=PROFILE_WIDGET_KEYS["soil_mir_max_rank"],
         )
@@ -430,8 +429,6 @@ def render_settings():
         )
         cfg_widget(st, "number_input",
             "Outer parallel workers",
-            min_value=1,
-            max_value=32,
             step=1,
             key=PROFILE_WIDGET_KEYS[
                 "soil_mir_outer_n_jobs"
@@ -443,8 +440,6 @@ def render_settings():
         )
         cfg_widget(st, "number_input",
             "Inner numerical threads per worker",
-            min_value=1,
-            max_value=8,
             step=1,
             key=PROFILE_WIDGET_KEYS[
                 "soil_mir_inner_thread_limit"
@@ -457,6 +452,58 @@ def render_settings():
         reference_range_inputs(render=True)
 
 
+def prepare_profile_settings(loaded, available_properties):
+    allowed = {key: value for key, value in loaded.items() if key in PROFILE_SESSION_KEYS}
+    allowed.setdefault("soil_mir_validation_methods", [])
+    allowed.setdefault("soil_mir_selected_properties", [])
+    allowed.setdefault("soil_mir_preprocessing_methods", list(LEGACY_PREPROCESSING_NAMES))
+
+    for key, value in allowed.items():
+        default = DEFAULTS.get(key)
+        if isinstance(default, list):
+            item_type = int if key == "soil_mir_sg_windows" else str
+            valid = isinstance(value, list) and all(type(item) is item_type for item in value)
+        elif type(default) is float:
+            valid = type(value) in (int, float) and -math.inf < value < math.inf
+        else:
+            valid = default is None or type(value) is type(default)
+        if not valid:
+            raise ValueError(f"Invalid value for {key}.")
+
+    choices = (
+        ("soil_mir_validation_methods", VALIDATION_METHOD_LABELS, True),
+        ("soil_mir_ks_representation", KS_REPRESENTATIONS, False),
+        ("soil_mir_ks_axis_mode", KS_AXIS_LABELS, False),
+    )
+    for key, options, multiple in choices:
+        values = allowed.get(key, DEFAULTS[key])
+        if any(value not in options for value in (values if multiple else [values])):
+            raise ValueError(f"Unsupported option for {key}.")
+
+    if "soil_mir_wn_range" in allowed:
+        bounds = allowed["soil_mir_wn_range"]
+        if not isinstance(bounds, list) or len(bounds) != 2:
+            raise ValueError("The saved spectral range needs two limits.")
+        allowed["soil_mir_wn_range"] = tuple(bounds)
+    ranges = allowed.get("soil_mir_reference_ranges", {})
+    if not isinstance(ranges, dict) or any(not isinstance(bounds, dict) for bounds in ranges.values()):
+        raise ValueError("Invalid reference-value limits.")
+
+    allowed["soil_mir_selected_properties"] = [
+        prop for prop in allowed["soil_mir_selected_properties"] if prop in available_properties
+    ]
+    updates = profile_widget_updates(allowed, available_properties)
+    spectral_bounds = dict(zip(("cfg_wn_min", "cfg_wn_max"), updates.get("cfg_wn_range", ())))
+    for key, (minimum, maximum) in WIDGET_LIMITS.items():
+        if key not in updates and key not in spectral_bounds:
+            continue
+        value = spectral_bounds.get(key, updates.get(key))
+        limit = 2**53 - 1 if maximum is None else maximum
+        if type(value) not in (int, float) or not minimum <= value <= limit:
+            raise ValueError(f"Out-of-range setting for {key}.")
+    return allowed, updates
+
+
 def render_profiles():
     output_dir = st.session_state.get("soil_mir_output_dir")
     if not output_dir:
@@ -464,7 +511,12 @@ def render_profiles():
         return
     available_properties = st.session_state.get("soil_mir_properties", [])
     with st.popover("Profiles"):
-        profiles = list_profiles(output_dir)
+        try:
+            profiles = list_profiles(output_dir)
+        except Exception as exc:
+            show_modeling_error(exc, "Saved profiles could not be listed. Check the results folder.",
+                                source="profile")
+            return
         if profiles:
             selected_profile = st.selectbox(
                 "Profile",
@@ -481,57 +533,20 @@ def render_profiles():
                     use_container_width=True,
                 ):
                     try:
-                        loaded = load_profile(
-                            profiles[selected_profile]
-                        )
+                        loaded = load_profile(profiles[selected_profile])
+                        allowed, updates = prepare_profile_settings(loaded, available_properties)
                     except Exception as exc:
-                        st.error(str(exc))
+                        show_modeling_error(exc, "The profile could not be loaded. Try another saved profile.",
+                                            source="profile")
                     else:
-                        allowed = {
-                            key: value
-                            for key, value in loaded.items()
-                            if key in PROFILE_SESSION_KEYS
-                        }
-                        allowed.setdefault("soil_mir_validation_methods", [])
-                        allowed.setdefault("soil_mir_selected_properties", [])
                         clear_run_preflight(st.session_state)
                         st.session_state.pop("soil_mir_resume_run_dir", None)
-                        if "soil_mir_selected_properties" in allowed:
-                            allowed[
-                                "soil_mir_selected_properties"
-                            ] = [
-                                prop
-                                for prop in allowed[
-                                    "soil_mir_selected_properties"
-                                ]
-                                if prop in available_properties
-                            ]
-                        if "soil_mir_wn_range" in allowed:
-                            allowed[
-                                "soil_mir_wn_range"
-                            ] = tuple(
-                                allowed[
-                                    "soil_mir_wn_range"
-                                ]
-                            )
-                        # Older profiles reproduce the original four-method search.
-                        allowed.setdefault(
-                            "soil_mir_preprocessing_methods",
-                            list(LEGACY_PREPROCESSING_NAMES),
-                        )
                         st.session_state.modeling_profile_source = selected_profile
                         st.session_state.loaded_profile_preprocessing = (
                             selected_profile, list(allowed["soil_mir_preprocessing_methods"])
                         )
-                        st.session_state.update(
-                            allowed
-                        )
-                        st.session_state.update(
-                            profile_widget_updates(
-                                allowed,
-                                available_properties,
-                            )
-                        )
+                        st.session_state.update(allowed)
+                        st.session_state.update(updates)
                         st.session_state.pop(
                             "soil_mir_profile_delete_pending",
                             None,

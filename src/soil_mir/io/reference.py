@@ -1,16 +1,39 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
 
 import numpy as np
 import pandas as pd
+from lxml.etree import XMLSyntaxError
+from openpyxl.utils.exceptions import InvalidFileException
 
 from soil_mir.config import ColumnConfig
 from soil_mir.io.scan_sources import match_scan_keys
 
 
 VALID_TRANSFORMS = {"none", "sqrt", "log", "log10", "cbrt", "boxcox", "yeojohnson"}
+
+
+class ReferenceDataError(ValueError):
+    """A reference workbook opened or structured incorrectly for calibration."""
+
+
+@contextmanager
+def _excel_read_errors(sheet=None):
+    try:
+        yield
+    except (BadZipFile, InvalidFileException, ParseError, XMLSyntaxError,
+            ValueError, KeyError, ImportError) as exc:
+        if sheet is None:
+            message = "The reference file could not be read as Excel. Save and select an .xlsx copy."
+        else:
+            message = (f"The worksheet {sheet!r} could not be read. Check its name in the reference "
+                       "workbook or save a readable .xlsx copy.")
+        raise ReferenceDataError(message) from exc
 
 
 @dataclass(frozen=True)
@@ -35,19 +58,19 @@ class PropertySummary:
 def validate_reference_frame(frame: pd.DataFrame, columns: ColumnConfig) -> None:
     missing = [name for name in columns.required if name not in frame.columns]
     if missing:
-        raise ValueError(f"Reference sheet is missing columns: {missing}")
+        raise ReferenceDataError(f"The reference worksheet is missing columns {', '.join(missing)}")
 
     values = frame[columns.reference_value].dropna()
     try:
         numeric = pd.to_numeric(values, errors="raise").to_numpy(dtype=float)
     except (TypeError, ValueError) as exc:
-        raise ValueError("Nonempty reference values must be numeric") from exc
+        raise ReferenceDataError("Nonempty reference values must be numeric") from exc
     if not np.isfinite(numeric).all():
-        raise ValueError("Reference values must be finite")
+        raise ReferenceDataError("Reference values must be finite")
 
     labelled = frame[columns.reference_value].notna()
     if frame.loc[labelled, columns.sample_id].isna().any():
-        raise ValueError("Every nonempty reference value must have a sample ID")
+        raise ReferenceDataError("Every nonempty reference value must have a sample ID")
 
 
 def discover_property_sheets(
@@ -57,7 +80,7 @@ def discover_property_sheets(
 ) -> list[str]:
     columns = columns or ColumnConfig()
     workbook_path = Path(workbook_path)
-    with pd.ExcelFile(workbook_path) as workbook:
+    with _excel_read_errors(), pd.ExcelFile(workbook_path) as workbook:
         valid: list[str] = []
         for sheet in workbook.sheet_names:
             if sheet in skip_sheets:
@@ -66,7 +89,7 @@ def discover_property_sheets(
             if all(col in header for col in columns.required):
                 valid.append(sheet)
     if not valid:
-        raise ValueError("No property sheets with the required columns were found")
+        raise ReferenceDataError("No property sheets with the required columns were found")
     return valid
 
 
@@ -80,7 +103,7 @@ def _parse_optional_bool(value: object) -> bool | None:
         return True
     if text in {"false", "no", "n", "0"}:
         return False
-    raise ValueError(f"Cannot interpret boolean metadata value: {value!r}")
+    raise ReferenceDataError(f"Use Yes or No in the Exclude CO2 column instead of {value!r}")
 
 
 def load_property_metadata(
@@ -88,7 +111,7 @@ def load_property_metadata(
     metadata_sheet: str = "Property Metadata",
 ) -> dict[str, dict[str, object]]:
     workbook_path = Path(workbook_path)
-    with pd.ExcelFile(workbook_path) as workbook:
+    with _excel_read_errors(), pd.ExcelFile(workbook_path) as workbook:
         if metadata_sheet not in workbook.sheet_names:
             return {}
         frame = workbook.parse(metadata_sheet)
@@ -96,7 +119,9 @@ def load_property_metadata(
     required = {"Property", "Units", "Transform"}
     missing = required - set(frame.columns)
     if missing:
-        raise ValueError(f"Metadata sheet is missing columns: {sorted(missing)}")
+        raise ReferenceDataError(
+            "The Property Metadata sheet needs the Property, Units, and Transform columns"
+        )
 
     result: dict[str, dict[str, object]] = {}
     for _, row in frame.iterrows():
@@ -117,7 +142,10 @@ def load_property_metadata(
         transform_raw = row.get("Transform")
         transform = "none" if pd.isna(transform_raw) else str(transform_raw).strip().lower()
         if transform not in VALID_TRANSFORMS:
-            raise ValueError(f"Invalid transform {transform!r} for {prop}")
+            raise ReferenceDataError(
+                f"Invalid transform {transform!r} for {prop}. Choose a supported transform "
+                "such as none, sqrt, or log in Property Metadata"
+            )
         units = "" if pd.isna(row.get("Units")) else str(row.get("Units")).strip()
         result[prop] = {
             "units": units,
@@ -133,8 +161,9 @@ def read_property_sheet(
     columns: ColumnConfig | None = None,
 ) -> pd.DataFrame:
     columns = columns or ColumnConfig()
-    frame = pd.read_excel(workbook_path, sheet_name=sheet,
-                          dtype={columns.sample_id: object, columns.reference_file: object})
+    with _excel_read_errors(sheet):
+        frame = pd.read_excel(workbook_path, sheet_name=sheet,
+                              dtype={columns.sample_id: object, columns.reference_file: object})
     validate_reference_frame(frame, columns)
     return frame
 

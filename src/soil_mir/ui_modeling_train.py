@@ -21,6 +21,7 @@ from soil_mir.services.history import load_run_config, pending_run_keys
 from soil_mir.services.qc_manifest import read_manifest
 from soil_mir.services.run_control import start_validation_job
 from soil_mir.ui_modeling_config import apply_configuration, validate_current_configuration
+from soil_mir.ui_modeling_errors import check_results_folder, show_modeling_error
 from soil_mir.ui_state import clear_run_preflight, request_section
 from soil_mir.ui_tables import show_table
 
@@ -404,8 +405,11 @@ def render_preflight(action):
         if not resume_dir:
             try:
                 apply_configuration(validate_current_configuration())
-            except (ValueError, TypeError) as exc:
+            except ValueError as exc:
                 st.error(str(exc))
+                return
+            except Exception as exc:
+                show_modeling_error(exc, "Training settings could not be checked. Try again.")
                 return
 
     required = ("spectra_dir", "reference_excel", "output_dir",
@@ -425,13 +429,26 @@ def render_preflight(action):
     properties = list(state.soil_mir_selected_properties)
     methods = list(state.soil_mir_validation_methods)
     reference_ranges = state.get("soil_mir_reference_ranges", {})
-    settings = analysis_settings()
+    source = None
     try:
+        settings = analysis_settings()
+        source = "resume" if resume_dir else "qc"
         opus_mode, ks_mode, qc = load_training_source(resume_dir)
+        source = "spectra"
         source_files = scan_inventory(Path(state.soil_mir_spectra_dir).expanduser())
-        reference = Path(state.soil_mir_reference_excel).expanduser().stat()
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        st.error(f"Cannot use the selected inputs: {exc}")
+        if not source_files:
+            raise ValueError("The folder contains no supported spectra")
+        source = "reference"
+        reference_path = Path(state.soil_mir_reference_excel).expanduser()
+        if reference_path.is_dir():
+            raise IsADirectoryError(reference_path)
+        reference = reference_path.stat()
+        if action:
+            source = "results"
+            check_results_folder(Path(state.soil_mir_output_dir).expanduser())
+    except Exception as exc:
+        show_modeling_error(exc, "Training inputs could not be checked. Review your paths and try again.",
+                            source=source)
         clear_run_preflight(state)
         if resume_dir:
             state.pop("soil_mir_resume_run_dir", None)
@@ -553,7 +570,8 @@ def run_preflight(payload, qc, signature):
                           state="complete" if passed else "error")
     except Exception as exc:
         clear_run_preflight(state)
-        st.error(f"Preflight could not be completed: {exc}")
+        show_modeling_error(exc, "Preflight could not be completed. Check your inputs and try again.",
+                            source="preflight")
         return False
     return bool(passed)
 
@@ -564,19 +582,23 @@ def queue_training(payload, qc, resume_dir):
     if set(datasets) != set(payload["properties"]):
         st.error("Preflight data are unavailable. Check again before training.")
         return
-    job = start_validation_job(
-        datasets=datasets,
-        properties=payload["properties"],
-        methods=payload["methods"],
-        settings=dict(payload["settings"]),
-        spectra_dir=payload["spectra_dir"],
-        reference_excel=payload["reference_excel"],
-        output_dir=payload["output_dir"],
-        reference_ranges=dict(payload["reference_ranges"]),
-        fallback_exclude_co2=payload["fallback_exclude_co2"],
-        **({"qc_manifest": qc} if qc else {}),
-        resume_run_dir=resume_dir or None,
-    )
+    try:
+        job = start_validation_job(
+            datasets=datasets,
+            properties=payload["properties"],
+            methods=payload["methods"],
+            settings=dict(payload["settings"]),
+            spectra_dir=payload["spectra_dir"],
+            reference_excel=payload["reference_excel"],
+            output_dir=payload["output_dir"],
+            reference_ranges=dict(payload["reference_ranges"]),
+            fallback_exclude_co2=payload["fallback_exclude_co2"],
+            **({"qc_manifest": qc} if qc else {}),
+            resume_run_dir=resume_dir or None,
+        )
+    except Exception as exc:
+        show_modeling_error(exc, "Training could not start. Check your inputs and try again.")
+        return
     state.soil_mir_active_validation_job = job
     state.soil_mir_background_progress = 0.0
     state.soil_mir_background_message = "Validation queued."

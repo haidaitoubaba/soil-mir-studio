@@ -14,12 +14,14 @@ from soil_mir.io.spectra import inspect_spectra_directory
 from soil_mir.ui_modeling_config import (
     cfg_widget, changed_title, config_bulk_buttons, configuration_edited,
 )
+from soil_mir.ui_modeling_errors import REFERENCE_LAYOUT, check_results_folder, show_modeling_error
 from soil_mir.ui_qc_source import current_frozen_path, record_data_inspection
 from soil_mir.ui_state import (
     browse_button, bulk_selection_buttons, clear_run_preflight, remember_widget,
     request_section, reset_remembered,
 )
 from soil_mir.io.reference import (
+    ReferenceDataError,
     discover_property_sheets,
     load_property_metadata,
     match_reference_files,
@@ -208,39 +210,37 @@ def render_data():
         ):
             st.error(
                 "Select spectra, reference workbook, "
-                "and results directory."
+                f"and results directory. {REFERENCE_LAYOUT}"
             )
             st.stop()
 
-        spectra_path = Path(
-            spectra_text
-        ).expanduser()
-        reference_path = Path(
-            reference_text
-        ).expanduser()
-        output_path = Path(
-            output_text
-        ).expanduser()
-
+        source = "spectra"
         try:
+            spectra_path = Path(spectra_text).expanduser()
+            spectra = inspect_spectra_directory(spectra_path)
+            if not spectra.file_count:
+                raise ValueError("The folder contains no supported spectra")
+            source = "reference"
+            reference_path = Path(reference_text).expanduser()
+            if reference_path.is_dir():
+                raise IsADirectoryError(reference_path)
             if from_cleanup:
-                transfer.verify_workbook()
-            spectra = inspect_spectra_directory(
-                spectra_path
-            )
-            properties = discover_property_sheets(
-                reference_path
-            )
-            metadata = load_property_metadata(
-                reference_path
-            )
-            output_path.mkdir(
-                parents=True,
-                exist_ok=True,
-            )
+                try:
+                    transfer.verify_workbook()
+                except ValueError as exc:
+                    raise ReferenceDataError(str(exc)) from exc
+            properties = discover_property_sheets(reference_path)
+            metadata = load_property_metadata(reference_path)
+            source = "results"
+            output_path = Path(output_text).expanduser()
+            check_results_folder(output_path)
+            source = "preflight"
             identity = source_identity(spectra_path, reference_path, output_path)
         except Exception as exc:
-            st.exception(exc)
+            clear_run_preflight(st.session_state)
+            show_modeling_error(exc, "Data could not be checked. Review your paths and try again.",
+                                source=source)
+            return
         else:
             source_signature = (
                 str(spectra_path.resolve()),
@@ -473,7 +473,12 @@ def render_properties():
                                       key="cfg_selected_properties",
                                       placeholder="Choose one or more properties")
             config_bulk_buttons("cfg_selected_properties", properties)
-        rows, details = property_quality(selected, spectra_summary, reference_path_text)
+        try:
+            rows, details = property_quality(selected, spectra_summary, reference_path_text)
+        except Exception as exc:
+            show_modeling_error(exc, "Property quality could not be checked. Review the reference workbook.",
+                                source="reference")
+            rows, details = [], {}
         by_property = {row["Property"]: row for row in rows}
         table = pd.DataFrame([
             {"Property": name, "View": name in selected, "Train": name in training,
@@ -668,10 +673,10 @@ def render_acceptance(selected):
                 )
         except Exception as exc:
             st.session_state.pop("rc6_data_acceptance", None)
-            st.error(
-                "Full local data acceptance failed."
+            show_modeling_error(
+                exc, "Data acceptance could not be completed. Check your inputs and try again.",
+                source="preflight",
             )
-            st.exception(exc)
         else:
             st.session_state.rc6_data_acceptance = (acceptance_key, acceptance)
     saved = st.session_state.get("rc6_data_acceptance")
