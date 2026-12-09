@@ -14,8 +14,11 @@ from soil_mir.services.local_paths import (
 from soil_mir.services.model_catalog import list_model_catalog
 from soil_mir.services.profiles import profile_widget_updates
 from soil_mir.services.run_alias import alias_info, run_display_label, set_run_alias
+from soil_mir.ui_archive import archive_input
 from soil_mir.ui_models import render_model_preview, select_catalog_model, use_in_predict
-from soil_mir.ui_state import open_modeling, remember_widget, request_section, reset_remembered, section_navigation
+from soil_mir.ui_state import (
+    open_modeling, remember_widget, request_section, reset_remembered, section_navigation,
+)
 from soil_mir.methods import (
     format_analysis_key,
     validation_method_label,
@@ -51,6 +54,8 @@ if browse_col.button("Browse", key="history_root_browse"):
         st.error(str(exc))
 output_dir = remember_widget(path_col, "text_input", "Results directory",
                              key="history_root")
+if section == "Run Library" or not output_dir.strip():
+    archive_input()
 if not output_dir.strip():
     st.info("Choose the Results directory used in Modeling → Data.")
     st.stop()

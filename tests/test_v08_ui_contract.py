@@ -13,6 +13,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from pe_sp_fixture import write_pe_sp
+from soil_mir.methods import validation_method_label
 from soil_mir.services.model_catalog import list_model_catalog
 from soil_mir.services.profiles import save_profile
 from soil_mir.ui_navigation import PAGES, section_key
@@ -245,19 +246,14 @@ def _qc(contract, tmp_path, monkeypatch):
             contract.set(page, app, "radio", "_rc6_value_qc_calibration_setting", "Bruker")
 
 
-def _modeling(contract, tmp_path, monkeypatch, results):
+def _modeling(contract, tmp_path, results):
     spectra, reference = paired_inputs(tmp_path / "inputs")
     output = tmp_path / "output"
     output.mkdir()
-    saved, _ = archive(tmp_path)
-    monkeypatch.setattr("soil_mir.ui_archive.load_quant2", lambda path: saved)
-    monkeypatch.setattr("soil_mir.services.quant2_archive.load_quant2", lambda path: saved)
     save_profile(output, "baseline", {"soil_mir_selected_properties": ["STC"]})
     app = contract.open("modeling")
     for field, path in (("spectra", spectra), ("reference", reference), ("output", output)):
         contract.set("modeling", app, "text_input", f"_rc6_value_soil_mir_{field}_input", str(path))
-    contract.set("modeling", app, "text_input", "_rc6_value_archive_method_path", str(saved.path))
-    contract.click("modeling", app, "Build from archive")
     contract.click("modeling", app, "Check data")
     contract.set("modeling", app, "multiselect", "_rc6_value_data_properties", ["STC", "STN"])
     contract.set("modeling", app, "multiselect", "_rc6_cfg_cfg_selected_properties", ["STC", "STN"])
@@ -286,17 +282,21 @@ def _modeling(contract, tmp_path, monkeypatch, results):
     return run_dir.parent, spectra, reference
 
 
-def _predict_and_history(contract, tmp_path, library, spectra, reference):
+def _predict_and_history(contract, tmp_path, library, spectra, reference, monkeypatch):
     page = "predict"
     app = contract.open(page)
     contract.set(page, app, "text_input", "_rc6_predict_path_rc6_predict_root_input", str(library))
     entry = next(item for item in list_model_catalog(library) if item["property"] == "STC")
-    for label, value in (
-        ("Calibration run", entry["run_id"]), ("Soil property", "STC"),
-        ("Validation method", "kfold"), ("Model variant", entry["id"]),
-    ):
-        widget, = [widget for widget in app.selectbox if widget.label == label]
-        contract.set(page, app, "selectbox", widget.key, value)
+    widget, = [widget for widget in app.selectbox if widget.label == "Saved model"]
+    contract.set(page, app, "selectbox", widget.key, entry["id"])
+    assert app.selectbox(key=widget.key).value == entry["id"]
+    label, = [option for option in widget.options if option.startswith(entry["run_label"] + " · ")
+              and f" · {entry['property']} · " in option and option.endswith(entry["variant"])]
+    fields = label.split(" · ")
+    assert fields[:3] == [entry["run_label"], entry["property"], validation_method_label("kfold")]
+    assert fields[3:6] == [entry["final_model"]["preprocessing"],
+                           f"rank {entry['final_model']['rank']}",
+                           f"R² {entry['source_metrics']['R2']:.4g}"]
     contract.set(page, app, "radio", "_rc6_value_predict_source", "Browse model file")
 
     legacy = tmp_path / "legacy.joblib"
@@ -304,21 +304,37 @@ def _predict_and_history(contract, tmp_path, library, spectra, reference):
     contract.set(page, app, "text_input", "_rc6_predict_path_rc6_predict_manual_path", str(legacy))
     contract.click(page, app, "Preview selected model")
     contract.click(page, app, "Use selected model file")
-    contract.section(page, app, "Input Data")
     contract.set(page, app, "text_input", "_rc6_predict_path_soil_mir_predict_spectra_input",
                  str(spectra))
     contract.set(page, app, "text_input", "_rc6_predict_path_soil_mir_predict_reference_input",
                  str(reference))
     contract.set(page, app, "selectbox", "_rc6_value_predict_reference_sheet", "STC")
     contract.set(page, app, "checkbox", "_rc6_value_predict_crop", True)
-    contract.section(page, app, "Compatibility")
     contract.set(page, app, "radio", "_rc6_value_predict_extrapolation_mode", "Manual")
     contract.set(page, app, "radio", "_rc6_value_predict_extrapolation_mode", "Automatic")
-    contract.click(page, app, "Check spectral compatibility")
-    for name in ("Prediction", "Results"):
-        contract.section(page, app, name)
+    contract.click(page, app, "Check only")
+    contract.section(page, app, "Results")
+    # The four historical choices now identify the same artifact in one list.
+    selections = contract.sections["predict/Model"]
+    selections.remove(("selectbox", stable_key(widget.key), "Saved model"))
+    selections.update(("model choice", stable_key(widget.key), field) for field in (
+        "Calibration run", "Soil property", "Validation method", "Model variant",
+    ))
 
     app = contract.open("history")
+    saved, _ = archive(tmp_path)
+    monkeypatch.setattr("soil_mir.ui_archive.load_quant2", lambda path: saved)
+    monkeypatch.setattr("soil_mir.services.quant2_archive.load_quant2", lambda path: saved)
+    contract.set("history", app, "text_input", "_rc6_value_archive_method_path", str(saved.path))
+    contract.click("history", app, "Build from archive")
+    archive_action, = [item for item in app.radio if item.label == "Calibration operation"]
+    archive_action.set_value("Run General A").run()
+    contract.click("history", app, "Select all")
+    prep = app.multiselect(key="_rc6_value_archive_preprocessing")
+    assert len(prep.value) == len(prep.options)
+    contract.click("history", app, "Unselect all")
+    assert app.multiselect(key=prep.key).value == []
+    app.text_input(key="_rc6_value_archive_method_path").set_value("").run()
     contract.set("history", app, "text_input", "_rc6_value_history_root", str(library))
     selected, = [widget for widget in app.selectbox if widget.label == "Select run"]
     contract.set("history", app, "selectbox", selected.key, entry["run_id"])
@@ -344,8 +360,8 @@ def observed_contract(tmp_path_factory, request):
         for page in FILES:
             contract.open(page)
         _qc(contract, tmp_path, monkeypatch)
-        library, spectra, reference = _modeling(contract, tmp_path, monkeypatch, results)
-        _predict_and_history(contract, tmp_path, library, spectra, reference)
+        library, spectra, reference = _modeling(contract, tmp_path, results)
+        _predict_and_history(contract, tmp_path, library, spectra, reference, monkeypatch)
         component_sections, component_violations = cleanup_contract()
         contract.sections.update(component_sections)
         contract.violations.update(component_violations)
@@ -363,7 +379,8 @@ def test_ui_parameters_survive_relayout(request, observed_contract):
     assert len({item for items in expected.values() for item in items}) == 212
     missing = {}
     for section, items in expected.items():
-        observed = set(actual.get(section, ())) if section.startswith(("qc/", "modeling/", "modeling_results/")) else available
+        observed = (set(actual.get(section, ())) if section.startswith(
+            ("qc/", "modeling/", "modeling_results/", "predict/", "history/")) else available)
         if absent := set(items) - observed:
             missing[section] = sorted(absent)
     assert not missing, f"Missing configurable inputs from the v0.7.4 baseline: {missing}"

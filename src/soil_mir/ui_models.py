@@ -84,10 +84,14 @@ def render_model_preview(path, entry, key, *, automatic=False):
     metadata_identity = repr(entry) if entry else None
     identity = (signature, entry.get("id") if entry else None, metadata_identity)
     previous = st.session_state.get(key)
-    if automatic or st.button("Preview selected model", key=f"{key}_preview"):
+    same_previewed_file = previous is not None and previous[0][0] == signature
+    already_confirmed = automatic and same_previewed_file
+    if already_confirmed or st.button("Preview selected model", key=f"{key}_preview"):
         if not previous or previous[0] != identity:
             try:
                 preview = preview_model(path, entry)
+                if model_file_identity(path) != signature:
+                    raise ValueError("The model changed during preview. Preview it again.")
             except Exception as exc:
                 st.session_state.pop(key, None)
                 st.error(f"Model preview failed: {exc}")
@@ -116,15 +120,20 @@ def render_model_preview(path, entry, key, *, automatic=False):
 
 def use_in_predict(entry):
     try:
-        digest = model_file_identity(entry["path"])[-1]
+        signature = model_file_identity(entry["path"])
     except (OSError, ValueError) as exc:
         st.error(f"Model unavailable: {exc}")
         return
-    if entry.get("model_sha256") and digest != entry["model_sha256"]:
+    if entry.get("model_sha256") and signature[-1] != entry["model_sha256"]:
         st.error("The selected model no longer matches the file recorded for this run.")
         return
+    history_preview = st.session_state.get("rc6_history_preview")
+    if history_preview and history_preview[0] == (signature, entry.get("id"), repr(entry)):
+        st.session_state.rc6_predict_preview = history_preview
     st.session_state.soil_mir_predict_model_input = entry["path"]
-    st.session_state.soil_mir_predict_selected_history_model = dict(entry, handoff_sha256=digest)
+    st.session_state.soil_mir_predict_selected_history_model = dict(
+        entry, handoff_sha256=signature[-1],
+    )
     st.session_state.rc6_predict_root = entry["root"]
     st.session_state.soil_mir_predict_output_input = str(Path(entry["root"]))
     st.session_state.rc6_predict_incoming = True

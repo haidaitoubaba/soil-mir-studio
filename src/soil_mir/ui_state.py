@@ -11,7 +11,7 @@ SECTIONS = {
     "modeling": ("Data", "Properties", "Validation", "Train", "Results"),
     "qc": ("Setup", "Samples", "Compare", "Export", "Calibration"),
     "modeling_results": ("Overview", "Diagnostics", "Detailed Results", "Export"),
-    "predict": ("Model", "Input Data", "Compatibility", "Prediction", "Results"),
+    "predict": ("Model", "Input and run", "Results"),
     "history": ("Run Library", "Run Details", "Saved Models", "Management"),
 }
 
@@ -49,6 +49,8 @@ def section_navigation(page):
         previous = {"Overview": "Samples", "Review": "Samples", "Diagnostics": "Compare"}.get(
             previous, previous,
         )
+    if page == "predict" and previous in ("Input Data", "Compatibility", "Prediction"):
+        previous = "Input and run"
     current = valid_choice(previous, options)
     st.session_state[saved] = current
 
@@ -132,7 +134,7 @@ def reset_remembered(key, value):
     st.session_state.pop(f"_rc6_value_{key}", None)
 
 
-def bulk_selection_buttons(key, checkbox_keys=(), *, options=()):
+def bulk_selection_buttons(key, checkbox_keys=(), *, options=(), disabled=False):
     """Update only the adjacent selection, before its widgets render again."""
     def select_all(selected):
         if checkbox_keys:
@@ -143,9 +145,9 @@ def bulk_selection_buttons(key, checkbox_keys=(), *, options=()):
 
     with st.container(horizontal=True, gap="small"):
         st.button("Select all", key=f"{key}_select_all", on_click=select_all, args=(True,),
-                  wrap=True)
+                  wrap=True, disabled=disabled)
         st.button("Unselect all", key=f"{key}_unselect_all", on_click=select_all, args=(False,),
-                  wrap=True)
+                  wrap=True, disabled=disabled)
 
 
 def qc_multiselect(label, *, key, options, **kwargs):

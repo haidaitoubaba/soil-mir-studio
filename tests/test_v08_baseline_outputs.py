@@ -6,7 +6,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import streamlit as st
 from openpyxl import load_workbook
+from streamlit.testing.v1 import AppTest
 
 from pe_sp_fixture import write_pe_sp
 from soil_mir.qc import Criteria
@@ -19,7 +21,9 @@ from soil_mir.services.qc_manifest import (
 from soil_mir.services.run_execution import execute_validation_run
 from test_cross_instrument_qc import _signal
 from test_validation_flow import _dataset
-from v08_baseline_data import paired_inputs
+from v08_baseline_data import (
+    ROOT, external_prediction_inputs, legacy_prediction_model, paired_inputs,
+)
 from v08_snapshot import assert_snapshot, frame_snapshot
 
 QC_METADATA_FIELDS = {"Directory", "Timestamp UTC"}
@@ -242,3 +246,99 @@ def test_prediction_outputs(request, tmp_path, calibration_run):
         "insufficient_coverage": _compatibility(report),
     }
     assert_snapshot(request, "prediction.json", actual)
+
+
+@pytest.mark.parametrize("scenario", ("covered", "extrapolation", "rejected"))
+def test_predict_page_outputs(request, tmp_path, calibration_run, monkeypatch, scenario):
+    """Compare the prediction UI and both downloads to main at 8531abf."""
+    _, results = calibration_run
+    model = (Path(results["STC::kfold"]["artifacts"]["model"]) if scenario == "covered"
+             else legacy_prediction_model(tmp_path / "Legacy_Model.joblib"))
+    gap = {"covered": 0.0, "extrapolation": 5.5, "rejected": 18.0}[scenario]
+    spectra, reference = external_prediction_inputs(tmp_path / "external", upper_gap=gap)
+    output = tmp_path / "results"
+    downloads = {}
+    original_download = st.download_button
+
+    def capture(label, data, **kwargs):
+        downloads[label] = data
+        return original_download(label, data, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", capture)
+    app = AppTest.from_file(ROOT / "app/pages/5_Predict.py", default_timeout=60).run()
+
+    def action(label):
+        button, = [button for button in app.button if button.label == label]
+        assert not button.disabled
+        button.click().run()
+        assert not app.exception
+
+    def path(key, value):
+        app.text_input(key=f"_rc6_predict_path_{key}").set_value(str(value)).run()
+        assert not app.exception
+
+    app.radio(key="_rc6_value_predict_source").set_value("Browse model file").run()
+    path("rc6_predict_manual_path", model)
+    action("Preview selected model")
+    action("Use selected model file")
+    assert app.session_state["rc6_section_predict"] == "Input and run"
+    path("soil_mir_predict_spectra_input", spectra)
+    path("soil_mir_predict_reference_input", reference)
+    app.selectbox(key="_rc6_value_predict_reference_sheet").set_value("STC").run()
+    path("soil_mir_predict_output_input", output)
+    if scenario == "covered":
+        path("soil_mir_predict_output_input", reference)
+        action("Run prediction")
+        assert [message.value for message in app.error] == [
+            "Choose a prediction results folder you can write to."
+        ]
+        path("soil_mir_predict_output_input", output)
+    if scenario != "covered":
+        action("Run prediction")
+        assert app.session_state["rc6_section_predict"] == "Input and run"
+        assert "soil_mir_prediction_result" not in app.session_state
+        assert not list(output.glob("predictions/*"))
+        report = app.session_state["soil_mir_prediction_compatibility"]["report"]
+        run, = [button for button in app.button if button.label == "Run prediction"]
+        assert run.disabled
+        if scenario == "rejected":
+            assert not report["compatible"] and app.error
+            assert_snapshot(request, "predict_page_rejected.json", _compatibility(report))
+            return
+        assert report["compatible"] and report["requires_confirmation"]
+        confirm, = [item for item in app.checkbox if item.label.startswith("Confirm calculated")]
+        assert not confirm.value
+        confirm.check().run()
+        action("Check only")
+        assert "soil_mir_prediction_result" not in app.session_state
+        assert not list(output.glob("predictions/*"))
+        confirm, = [item for item in app.checkbox if item.label.startswith("Confirm calculated")]
+        assert not confirm.value
+        confirm.check().run()
+        app.number_input(key="_rc6_value_predict_automatic_limit").set_value(9.75).run()
+        assert "rc6_predict_confirmation" not in app.session_state
+        app.number_input(key="_rc6_value_predict_automatic_limit").set_value(10.0).run()
+        action("Run prediction")
+        confirm, = [item for item in app.checkbox if item.label.startswith("Confirm calculated")]
+        assert not confirm.value
+        confirm.check().run()
+    action("Run prediction")
+    assert not app.error
+    assert app.session_state["rc6_section_predict"] == "Results"
+    result = app.session_state["soil_mir_prediction_result"]
+    workbook = _workbook_snapshot(result["workbook_path"])
+    assert downloads["Download prediction results Excel"] == result["workbook_path"].read_bytes()
+    for row in workbook["sheets"]["Model Info"]["rows"]:
+        if row[0] == "Source model":
+            assert row[1] == str(model.resolve())
+            row[1] = "<model path>"
+    csv_data = downloads["Download sample predictions CSV"]
+    assert csv_data == result["sample_predictions"].to_csv(index=False).encode()
+    assert_snapshot(request, f"predict_page_{scenario}.json", {
+        "file_predictions": frame_snapshot(result["file_predictions"]),
+        "sample_predictions": frame_snapshot(result["sample_predictions"]),
+        "metrics": result["metrics"],
+        "compatibility": _compatibility(result["compatibility"]),
+        "workbook": workbook,
+        "sample_csv": frame_snapshot(pd.read_csv(BytesIO(csv_data))),
+    })

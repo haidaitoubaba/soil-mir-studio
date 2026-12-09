@@ -154,12 +154,8 @@ def prediction_path(spectra, library, model_path, output, *, catalog):
         run.set("text_input", "_rc6_predict_path_rc6_predict_root_input", str(library))
         entry = next(item for item in list_model_catalog(library)
                      if Path(item["path"]).resolve() == model_path.resolve())
-        for label, value in (
-            ("Calibration run", entry["run_id"]), ("Soil property", entry["property"]),
-            ("Validation method", entry["method"]), ("Model variant", entry["id"]),
-        ):
-            widget = run.widget("selectbox", label)
-            run.set("selectbox", widget.key, value)
+        widget = run.widget("selectbox", "Saved model")
+        run.set("selectbox", widget.key, entry["id"])
         run.button("Preview selected model")
         run.button("Use selected saved model")
     else:
@@ -167,10 +163,9 @@ def prediction_path(spectra, library, model_path, output, *, catalog):
         run.set("text_input", "_rc6_predict_path_rc6_predict_manual_path", str(model_path))
         run.button("Preview selected model")
         run.button("Use selected model file")
-    run.button("Continue to Input Data")
+    assert run.app.session_state["rc6_section_predict"] == "Input and run"
     run.set("text_input", "_rc6_predict_path_soil_mir_predict_spectra_input", str(spectra))
     run.set("radio", "_rc6_value_predict_mode", "Prediction only")
-    run.section("predict", "Prediction")
     run.set("text_input", "_rc6_predict_path_soil_mir_predict_output_input", str(output))
     run.button("Run prediction")
     result = run.app.session_state["soil_mir_prediction_result"]

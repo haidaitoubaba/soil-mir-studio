@@ -1,8 +1,6 @@
 [
   "HTML multi-selection | table-panel | Select spectra | missing Select all",
   "HTML multi-selection | table-panel | Select spectra | missing Unselect all",
-  "multiselect | (no key) | Search preprocessing | missing Select all",
-  "multiselect | (no key) | Search preprocessing | missing Unselect all",
   "multiselect | _rc6_value_history_method_filter_<hash> | Validation method filter | missing Select all",
   "multiselect | _rc6_value_history_method_filter_<hash> | Validation method filter | missing Unselect all",
   "multiselect | _rc6_value_history_property_filter_<hash> | Property filter | missing Select all",

@@ -1,0 +1,314 @@
+{
+  "file_predictions": {
+    "columns": ["Sample", "File Name", "Measured", "Predicted", "Residual"],
+    "rows": [
+      ["EXT-1", "external_1.csv", 2.65, 2.487199710057539, 0.16280028994246099],
+      ["EXT-1", "external_2.csv", 2.65, 2.482426226074343, 0.16757377392565687],
+      ["EXT-2", "external_3.csv", 1.65, 1.5289854096631743, 0.1210145903368256],
+      ["EXT-2", "external_4.csv", 1.65, 1.5308846119345567, 0.1191153880654432],
+      ["EXT-3", "external_5.csv", 4.15, 4.026920813771218, 0.12307918622878233],
+      ["EXT-3", "external_6.csv", 4.15, 4.042256677622113, 0.1077433223778872]
+    ]
+  },
+  "sample_predictions": {
+    "columns": ["Sample", "Measured", "Predicted"],
+    "rows": [
+      ["EXT-1", 2.65, 2.484812968065941],
+      ["EXT-2", 1.65, 1.5299350107988654],
+      ["EXT-3", 4.15, 4.034588745696666]
+    ]
+  },
+  "metrics": {
+    "R2": 0.9826245953354985,
+    "RMSE": 0.1354278587427286,
+    "RPIQ": 9.230006378337688,
+    "Bias": 0.13355442514617608,
+    "RPD": 9.291335999059003,
+    "MAE": 0.13355442514617608,
+    "CCC": 0.9914239747882242,
+    "Samples": 3,
+    "Spectra": 6
+  },
+  "compatibility": {
+    "metadata": {
+      "Model minimum (cm⁻¹)": 600.0,
+      "Model maximum (cm⁻¹)": 4000.0,
+      "Model grid points": 64,
+      "Model grid direction": "ascending",
+      "Model median spacing (cm⁻¹)": 53.968253968253975,
+      "Aligned minimum (cm⁻¹)": 600.0,
+      "Aligned maximum (cm⁻¹)": 3994.5,
+      "Aligned grid points": 64,
+      "Aligned grid direction": "ascending",
+      "Aligned median spacing (cm⁻¹)": 53.968253968253975,
+      "Common measured minimum after crop (cm⁻¹)": 600.0,
+      "Common measured maximum after crop (cm⁻¹)": 3994.5,
+      "Suggested overlap minimum (cm⁻¹)": 600.0,
+      "Suggested overlap maximum (cm⁻¹)": 3994.5,
+      "Lower endpoint gap (cm⁻¹)": 0.0,
+      "Upper endpoint gap (cm⁻¹)": 5.5,
+      "Required extrapolation (cm⁻¹)": 5.5,
+      "Endpoint extrapolation mode": "Automatic",
+      "Automatic extrapolation limit (cm⁻¹)": 10.0,
+      "Maximum endpoint extrapolation (cm⁻¹)": 5.5,
+      "Extrapolated model points": 1,
+      "Extrapolated model points (%)": 1.5625,
+      "Model-grid interpolation needed": true,
+      "Extrapolation method": "Linear",
+      "Spectral range compatible": true,
+      "Compatibility reason": "Compatible with endpoint extrapolation"
+    },
+    "files": [
+      {
+        "File Name": "external_1.csv",
+        "Native minimum": 600.0,
+        "Native maximum": 3994.5,
+        "Native points": 64,
+        "Native median spacing": 53.968253968253975,
+        "Native direction": "ascending",
+        "Effective minimum": 600.0,
+        "Effective maximum": 3994.5,
+        "Limits common lower bound": true,
+        "Limits common upper bound": true
+      },
+      {
+        "File Name": "external_2.csv",
+        "Native minimum": 600.0,
+        "Native maximum": 4000.0,
+        "Native points": 64,
+        "Native median spacing": 53.968253968253975,
+        "Native direction": "ascending",
+        "Effective minimum": 600.0,
+        "Effective maximum": 4000.0,
+        "Limits common lower bound": true,
+        "Limits common upper bound": false
+      },
+      {
+        "File Name": "external_3.csv",
+        "Native minimum": 600.0,
+        "Native maximum": 4000.0,
+        "Native points": 64,
+        "Native median spacing": 53.968253968253975,
+        "Native direction": "ascending",
+        "Effective minimum": 600.0,
+        "Effective maximum": 4000.0,
+        "Limits common lower bound": true,
+        "Limits common upper bound": false
+      },
+      {
+        "File Name": "external_4.csv",
+        "Native minimum": 600.0,
+        "Native maximum": 4000.0,
+        "Native points": 64,
+        "Native median spacing": 53.968253968253975,
+        "Native direction": "ascending",
+        "Effective minimum": 600.0,
+        "Effective maximum": 4000.0,
+        "Limits common lower bound": true,
+        "Limits common upper bound": false
+      },
+      {
+        "File Name": "external_5.csv",
+        "Native minimum": 600.0,
+        "Native maximum": 4000.0,
+        "Native points": 64,
+        "Native median spacing": 53.968253968253975,
+        "Native direction": "ascending",
+        "Effective minimum": 600.0,
+        "Effective maximum": 4000.0,
+        "Limits common lower bound": true,
+        "Limits common upper bound": false
+      },
+      {
+        "File Name": "external_6.csv",
+        "Native minimum": 600.0,
+        "Native maximum": 4000.0,
+        "Native points": 64,
+        "Native median spacing": 53.968253968253975,
+        "Native direction": "ascending",
+        "Effective minimum": 600.0,
+        "Effective maximum": 4000.0,
+        "Limits common lower bound": true,
+        "Limits common upper bound": false
+      }
+    ],
+    "compatible": true,
+    "requires_confirmation": true,
+    "tolerance": 5.5,
+    "reason": "Compatible with endpoint extrapolation",
+    "model_axis": [600.0, 653.968253968254, 707.936507936508, 761.9047619047619, 815.8730158730159, 869.8412698412699, 923.8095238095239, 977.7777777777778, 1031.7460317460318, 1085.7142857142858, 1139.6825396825398, 1193.6507936507937, 1247.6190476190477, 1301.5873015873017, 1355.5555555555557, 1409.5238095238096, 1463.4920634920636, 1517.4603174603176, 1571.4285714285716, 1625.3968253968253, 1679.3650793650793, 1733.3333333333333, 1787.3015873015872, 1841.2698412698412, 1895.2380952380952, 1949.2063492063492, 2003.1746031746031, 2057.142857142857, 2111.1111111111113, 2165.079365079365, 2219.0476190476193, 2273.015873015873, 2326.984126984127, 2380.9523809523807, 2434.920634920635, 2488.8888888888887, 2542.857142857143, 2596.8253968253966, 2650.7936507936506, 2704.7619047619046, 2758.7301587301586, 2812.6984126984125, 2866.6666666666665, 2920.6349206349205, 2974.6031746031745, 3028.5714285714284, 3082.5396825396824, 3136.5079365079364, 3190.4761904761904, 3244.4444444444443, 3298.4126984126983, 3352.3809523809523, 3406.3492063492063, 3460.3174603174602, 3514.285714285714, 3568.253968253968, 3622.222222222222, 3676.190476190476, 3730.15873015873, 3784.126984126984, 3838.095238095238, 3892.063492063492, 3946.031746031746, 4000.0],
+    "aligned_axis": [600.0, 653.968253968254, 707.936507936508, 761.9047619047619, 815.8730158730159, 869.8412698412699, 923.8095238095239, 977.7777777777778, 1031.7460317460318, 1085.7142857142858, 1139.6825396825398, 1193.6507936507937, 1247.6190476190477, 1301.5873015873017, 1355.5555555555557, 1409.5238095238096, 1463.4920634920636, 1517.4603174603176, 1571.4285714285716, 1625.3968253968253, 1679.3650793650793, 1733.3333333333333, 1787.3015873015872, 1841.2698412698412, 1895.2380952380952, 1949.2063492063492, 2003.1746031746031, 2057.142857142857, 2111.1111111111113, 2165.079365079365, 2219.0476190476193, 2273.015873015873, 2326.984126984127, 2380.9523809523807, 2434.920634920635, 2488.8888888888887, 2542.857142857143, 2596.8253968253966, 2650.7936507936506, 2704.7619047619046, 2758.7301587301586, 2812.6984126984125, 2866.6666666666665, 2920.6349206349205, 2974.6031746031745, 3028.5714285714284, 3082.5396825396824, 3136.5079365079364, 3190.4761904761904, 3244.4444444444443, 3298.4126984126983, 3352.3809523809523, 3406.3492063492063, 3460.3174603174602, 3514.285714285714, 3568.253968253968, 3622.222222222222, 3676.190476190476, 3730.15873015873, 3784.126984126984, 3838.095238095238, 3892.063492063492, 3946.031746031746, 3994.5]
+  },
+  "workbook": {
+    "sheet_order": ["Replicate Predictions", "Sample Predictions", "Metrics", "Model Info", "Spectral Coverage", "Wavenumber Grid"],
+    "sheets": {
+      "Replicate Predictions": {
+        "columns": ["Sample", "File Name", "Measured", "Predicted", "Residual"],
+        "rows": [
+          ["EXT-1", "external_1.csv", 2.65, 2.487199710057539, 0.162800289942461],
+          ["EXT-1", "external_2.csv", 2.65, 2.482426226074343, 0.1675737739256569],
+          ["EXT-2", "external_3.csv", 1.65, 1.528985409663174, 0.1210145903368256],
+          ["EXT-2", "external_4.csv", 1.65, 1.530884611934557, 0.1191153880654432],
+          ["EXT-3", "external_5.csv", 4.15, 4.026920813771218, 0.1230791862287823],
+          ["EXT-3", "external_6.csv", 4.15, 4.042256677622113, 0.1077433223778872]
+        ]
+      },
+      "Sample Predictions": {
+        "columns": ["Sample", "Measured", "Predicted"],
+        "rows": [
+          ["EXT-1", 2.65, 2.484812968065941],
+          ["EXT-2", 1.65, 1.529935010798865],
+          ["EXT-3", 4.15, 4.034588745696666],
+          [null, null, null],
+          [null, null, null]
+        ]
+      },
+      "Metrics": {
+        "columns": ["Metric", "Value"],
+        "rows": [
+          ["R2", 0.9826245953354985],
+          ["RMSE", 0.1354278587427286],
+          ["RPIQ", 9.230006378337688],
+          ["Bias", 0.1335544251461761],
+          ["RPD", 9.291335999059003],
+          ["MAE", 0.1335544251461761],
+          ["CCC", 0.9914239747882242],
+          ["Samples", 3],
+          ["Spectra", 6]
+        ]
+      },
+      "Model Info": {
+        "columns": ["Field", "Value"],
+        "rows": [
+          ["Source model", "<model path>"],
+          ["Reference sheet", "STC"],
+          ["Property", "STC"],
+          ["Units", "g C/kg soil"],
+          ["Preprocessing", "Raw Spectra"],
+          ["PLS rank", 2],
+          ["Response transform", "none"],
+          ["CO2 excluded", false],
+          ["Model minimum (cm⁻¹)", 600],
+          ["Model maximum (cm⁻¹)", 4000],
+          ["Model grid points", 64],
+          ["Model grid direction", "ascending"],
+          ["Model median spacing (cm⁻¹)", 53.96825396825398],
+          ["Aligned minimum (cm⁻¹)", 600],
+          ["Aligned maximum (cm⁻¹)", 3994.5],
+          ["Aligned grid points", 64],
+          ["Aligned grid direction", "ascending"],
+          ["Aligned median spacing (cm⁻¹)", 53.96825396825398],
+          ["Common measured minimum after crop (cm⁻¹)", 600],
+          ["Common measured maximum after crop (cm⁻¹)", 3994.5],
+          ["Suggested overlap minimum (cm⁻¹)", 600],
+          ["Suggested overlap maximum (cm⁻¹)", 3994.5],
+          ["Lower endpoint gap (cm⁻¹)", 0],
+          ["Upper endpoint gap (cm⁻¹)", 5.5],
+          ["Required extrapolation (cm⁻¹)", 5.5],
+          ["Endpoint extrapolation mode", "Automatic"],
+          ["Automatic extrapolation limit (cm⁻¹)", 10],
+          ["Maximum endpoint extrapolation (cm⁻¹)", 5.5],
+          ["Extrapolated model points", 1],
+          ["Extrapolated model points (%)", 1.5625],
+          ["Model-grid interpolation needed", true],
+          ["Extrapolation method", "Linear"],
+          ["Spectral range compatible", true],
+          ["Compatibility reason", "Compatible with endpoint extrapolation"],
+          ["Endpoint extrapolation confirmed", true],
+          ["Model OPUS axis mode", "legacy_array_length"],
+          ["Prediction OPUS axis mode", "legacy_array_length"],
+          ["Crop minimum (cm⁻¹)", null],
+          ["Crop maximum (cm⁻¹)", null]
+        ]
+      },
+      "Spectral Coverage": {
+        "columns": ["File Name", "Native minimum", "Native maximum", "Native points", "Native median spacing", "Native direction", "Effective minimum", "Effective maximum", "Limits common lower bound", "Limits common upper bound"],
+        "rows": [
+          ["external_1.csv", 600, 3994.5, 64, 53.96825396825398, "ascending", 600, 3994.5, true, true],
+          ["external_2.csv", 600, 4000, 64, 53.96825396825398, "ascending", 600, 4000, true, false],
+          ["external_3.csv", 600, 4000, 64, 53.96825396825398, "ascending", 600, 4000, true, false],
+          ["external_4.csv", 600, 4000, 64, 53.96825396825398, "ascending", 600, 4000, true, false],
+          ["external_5.csv", 600, 4000, 64, 53.96825396825398, "ascending", 600, 4000, true, false],
+          ["external_6.csv", 600, 4000, 64, 53.96825396825398, "ascending", 600, 4000, true, false]
+        ]
+      },
+      "Wavenumber Grid": {
+        "columns": ["Model wavenumber (cm⁻¹)", "Aligned external wavenumber (cm⁻¹)"],
+        "rows": [
+          [600, 600],
+          [653.968253968254, 653.968253968254],
+          [707.936507936508, 707.936507936508],
+          [761.9047619047619, 761.9047619047619],
+          [815.8730158730159, 815.8730158730159],
+          [869.8412698412699, 869.8412698412699],
+          [923.8095238095239, 923.8095238095239],
+          [977.7777777777778, 977.7777777777778],
+          [1031.746031746032, 1031.746031746032],
+          [1085.714285714286, 1085.714285714286],
+          [1139.68253968254, 1139.68253968254],
+          [1193.650793650794, 1193.650793650794],
+          [1247.619047619048, 1247.619047619048],
+          [1301.587301587302, 1301.587301587302],
+          [1355.555555555556, 1355.555555555556],
+          [1409.52380952381, 1409.52380952381],
+          [1463.492063492064, 1463.492063492064],
+          [1517.460317460318, 1517.460317460318],
+          [1571.428571428572, 1571.428571428572],
+          [1625.396825396825, 1625.396825396825],
+          [1679.365079365079, 1679.365079365079],
+          [1733.333333333333, 1733.333333333333],
+          [1787.301587301587, 1787.301587301587],
+          [1841.269841269841, 1841.269841269841],
+          [1895.238095238095, 1895.238095238095],
+          [1949.206349206349, 1949.206349206349],
+          [2003.174603174603, 2003.174603174603],
+          [2057.142857142857, 2057.142857142857],
+          [2111.111111111111, 2111.111111111111],
+          [2165.079365079365, 2165.079365079365],
+          [2219.047619047619, 2219.047619047619],
+          [2273.015873015873, 2273.015873015873],
+          [2326.984126984127, 2326.984126984127],
+          [2380.952380952381, 2380.952380952381],
+          [2434.920634920635, 2434.920634920635],
+          [2488.888888888889, 2488.888888888889],
+          [2542.857142857143, 2542.857142857143],
+          [2596.825396825397, 2596.825396825397],
+          [2650.793650793651, 2650.793650793651],
+          [2704.761904761905, 2704.761904761905],
+          [2758.730158730159, 2758.730158730159],
+          [2812.698412698413, 2812.698412698413],
+          [2866.666666666667, 2866.666666666667],
+          [2920.63492063492, 2920.63492063492],
+          [2974.603174603174, 2974.603174603174],
+          [3028.571428571428, 3028.571428571428],
+          [3082.539682539682, 3082.539682539682],
+          [3136.507936507936, 3136.507936507936],
+          [3190.47619047619, 3190.47619047619],
+          [3244.444444444444, 3244.444444444444],
+          [3298.412698412698, 3298.412698412698],
+          [3352.380952380952, 3352.380952380952],
+          [3406.349206349206, 3406.349206349206],
+          [3460.31746031746, 3460.31746031746],
+          [3514.285714285714, 3514.285714285714],
+          [3568.253968253968, 3568.253968253968],
+          [3622.222222222222, 3622.222222222222],
+          [3676.190476190476, 3676.190476190476],
+          [3730.15873015873, 3730.15873015873],
+          [3784.126984126984, 3784.126984126984],
+          [3838.095238095238, 3838.095238095238],
+          [3892.063492063492, 3892.063492063492],
+          [3946.031746031746, 3946.031746031746],
+          [4000, 3994.5]
+        ]
+      }
+    }
+  },
+  "sample_csv": {
+    "columns": ["Sample", "Measured", "Predicted"],
+    "rows": [
+      ["EXT-1", 2.65, 2.484812968065941],
+      ["EXT-2", 1.65, 1.5299350107988654],
+      ["EXT-3", 4.15, 4.034588745696666]
+    ]
+  }
+}

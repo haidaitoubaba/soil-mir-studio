@@ -27,7 +27,6 @@ PAGES = (
 )
 
 ICONS = {
-    "Input Data": "folder_open",
     "Data": "folder_open",
     "Properties": "table_chart",
     "Train": "play_arrow",
@@ -41,8 +40,7 @@ ICONS = {
     "Validation": "verified_user",
     "Detailed Results": "table_chart",
     "Model": "layers",
-    "Compatibility": "verified_user",
-    "Prediction": "play_arrow",
+    "Input and run": "play_arrow",
     "Results": "bar_chart",
     "Run Library": "library_books",
     "Run Details": "description",
