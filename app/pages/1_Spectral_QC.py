@@ -682,7 +682,7 @@ def sample_workbench(data, criteria, tables, queue_rows):
             return
         sample = remember_widget(picker, "selectbox", "Sample ID", key="qc_sample", options=options)
         show_table(
-            queued, hide_index=True, height=220, column_order=("Sample ID", "Sample QC"),
+            queued, hide_index=True, height=min(36 * (len(queued) + 1) + 3, 760), column_order=("Sample ID", "Sample QC"),
             column_config={
                 "Sample ID": st.column_config.TextColumn(width=165),
                 "Sample QC": st.column_config.TextColumn("QC", width=72),
@@ -714,7 +714,8 @@ def sample_workbench(data, criteria, tables, queue_rows):
             st.button("Next sample", disabled=sample == next_sample,
                       on_click=advance_sample, args=(next_sample,), wrap=True)
         sample_evidence(data, criteria, tables, sample, sample_row, filenames)
-        sample_review(criteria, sample, file_rows, filenames)
+    # Decisions span the full width so the queue column does not leave a long empty strip.
+    sample_review(criteria, sample, file_rows, filenames)
 
 
 def batch_review(data, criteria, tables):
