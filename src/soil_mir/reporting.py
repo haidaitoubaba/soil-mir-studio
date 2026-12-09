@@ -23,6 +23,7 @@ from soil_mir.regions import (
 import joblib
 import numpy as np
 import pandas as pd
+from soil_mir.table_layout import excel_writer
 
 
 def safe_name(value: str) -> str:
@@ -292,10 +293,7 @@ def export_validation_result(
             tolerance_comparison
         )
 
-    with pd.ExcelWriter(
-        workbook_path,
-        engine="openpyxl",
-    ) as writer:
+    with excel_writer(workbook_path) as writer:
         result["summary"].to_excel(
             writer,
             sheet_name="Summary",
@@ -506,10 +504,7 @@ def export_final_refit(
         [final_settings]
     )
 
-    with pd.ExcelWriter(
-        workbook_path,
-        engine="openpyxl",
-    ) as writer:
+    with excel_writer(workbook_path) as writer:
         refit["final_search"].to_excel(
             writer,
             sheet_name=(
@@ -660,10 +655,8 @@ def export_validation_comparison(
         )
 
     path = Path(run_dir) / "Validation_Comparison.xlsx"
-    pd.DataFrame(rows).to_excel(
-        path,
-        index=False,
-    )
+    with excel_writer(path) as writer:
+        pd.DataFrame(rows).to_excel(writer, index=False)
     return str(path)
 
 

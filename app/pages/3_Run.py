@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from soil_mir.ui_tables import show_table
 
 from soil_mir.io.opus import OPUS_LEGACY, OPUS_NATIVE
 from soil_mir.io.scan_sources import scan_inventory
@@ -825,7 +826,7 @@ if section == "Preflight":
                     validation_method_label
                 )
             )
-        st.dataframe(
+        show_table(
             preflight_display,
             use_container_width=True,
             hide_index=True,

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from soil_mir.ui_tables import show_table
 
 from soil_mir.methods import validation_method_label
 from soil_mir.services.model_catalog import model_file_identity, preview_model
@@ -98,7 +99,7 @@ def render_model_preview(path, entry, key, *, automatic=False):
         return None
     preview = previous[1]
     st.subheader("Model metadata")
-    st.dataframe(pd.DataFrame({
+    show_table(pd.DataFrame({
         "Field": list(preview["fields"]), "Value": [str(x) for x in preview["fields"].values()]
     }), hide_index=True)
     st.subheader("Historical validation performance")
@@ -107,7 +108,7 @@ def render_model_preview(path, entry, key, *, automatic=False):
     if preview["note"]:
         st.warning(preview["note"])
     metrics = {**preview["metrics"], "Validation samples": preview["validation_samples"]}
-    st.dataframe(pd.DataFrame({
+    show_table(pd.DataFrame({
         "Metric": list(metrics), "Value": [str(x) for x in metrics.values()]
     }), hide_index=True)
     return preview

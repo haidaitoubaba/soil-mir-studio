@@ -11,11 +11,13 @@ import re
 
 import pandas as pd
 import streamlit as st
+from soil_mir.ui_tables import edit_table, show_table
 
 from soil_mir.ui_navigation import tile_button
 from soil_mir.ui_qc_source import (
     applied_directory, canonical_directory, choose_source, completed_batch,
-    default_qc_output, effective_directory, guard_source, invalidate_source, source_mode,
+    default_qc_output, effective_directory, follow_suggested_output, guard_source,
+    invalidate_source, source_mode,
 )
 from soil_mir.ui_spectra_charts import (
     PLOTLY_CONFIG, SAMPLE_AVERAGE, ZOOM_CAPTION, WavenumberRange, clip_spectra,
@@ -67,7 +69,7 @@ def score_format(frame):
 
 
 def display_scores(frame):
-    st.dataframe(frame, hide_index=True, column_config=score_format(frame))
+    show_table(frame, hide_index=True, column_config=score_format(frame))
 
 
 def sample_scores(tables, sample):
@@ -125,7 +127,7 @@ def save_review_edits(edits, file_table):
 def review_editor(frame, key, file_table):
     """All tables edit the same saved decisions; submit before switching views."""
     if frame.empty:
-        st.dataframe(frame, hide_index=True)
+        show_table(frame, hide_index=True)
         return
     frame = frame.copy().reset_index(drop=True)
     if "Manual reason" not in frame:
@@ -136,7 +138,7 @@ def review_editor(frame, key, file_table):
         json.dumps(frame["File Name"].tolist(), ensure_ascii=False).encode("utf-8")
     ).hexdigest()[:16]
     with st.form(f"qc_editor_{key}_{revision}_{identity}"):
-        edited = st.data_editor(
+        edited = edit_table(
             frame, hide_index=True, num_rows="fixed",
             disabled=[c for c in frame.columns if c not in ("Manual decision", "Manual reason")],
             column_config={
@@ -168,7 +170,7 @@ def metric_table(frame, colour=False, height="auto"):
             return [f"background-color: {fill}" if fill and name in (RATIO_COLUMN, BAND_COLUMN)
                     else "" for name in row.index]
         shown = frame.style.apply(paint, axis=1)
-    st.dataframe(shown, hide_index=True, column_config=config, height=height)
+    show_table(shown, hide_index=True, column_config=config, height=height)
 
 
 def setting_tag_choices(tags: dict[str, int], pattern: str) -> tuple[str, ...]:
@@ -269,7 +271,7 @@ def show_method_samples(by_sample):
                 fill = BAND_COLORS.get(ratio_band(value) if pd.notna(value) else None)
                 return f"background-color: {fill}" if fill else ""
             shown = matrix.style.map(paint, subset=ratios)
-        st.dataframe(shown, hide_index=True, column_config=config,
+        show_table(shown, hide_index=True, column_config=config,
                      height=min(36 * (len(matrix) + 1) + 3, 600))
         st.plotly_chart(method_samples_figure(frame, metric, highlight, REPLICATE_R_COLUMN),
                         theme="streamlit", config=PLOTLY_CONFIG,
@@ -562,10 +564,12 @@ if section == "Setup":
     suggested = default_qc_output(directory.strip())
     if reset_col.button("Use suggested folder", key="qc_default_output",
                         disabled=not suggested, help=suggested or None):
-        reset_remembered("qc_output", suggested)
+        reset_remembered("qc_output", "")
+    follow_suggested_output(state, suggested)
     output = remember_widget(
         text_col, "text_input", "QC output directory", key="qc_output",
-        help="Choose where to save QC reports and calibration manifests.",
+        help="Where QC reports and calibration manifests are saved. It follows the spectra "
+             "folder until you choose or type another folder.",
     ).strip()
     batch_label = remember_widget(st, "text_input", "Lab / instrument / batch label (optional)",
                                   key="qc_batch_label")
@@ -833,7 +837,7 @@ if section == "Setup":
                          "Override": overrides.get(sample)} for sample in sorted(groups)]
                 editor_key = f"qc_overrides_{scope}_{state.get('qc_override_revision', 0)}"
                 with st.form("qc_sample_plans"):
-                    edits = st.data_editor(pd.DataFrame(rows).astype({"Override": "Int64"}),
+                    edits = edit_table(pd.DataFrame(rows).astype({"Override": "Int64"}),
                                            key=editor_key, hide_index=True,
                                            disabled=["Sample ID", "Default"],
                                            column_config={"Override": st.column_config.NumberColumn(
@@ -868,16 +872,16 @@ if section == "Setup":
         st.stop()
     st.subheader("Grouping preview")
     st.write(f"Detected rule: {detected} | {len(names)} scans | {len(groups)} identified samples")
-    st.dataframe(pd.DataFrame(preview), hide_index=True)
+    show_table(pd.DataFrame(preview), hide_index=True)
     if details:
         with st.expander("Scan identities and matched rules"):
-            st.dataframe(pd.DataFrame(details), hide_index=True)
+            show_table(pd.DataFrame(details), hide_index=True)
     if unmatched:
         st.warning(f"{len(unmatched)} unmatched files; these will not be treated as passing.")
         with st.expander("Unmatched files"):
             reasons = (["Absent from mapping"] * len(unmatched) if mapping is not None
                        else [match_filename(n, pattern)[1] for n in unmatched])
-            st.dataframe(pd.DataFrame({"File / scan ID": unmatched, "Reason": reasons}),
+            show_table(pd.DataFrame({"File / scan ID": unmatched, "Reason": reasons}),
                          hide_index=True)
     previous_config = st.session_state.get("qc_config")
     if previous_config and previous_config[1] != inventory:
@@ -1076,7 +1080,7 @@ if section == "Overview":
             "QC results are not changed by these checks."
         )
         with st.expander("PerkinElmer file checks"):
-            st.dataframe(metadata_warnings, hide_index=True)
+            show_table(metadata_warnings, hide_index=True)
     if int(overview["Evaluable samples"]) == 0:
         st.metric("Sample pass rate", "N/A")
         st.warning(
@@ -1158,7 +1162,7 @@ elif section == "Diagnostics":
             "Export Method Comparison", comparison.to_csv(index=False).encode("utf-8-sig"),
             file_name="Method_Comparison.csv", mime="text/csv",
         )
-        st.dataframe(sensitivity, hide_index=True)
+        show_table(sensitivity, hide_index=True)
         st.download_button(
             "Export Threshold Sensitivity", sensitivity.to_csv(index=False).encode("utf-8-sig"),
             file_name="Threshold_Sensitivity.csv", mime="text/csv",
@@ -1183,7 +1187,7 @@ elif section == "Diagnostics":
                 "difference between settings by the difference between repeat scans. For "
                 "diagnostics only: these values do not affect pass/fail results."
             )
-            st.dataframe(setting_list(data), hide_index=True)
+            show_table(setting_list(data), hide_index=True)
             metric_guide(cross=True)
             method, window, poly = display_controls(
                 st, "qc_cross_stats", label="Statistics preprocessing",
@@ -1284,7 +1288,7 @@ elif section == "Diagnostics":
         regional_frame = tables["Regional QC"]
         if not regional_frame.empty:
             with st.expander("Regional QC"):
-                st.dataframe(regional_frame.loc[regional_frame["Sample ID"] == sample],
+                show_table(regional_frame.loc[regional_frame["Sample ID"] == sample],
                              hide_index=True)
         filenames = [scan.filename for scan in data.groups[sample]]
         visible = remember_widget(st, "multiselect", "Show spectra", options=filenames,
@@ -1302,14 +1306,14 @@ elif section == "Diagnostics":
             request_section("qc", "Review")
             st.rerun()
     with st.expander("Exploratory MAD thresholds"):
-        st.dataframe(tables["Threshold diagnostics"], hide_index=True)
+        show_table(tables["Threshold diagnostics"], hide_index=True)
 
 elif section == "Review":
     file_table = tables["File QC"]
     cols = st.columns(4)
     for col, choice in zip(cols, DECISION_ORDER):
         col.metric(choice, int((file_table["Manual decision"] == choice).sum()))
-    st.dataframe(file_table["Recommended decision"].value_counts().rename("Recommended files"))
+    show_table(file_table["Recommended decision"].value_counts().rename("Recommended files"))
     if strategy == "Routine QC":
         display_scores(summary)
     st.subheader("Batch review decisions")
@@ -1328,7 +1332,7 @@ elif section == "Review":
             else "Awaiting batch application" if row["Recommended decision"] != "Pending review"
             else row["Recommendation reason"], axis=1,
         )
-        st.dataframe(pending_files["Pending cause"].value_counts().rename("Files"),
+        show_table(pending_files["Pending cause"].value_counts().rename("Files"),
                      hide_index=False)
     if strategy == "Routine QC":
         conflicts = tables["File QC"].loc[
@@ -1486,7 +1490,7 @@ elif section == "Export":
     else:
         sample_rescans = tables["Sample Rescan List"]
         st.markdown("**Sample-level rescan list**")
-        st.dataframe(sample_rescans, hide_index=True)
+        show_table(sample_rescans, hide_index=True)
         st.download_button(
             "Export Sample Rescan List", sample_rescans.to_csv(index=False).encode("utf-8-sig"),
             file_name=f"Sample_Rescan_List_{timestamp}.csv", mime="text/csv",
@@ -1500,7 +1504,7 @@ elif section == "Export":
             rescan = rescan.loc[rescan["Type"] == "Confirmed rescan"]
         elif rescan_mode == "Suggestions only":
             rescan = rescan.loc[rescan["Type"] != "Confirmed rescan"]
-        st.dataframe(rescan, hide_index=True)
+        show_table(rescan, hide_index=True)
         st.caption(
             "Edit exact filenames below. Whole-sample or missing-replicate suggestions "
             "are not individual files and cannot be edited directly."
@@ -1558,7 +1562,7 @@ elif section == "Export":
                 display_scores(pd.DataFrame(results[table]))
                 saved_decisions = pd.DataFrame.from_dict(payload["decisions"], orient="index")
                 if len(saved_decisions):
-                    st.dataframe(saved_decisions.rename_axis("File Name").reset_index(),
+                    show_table(saved_decisions.rename_axis("File Name").reset_index(),
                                  hide_index=True)
                 else:
                     st.caption("No manual or applied decisions were recorded.")
@@ -1693,7 +1697,7 @@ elif section == "Calibration":
             f"pending: {len(selection_preview['pending'])}{omitted_count}"
         )
         with st.expander("Retained scans by sample"):
-            st.dataframe(pd.DataFrame(list(selection_preview["retained_counts"].items()),
+            show_table(pd.DataFrame(list(selection_preview["retained_counts"].items()),
                                       columns=["Sample ID", "Retained scans"]), hide_index=True)
     except ValueError as exc:
         st.warning(str(exc))

@@ -182,7 +182,9 @@ def test_other_pages_reuse_project_paths_only_when_requested(tmp_path):
         else:
             app.button(key="rc7_qc_linked").click().run()
             assert app.session_state["rc7_qc_source_mode"] == "linked"
-            assert app.text_input(key="_rc6_value_qc_output").value == ""
+            # Choosing the linked folder fills the suggested output next to it.
+            assert app.text_input(key="_rc6_value_qc_output").value == str(
+                tmp_path.parent / "Spectral_QC")
         assert not app.exception
 
 

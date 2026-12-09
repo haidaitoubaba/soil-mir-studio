@@ -279,6 +279,10 @@ def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
         assert exported[sg].isna().sum().sum() == 2 * 3
     with report.open("rb") as stream:
         workbook = load_workbook(stream)
+    # Header row and the leading identity columns stay in view.
+    assert workbook["Cross-setting methods by sample"].freeze_panes == "D2"
+    assert workbook["Cross-setting methods"].freeze_panes == "D2"
+    assert workbook[SUMMARY].freeze_panes == "D2"
     sheet = workbook[PAIRS]
     band_column = list(cell.value for cell in sheet[1]).index(BAND_COLUMN) + 1
     band = next(cell for (cell,) in sheet.iter_rows(min_row=2, min_col=band_column,

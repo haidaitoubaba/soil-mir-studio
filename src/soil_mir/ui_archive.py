@@ -3,6 +3,7 @@ from pathlib import Path
 
 import joblib
 import streamlit as st
+from soil_mir.ui_tables import show_table
 
 from soil_mir.general_a_settings import (
     GENERAL_A_METHODS, SMOOTHING_WINDOWS, method_option_label, uses_window,
@@ -151,7 +152,7 @@ def archive_input():
                     else "New optimization"
                 )
                 st.write(label)
-                st.dataframe(table)
+                show_table(table)
                 st.download_button(
                     "Download candidate table", table.to_csv(index=False), "candidates.csv"
                 )
@@ -163,7 +164,7 @@ def archive_input():
                     f"{cached['archived_recommendation']}. Errors and predictions use the method "
                     "response scale. Differences are recomputed minus native."
                 )
-                st.dataframe(ranks)
+                show_table(ranks)
                 st.download_button(
                     "Download rank validation comparison",
                     ranks.to_csv(index=False),
@@ -175,7 +176,7 @@ def archive_input():
                     ranks.Rank.tolist(),
                     index=ranks.Rank.tolist().index(cached["actual"]),
                 )
-                st.dataframe(scans.loc[scans.Rank == choice])
+                show_table(scans.loc[scans.Rank == choice])
                 st.download_button(
                     "Download spectrum comparison for all ranks",
                     scans.to_csv(index=False),
@@ -183,7 +184,7 @@ def archive_input():
                     mime="text/csv",
                 )
             else:
-                st.dataframe(cached["curves"])
+                show_table(cached["curves"])
                 st.download_button(
                     "Download candidate rank curves",
                     cached["curves"].to_csv(index=False),

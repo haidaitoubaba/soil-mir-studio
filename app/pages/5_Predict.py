@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from soil_mir.ui_tables import show_table
 
 from soil_mir.io.opus import OPUS_LEGACY, OPUS_NATIVE
 from soil_mir.io.scan_sources import reference_keys
@@ -430,10 +431,10 @@ if section == "Compatibility":
     st.caption("Checks actual aligned coverage against the saved model grid. "
                "Interpolation does not correct instrument transfer bias.")
     if report:
-        st.dataframe(pd.DataFrame([(key, str(value)) for key, value in report["metadata"].items()],
+        show_table(pd.DataFrame([(key, str(value)) for key, value in report["metadata"].items()],
                                   columns=["Check", "Value"]), hide_index=True)
         with st.expander("Per-file native coverage and limiting files"):
-            st.dataframe(pd.DataFrame(report["files"]), hide_index=True)
+            show_table(pd.DataFrame(report["files"]), hide_index=True)
         if report["compatible"]:
             st.success(report["reason"])
             if report["requires_confirmation"]:
@@ -647,7 +648,7 @@ if section == "Results":
         compatibility = result.get("compatibility")
         if compatibility:
             with st.expander("Saved compatibility and extrapolation details"):
-                st.dataframe(pd.DataFrame(
+                show_table(pd.DataFrame(
                     [(key, str(value)) for key, value in compatibility["metadata"].items()],
                     columns=["Check", "Value"],
                 ), hide_index=True)
@@ -749,7 +750,7 @@ if section == "Results":
             )
 
         st.subheader("Sample predictions")
-        st.dataframe(
+        show_table(
             sample_predictions,
             use_container_width=True,
             hide_index=True,
@@ -758,7 +759,7 @@ if section == "Results":
         with st.expander(
             "Individual spectrum predictions"
         ):
-            st.dataframe(
+            show_table(
                 file_predictions,
                 use_container_width=True,
                 hide_index=True,

@@ -38,6 +38,19 @@ def default_qc_output(directory):
     return str(Path(directory).expanduser().absolute().parent / "Spectral_QC") if directory else ""
 
 
+def follow_suggested_output(state, suggested):
+    """Fill the QC output with the suggested folder until the user picks another one.
+
+    The output keeps following the spectra folder while it is empty or still holds the last
+    suggestion; a browsed or typed folder stays until "Use suggested folder" is clicked.
+    """
+    current = state.get("rc6_value_qc_output", "")
+    following = not current.strip() or current == state.get("rc7_qc_output_suggested")
+    if suggested and following:
+        state["rc6_value_qc_output"] = suggested
+        state["rc7_qc_output_suggested"] = suggested
+
+
 def current_frozen_path(state, directory):
     path = state.get("qc_frozen")
     config = state.get("qc_config")

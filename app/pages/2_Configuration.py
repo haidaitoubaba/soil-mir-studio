@@ -4,6 +4,7 @@ import math
 from copy import deepcopy
 
 import streamlit as st
+from soil_mir.ui_tables import show_table
 
 from soil_mir.ui_state import clear_run_preflight, section_navigation, show_effective_windows
 
@@ -244,7 +245,7 @@ loaded_methods = st.session_state.get("loaded_profile_preprocessing")
 if loaded_methods and section in ("Profiles", "Preprocessing"):
     profile, names = loaded_methods
     with st.expander(f"Preprocessing from saved profile · {profile}"):
-        st.dataframe([
+        show_table([
             {"Saved method": name, "New training": method_option_label(name),
              "Action": "Available" if name in GENERAL_A_METHODS else "Replace before training"}
             for name in names
@@ -614,7 +615,7 @@ elif section == "Preprocessing":
             "per-spectrum tolerance at rank 11."
         )
     with st.expander("Preprocessing support in this version"):
-        st.dataframe(method_support_table(), hide_index=True)
+        show_table(method_support_table(), hide_index=True)
     window_applicable = selected_methods_use_window()
     current_window = draft("soil_mir_sg_window")
     old_order = draft("soil_mir_sg_polyorder")
