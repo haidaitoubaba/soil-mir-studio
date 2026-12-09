@@ -158,6 +158,71 @@ def test_create_and_open_projects_and_keep_manual_paths(project_settings, tmp_pa
     assert projects.recent_projects() == [str(first), str(second)]
 
 
+@pytest.mark.parametrize("with_project", [False, True])
+def test_workflow_pages_show_effective_local_locations(
+    project_settings, tmp_path, monkeypatch, with_project,
+):
+    monkeypatch.setattr(st.components.v2, "component",
+                        lambda *args, **kwargs: lambda **kwargs: None)
+    app = AppTest.from_file(HOME, default_timeout=60).run()
+    project = make_project(app, "Locations") if with_project else None
+    source = tmp_path / "spectra"
+    source.mkdir()
+    results = project / "Results" if project else tmp_path / "results"
+    results.mkdir(exist_ok=True)
+
+    def caption(label, path):
+        assert f"{label} · {path.resolve()}" in {item.value for item in app.caption}
+
+    visit(app, "qc")
+    app.text_input(key="_rc6_value_qc_dir").set_value(str(source)).run()
+    caption("QC reports and snapshots", project / "Spectral_QC" if project
+            else source.parent / "Spectral_QC")
+
+    visit(app, "modeling")
+    if not project:
+        app.text_input(key=OUTPUTS["modeling"][0]).set_value(str(results)).run()
+    caption("Modeling results", results)
+    visit(app, "history")
+    if not project:
+        app.text_input(key=OUTPUTS["history"][0]).set_value(str(results)).run()
+    caption("Run History results", results)
+
+    session_parent = tmp_path / "cleanup sessions"
+    session_parent.mkdir()
+    app.session_state["cleanup_desktop"] = SimpleNamespace(
+        source=session_parent / "Session", suggested_path=session_parent / "Session copy",
+        state={"source": str(tmp_path / "reference.xlsx"), "properties": {}},
+        revision=0, export_revision=None, workbench_data=lambda notice: {"mode": "desktop"},
+    )
+    visit(app, "cleanup")
+    if project:
+        caption("Cleaned dataset output", project / "Cleanup")
+        caption("Review Excel output", project / "Cleanup")
+    else:
+        caption("Suggested cleaned dataset output", session_parent)
+        caption("Suggested review Excel output", session_parent)
+    app.session_state["cleanup_path_drafts"] = {"dialogs": {
+        "export-cleaned": str(results), "export-review": str(results / "review.xlsx"),
+    }}
+    app.run()
+    caption("Cleaned dataset output", results)
+    caption("Review Excel output", results)
+
+    use_prediction_model(app, legacy_prediction_model(tmp_path / "locations.joblib"))
+    if project:
+        caption("Prediction workbooks", results / "predictions")
+        caption("Prediction cache", results / ".soil_mir_cache")
+    else:
+        caption("Prediction cache", project_settings[0] / ".soil_mir_app" / "prediction_cache")
+    manual = tmp_path / "manual predictions"
+    app.text_input(key=PREDICTION_OUTPUT).set_value(str(manual)).run()
+    caption("Prediction workbooks", manual / "predictions")
+    caption("Prediction cache", manual / ".soil_mir_cache")
+    assert not manual.exists()
+    assert not app.exception
+
+
 def test_prediction_writes_in_project_leaf_and_respects_manual_output(project_settings, tmp_path):
     spectra, reference = external_prediction_inputs(tmp_path / "external", upper_gap=0.0)
     app = AppTest.from_file(HOME, default_timeout=60).run()

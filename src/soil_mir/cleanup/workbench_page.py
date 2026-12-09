@@ -325,6 +325,7 @@ def render_workbench() -> None:
 
     notice = st.session_state.pop("cleanup_notice", None)
     desktop = st.session_state.get("cleanup_desktop")
+    drafts = state.get("cleanup_path_drafts", {})
     if desktop is None:
         data = {"mode": "empty", "notice": notice}
     else:
@@ -350,11 +351,24 @@ def render_workbench() -> None:
                 "export-cleaned": project_output,
                 "export-review": str(folder / Path(export_overview["reviewPath"]).name),
             }
+        dialogs = drafts.get("dialogs", {})
+        project_dialogs = data.get("projectDialogs", {})
+        for action, label, suggested_label, suggested in (
+            ("export-cleaned", "Cleaned dataset output", "Suggested cleaned dataset output",
+             export_overview["parent"]),
+            ("export-review", "Review Excel output", "Suggested review Excel output",
+             export_overview["reviewPath"]),
+        ):
+            chosen = dialogs.get(action) or project_dialogs.get(action)
+            destination = Path(chosen or suggested)
+            if action == "export-review":
+                destination = destination.parent
+            show_output_directory(destination, label if chosen else suggested_label, validate=False)
     data["theme"] = st.context.theme.type
     if applied:
         data["currentProjectPaths"] = dict(zip(("spectra", "workbook", "output"), applied))
     data["projectOutput"] = project_output
-    data["pathDrafts"] = state.get("cleanup_path_drafts", {})
+    data["pathDrafts"] = drafts
     data["openRevision"] = st.session_state.get("cleanup_open_revision", 0)
     if navigation := st.session_state.pop("cleanup_review_navigation", None):
         data["reviewNavigation"] = navigation

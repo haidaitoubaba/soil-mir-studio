@@ -152,9 +152,22 @@ def region_ranges(
     return options
 
 
+def _style_plot(fig: go.Figure, *, dark: bool) -> go.Figure:
+    background, text, muted, grid = (
+        ("#17211D", "#E4ECE8", "#A9BDB1", "#33473D") if dark
+        else ("#FFFFFF", "#20312B", "#52645B", "#D6E2DA")
+    )
+    fig.update_layout(paper_bgcolor=background, plot_bgcolor=background, font_color=text)
+    axes = dict(gridcolor=grid, linecolor=grid, zerolinecolor=grid,
+                tickfont_color=muted, tickcolor=muted)
+    fig.update_xaxes(**axes)
+    fig.update_yaxes(**axes)
+    return fig
+
+
 def _spectra_figure(
     overlay_title: str, difference_title: str, difference: pd.DataFrame | None,
-    unit: str, legend_title: str,
+    unit: str, legend_title: str, *, dark: bool,
 ) -> go.Figure:
     paired = difference is not None and not difference.empty
     rows = 2 if paired else 1
@@ -174,7 +187,7 @@ def _spectra_figure(
         fig.update_yaxes(title_text=f"Difference: {unit}", row=2, col=1)
         fig.add_hline(y=0, line_dash="dash", line_color="#808080", row=2, col=1,
                       exclude_empty_subplots=False)
-    return fig
+    return _style_plot(fig, dark=dark)
 
 
 def _spectrum(
@@ -217,7 +230,7 @@ def cross_setting_figure(
     fig = _spectra_figure(
         f"{sample} — {names} scans ({method})",
         f"{sample} — {pair[0]} mean minus {pair[1]} mean ({method})",
-        difference, unit, "Setting",
+        difference, unit, "Setting", dark=dark,
     )
     files = overlay.groupby("File", sort=False)
     for setting in shown:
@@ -241,16 +254,23 @@ def cross_setting_figure(
 
 def sample_figure(
     overlay: pd.DataFrame, difference: pd.DataFrame | None, method: str, unit: str,
-    filenames: list[str], suspect: str | None, *, dark: bool,
+    filenames: list[str], selected: str | None, *, dark: bool, reference: str | None = None,
 ) -> go.Figure:
     fig = _spectra_figure(f"Spectral overlay — {method}", f"Pairwise difference — {method}",
-                          difference, unit, "File")
+                          difference, unit, "File", dark=dark)
     colors = {name: TABLEAU_10[i % len(TABLEAU_10)] for i, name in enumerate(filenames)}
     colors[SAMPLE_AVERAGE] = "#E4ECE8" if dark else "#263238"
+    roles = {
+        (True, True): ("selected / reference", 3, "dash", 1),
+        (True, False): ("selected", 3, "solid", 1),
+        (False, True): ("reference", 2, "dash", 1),
+        (False, False): ("other", 1, "solid", 0.5),
+    }
     for name, points in overlay.groupby("File", sort=False):
+        role, width, dash, opacity = roles[name == selected, name == reference]
         fig.add_trace(_spectrum(
-            points, name, colors[name], dash="dash" if name == SAMPLE_AVERAGE else "solid",
-            width=3 if name == suspect else 1.5, name=name, legend="legend", showlegend=True,
+            points, name, colors[name], dash=dash, width=width, opacity=opacity,
+            name=f"{name} ({role})", legend="legend", showlegend=True,
         ), row=1, col=1)
     if difference is not None and not difference.empty:
         fig.update_layout(legend2=dict(title_text="Difference", orientation="h",
@@ -261,7 +281,7 @@ def sample_figure(
     return _reverse_wavenumbers(fig, overlay, difference)
 
 
-def histogram_chart(values: pd.Series, metric: str) -> go.Figure:
+def histogram_chart(values: pd.Series, metric: str, *, dark: bool = False) -> go.Figure:
     counts, edges = np.histogram(values, bins=min(20, len(values)))
     fig = go.Figure(go.Bar(
         x=((edges[:-1] + edges[1:]) / 2).tolist(), width=np.diff(edges).tolist(),
@@ -270,11 +290,12 @@ def histogram_chart(values: pd.Series, metric: str) -> go.Figure:
     ))
     fig.update_layout(dragmode="zoom", hovermode="x unified", xaxis_title=metric,
                       yaxis=dict(title_text="Samples", dtick=1 if counts.max() < 10 else None))
-    return fig
+    return _style_plot(fig, dark=dark)
 
 
 def method_samples_figure(
-    samples: pd.DataFrame, metric: str, highlight: str | None, replicate_r: str,
+    samples: pd.DataFrame, metric: str, highlight: str | None, replicate_r: str, *,
+    dark: bool = False,
 ) -> go.Figure:
     """One point per sample for each preprocessing method; the chosen sample as a line."""
     shown = samples.dropna(subset=[metric])
@@ -300,4 +321,4 @@ def method_samples_figure(
                       xaxis=dict(categoryorder="array", categoryarray=methods),
                       legend=dict(orientation="h", y=1.02, yanchor="bottom"),
                       margin=dict(t=40))
-    return fig
+    return _style_plot(fig, dark=dark)

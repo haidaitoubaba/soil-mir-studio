@@ -26,7 +26,7 @@ from soil_mir.ui_spectra_charts import (
 )
 from soil_mir.ui_state import (
     browse_button, qc_multiselect, remember_widget, request_section, reset_remembered,
-    section_navigation,
+    section_navigation, valid_choice,
 )
 
 from soil_mir.setting_tags import setting_sort_key
@@ -108,19 +108,23 @@ def set_review_state(updated, notice, *, history=None):
     state.qc_review_history = history
     state.qc_reviews = updated
     if state.pop("qc_frozen", None):
-        notice += " Previous frozen selection is no longer current; freeze again if needed."
+        frozen_notice = "Previous frozen selection is no longer current; freeze again if needed."
+        notice = f"{notice} {frozen_notice}".lstrip()
     state.qc_review_revision = state.get("qc_review_revision", 0) + 1
     state.qc_review_notice = notice
     return True
 
 
-def save_review_edits(edits, file_table):
+def save_review_edits(edits, file_table, *, scan_feedback=None):
     try:
         updated = apply_review_edits(file_table, st.session_state.qc_reviews, edits)
     except ValueError as exc:
         st.error(str(exc))
         return
-    if set_review_state(updated, "Review decisions saved and synchronized."):
+    notice = "" if scan_feedback else "Review decisions saved and synchronized."
+    if set_review_state(updated, notice):
+        if scan_feedback:
+            st.session_state.qc_scan_feedback = scan_feedback
         st.rerun()
     else:
         st.info("No review changes to save.")
@@ -254,8 +258,10 @@ def show_method_samples(by_sample):
             shown = matrix.style.map(paint, subset=ratios)
         show_table(shown, hide_index=True, column_config=config,
                      height=min(36 * (len(matrix) + 1) + 3, 600))
-        st.plotly_chart(method_samples_figure(frame, metric, highlight, REPLICATE_R_COLUMN),
-                        theme="streamlit", config=PLOTLY_CONFIG,
+        figure = method_samples_figure(
+            frame, metric, highlight, REPLICATE_R_COLUMN, dark=st.context.theme.type == "dark",
+        )
+        st.plotly_chart(figure, theme="streamlit", config=PLOTLY_CONFIG,
                         key=f"qc_method_samples_{a}_{b}")
     st.caption(
         "Each row is one sample; the last row is the median across samples and matches the "
@@ -435,7 +441,7 @@ def show_cross_setting_plots(data):
                  f"{displayed_ratio}")
 
 
-def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode):
+def show_sample_plots(data, sample, filenames, visible, selected, reference_mode):
     method, window, poly = display_controls(
         st, "qc_preview", disabled=sample not in data.aligned
     )
@@ -452,11 +458,15 @@ def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode)
         elif method == "Raw Spectra" and name in data.raw:
             values, axis = data.raw[name]
             spectra[name] = axis, values
-    if method == "Raw Spectra" and reference_mode == "Sample average":
-        group = data.quick_groups[reference_mode].get(sample)
-        if group is not None and group.reference_spectrum is not None:
+    reference = None
+    group = data.quick_groups.get(reference_mode, {}).get(sample)
+    if group is not None and group.reference_spectrum is not None:
+        if reference_mode != "Sample average":
+            reference = group.reference
+        elif method == "Raw Spectra":
             values, axis = group.reference_spectrum
             spectra[SAMPLE_AVERAGE] = axis, values
+            reference = SAMPLE_AVERAGE
     frame = spectra_frame(spectra)
     if frame.empty:
         st.info("No spectra are available to plot for this sample.")
@@ -476,8 +486,8 @@ def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode)
     if overlay.empty:
         st.info("No points from the selected spectra in this wavenumber range.")
     else:
-        fig = sample_figure(overlay, difference, method, unit, filenames, suspect,
-                            dark=st.context.theme.type == "dark")
+        fig = sample_figure(overlay, difference, method, unit, filenames, selected,
+                            reference=reference, dark=st.context.theme.type == "dark")
         st.plotly_chart(fig, theme="streamlit", config=PLOTLY_CONFIG, key="qc_sample_spectra")
         if difference is None or difference.empty:
             st.info("Pairwise difference needs two selected spectra with points in this range.")
@@ -489,7 +499,8 @@ def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode)
         show_range_stats(stats, message, bounds, method)
 
 
-SAMPLE_STATUSES = ["Pass", "Review", "Fail", "Incomplete"]
+SAMPLE_STATUS_COLORS = {"Pass": "green", "Review": "orange", "Fail": "red", "Incomplete": "gray"}
+SAMPLE_STATUSES = list(SAMPLE_STATUS_COLORS)
 
 
 def filter_pairs(frame, chosen, all_pairs):
@@ -552,7 +563,7 @@ def undo_review():
         st.rerun()
 
 
-def sample_evidence(data, criteria, tables, sample, sample_row, filenames):
+def sample_evidence(data, criteria, tables, sample, sample_row, filenames, selected):
     suspect = sample_row["Suspected File"]
     action = sample_row["Recommended Action"]
     st.write("**Pairwise diagnostic suspect**", suspect or "None uniquely identified")
@@ -599,7 +610,7 @@ def sample_evidence(data, criteria, tables, sample, sample_row, filenames):
     visible = qc_multiselect("Show spectra", options=filenames,
                              default=filenames, key=f"qc_plot_{sample}")
     show_sample_plots(
-        data, sample, filenames, visible, sample_row["Suspected File"], criteria.reference_mode,
+        data, sample, filenames, visible, selected, criteria.reference_mode,
     )
 
     with st.expander("USDA-style scan scores and reference"):
@@ -619,9 +630,38 @@ def sample_evidence(data, criteria, tables, sample, sample_row, filenames):
                          hide_index=True)
 
 
-def sample_review(criteria, sample, file_rows, filenames):
+def sample_scan_picker(data, sample, file_rows, filenames):
+    state = st.session_state
+    file_key = f"qc_file_{sample}"
+    plot_key = f"qc_plot_{sample}"
+    selected = valid_choice(state.get(f"rc6_value_{file_key}"), filenames)
+    rows = file_rows[["File Name", "Replicate ID", "File Diagnosis"]]
+    row_files = tuple(rows["File Name"])
+    identity = hashlib.sha256(json.dumps([sample, row_files]).encode()).hexdigest()[:16]
+    table_key = f"qc_scan_picker_{id(data)}_{identity}"
+
+    def select_row():
+        indices = state[table_key]["selection"]["rows"]
+        # Streamlit reports positions in the original frame even after browser sorting.
+        if len(indices) == 1 and 0 <= indices[0] < len(row_files):
+            name = row_files[indices[0]]
+            reset_remembered(file_key, name)
+            visible = state.get(f"rc6_value_{plot_key}", filenames)
+            if name not in visible:
+                reset_remembered(plot_key, [*visible, name])
+
+    indices = [row_files.index(selected)] if selected in row_files else []
+    selection = {"selection": {"rows": indices, "columns": [], "cells": []}}
+    if table_key in state and state[table_key]["selection"]["rows"] != indices:
+        state[table_key] = selection
+    st.markdown("**Scans**")
+    show_table(rows, hide_index=True, key=table_key, on_select=select_row,
+               selection_mode="single-row", selection_default=selection)
+    return selected
+
+
+def sample_review(criteria, file_rows):
     st.markdown("**Review decisions**")
-    st.caption("Scope: scan. Save a decision and reason for each selected scan.")
     comparison_method = criteria.comparison_method
     concise = ["Replicate ID", "File Name", "File Diagnosis"]
     if comparison_method == "USDA-style":
@@ -632,6 +672,11 @@ def sample_review(criteria, sample, file_rows, filenames):
     concise += ["Recommended decision", "Manual decision", "Decision source",
                 "Recommendation reason"]
     review_editor(file_rows.reindex(columns=concise), "sample", file_rows)
+
+
+def sample_decision_form(criteria, sample, file_rows, filenames, feedback):
+    st.markdown("**Scan decision**")
+    st.caption("Scope: scan. Save a decision and reason for each selected scan.")
     name = remember_widget(st, "selectbox", "Exact file / scan ID", options=filenames,
                            key=f"qc_file_{sample}")
     previous = st.session_state.qc_reviews.get(name, {})
@@ -641,22 +686,43 @@ def sample_review(criteria, sample, file_rows, filenames):
         decision = st.radio("Decision", choices,
                             index=choices.index(previous.get("decision", choices[0])))
         reason = st.text_area("Reason (optional)", value=previous.get("reason", ""))
-        if st.form_submit_button("Save review decision"):
-            save_review_edits([{
-                "File Name": name, "Manual decision": decision, "Manual reason": reason,
-            }], file_rows)
+        with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+            save = st.form_submit_button("Save review decision")
+            if feedback:
+                st.success(feedback)
+            if save:
+                save_review_edits([{
+                    "File Name": name, "Manual decision": decision, "Manual reason": reason,
+                }], file_rows, scan_feedback=f"Saved {decision} for {name}.")
 
 
 def advance_sample(sample):
     reset_remembered("qc_sample", sample)
 
 
+def clear_sample_filters():
+    reset_remembered("qc_status_filter", SAMPLE_STATUSES)
+    reset_remembered("qc_plan_filter", [])
+    reset_remembered("qc_queue_review", "All samples")
+
+
+def go_to_setup():
+    st.button("Go to Setup", on_click=request_section, args=("qc", "Setup"))
+
+
 @st.fragment
-def sample_workbench(data, criteria, tables, queue_rows):
+def sample_workbench(data, criteria, tables, queue_rows, counts):
     check_sample_source(data)
-    queue, detail = st.columns([1, 1.9], gap="medium")
     summary = tables["Sample QC"]
     file_table = tables["File QC"]
+    active = st.session_state.get("rc6_value_qc_status_filter", SAMPLE_STATUSES)
+    for col, (status, color) in zip(st.columns(4), SAMPLE_STATUS_COLORS.items()):
+        col.button(f":{color}[{status} · {counts.get(status, 0)}]", key=f"qc_count_{status}",
+                   icon=":material/check:" if active == [status] else None,
+                   help=f"Show only {status} groups", width="stretch",
+                   on_click=reset_remembered, args=("qc_status_filter", [status]))
+    feedback = st.session_state.pop("qc_scan_feedback", None)
+    queue, detail = st.columns([1, 1.9], gap="medium")
     with queue:
         st.subheader("Sample queue")
         picker = st.container()
@@ -682,25 +748,42 @@ def sample_workbench(data, criteria, tables, queue_rows):
             queued = queued.loc[queued["Pending scans"] == 0]
         options = queued["Sample ID"].tolist()
         if not options:
-            st.info("No samples match these filters.")
+            if queue_rows.empty:
+                reason = "QC found no sample groups."
+            elif not statuses:
+                reason = "No sample QC statuses are selected."
+            else:
+                reason = "No sample groups match these filters."
+            st.info(reason)
+            st.button("Clear filters", on_click=clear_sample_filters)
+            if feedback:
+                st.success(feedback)
             return
         sample = remember_widget(picker, "selectbox", "Sample ID", key="qc_sample", options=options)
+        theme = "dark" if st.context.theme.type == "dark" else "light"
+        status_styles = {
+            status: f"color: {value}" for status, color in SAMPLE_STATUS_COLORS.items()
+            if (value := st.get_option(f"theme.{theme}.{color}TextColor"))
+        }
         show_table(
-            queued, hide_index=True, height=min(36 * (len(queued) + 1) + 3, 760), column_order=("Sample ID", "Sample QC"),
+            queued.style.map(status_styles.get, subset=["Sample QC"]),
+            hide_index=True, height=min(36 * (len(queued) + 1) + 3, 400),
+            column_order=("Sample ID", "Sample QC"),
             column_config={
-                "Sample ID": st.column_config.TextColumn(width=165),
+                "Sample ID": st.column_config.TextColumn(width=215),
                 "Sample QC": st.column_config.TextColumn("QC", width=72),
             },
         )
-    with detail:
         scans = data.groups[sample]
-        physical = scans[0].sample
-        setting = group_setting(sample) if sample != physical else None
-        st.subheader(sample)
-        st.caption(f"Physical sample: {physical}")
-        st.caption(f"Scope: sample × setting · {setting}" if setting else "Scope: physical sample")
         filenames = [scan.filename for scan in scans]
         file_rows = file_table.loc[file_table["Sample ID"] == sample]
+        sample_decision_form(criteria, sample, file_rows, filenames, feedback)
+    with detail:
+        physical = scans[0].sample
+        setting = group_setting(sample) if sample != physical else None
+        st.subheader(f"{sample} · {len(scans)} {'scan' if len(scans) == 1 else 'scans'}")
+        st.caption(f"Physical sample: {physical}")
+        st.caption(f"Scope: sample × setting · {setting}" if setting else "Scope: physical sample")
         sample_row = summary.loc[summary["Sample ID"] == sample].iloc[0]
         actionable = (
             file_rows["Recommended decision"].isin(["Keep", "Rescan required"])
@@ -717,9 +800,9 @@ def sample_workbench(data, criteria, tables, queue_rows):
                 undo_review()
             st.button("Next sample", disabled=sample == next_sample,
                       on_click=advance_sample, args=(next_sample,), wrap=True)
-        sample_evidence(data, criteria, tables, sample, sample_row, filenames)
-    # Decisions span the full width so the queue column does not leave a long empty strip.
-    sample_review(criteria, sample, file_rows, filenames)
+        selected = sample_scan_picker(data, sample, file_rows, filenames)
+        sample_evidence(data, criteria, tables, sample, sample_row, filenames, selected)
+    sample_review(criteria, file_rows)
 
 
 def batch_review(data, criteria, tables):
@@ -847,13 +930,14 @@ else:
         if previous:
             st.caption(f"Previous source: {previous[0]}")
         st.caption(f"Current source: {current_directory or 'Not selected'}")
-        if st.button("Go to Setup"):
-            request_section("qc", "Setup")
-            st.rerun()
+        go_to_setup()
         st.stop()
     context = st.session_state.get("rc6_qc_setup")
     if context is None:
+        show_output_directory(state.get("rc6_value_qc_output"), "QC reports and snapshots",
+                              validate=False)
         st.info("Complete Setup and run QC first.")
+        go_to_setup()
         st.stop()
     config, criteria, output = context
     directory, inventory, _, batch_label, *_ = config
@@ -878,19 +962,22 @@ if len(config) < 14 or config[13] != criteria.usda_algorithm:
     st.session_state.pop("qc_frozen", None)
     st.warning("This session contains scores from the earlier Pearson method. Open Setup and "
                "run QC to score the original spectra with USDA-style.")
-    if section != "Setup" and st.button("Go to Setup"):
-        request_section("qc", "Setup")
-        st.rerun()
+    if section != "Setup":
+        go_to_setup()
     st.stop()
 strategy = criteria.decision_strategy
 comparison_method = criteria.comparison_method
 if "qc_data" not in st.session_state:
     if section != "Setup":
+        show_output_directory(output, "QC reports and snapshots", validate=False)
         st.info("Run QC in Setup to populate this section.")
+        go_to_setup()
     st.stop()
 if st.session_state.get("rc7_qc_stale_reason") or st.session_state.get("qc_config") != config:
     st.session_state.pop("qc_frozen", None)
     st.warning("Inputs or files have changed. Run QC again to refresh metrics.")
+    if section != "Setup":
+        go_to_setup()
     st.stop()
 data = st.session_state.qc_data
 if st.session_state.get("qc_review_criteria") != criteria:
@@ -921,9 +1008,8 @@ if st.session_state.get("rc6_qc_table_revision") != cache_key or (
         st.session_state.pop("rc6_qc_tables", None)
         st.session_state.pop("rc6_qc_table_revision", None)
         st.error(f"QC could not evaluate the current inputs. {exc} Run QC again in Setup.")
-        if section != "Setup" and st.button("Go to Setup"):
-            request_section("qc", "Setup")
-            st.rerun()
+        if section != "Setup":
+            go_to_setup()
         st.stop()
     st.session_state.rc6_qc_tables = refreshed
     st.session_state.rc6_qc_table_revision = cache_key
@@ -932,9 +1018,10 @@ tables = st.session_state.rc6_qc_tables
 if section == "Setup":
     st.success("QC results are current. Open Samples to review them.")
     st.stop()
-output_ready = (show_output_directory(output, "QC reports and snapshots", directory,
-                                      *known_spectra_folders())
-                if section in ("Export", "Calibration") else bool(output))
+output_ready = show_output_directory(
+    output, "QC reports and snapshots", directory, *known_spectra_folders(),
+    validate=section in ("Export", "Calibration"),
+)
 if not output and section == "Calibration":
     st.warning("Choose a QC output directory in Setup.")
     st.stop()
@@ -969,8 +1056,6 @@ if section == "Samples":
         st.write(f"All {total} {unit} passed the active QC rules.")
     else:
         st.write(f"{passed} of {total} {unit} passed. Check the remaining groups in the queue.")
-    for col, status in zip(st.columns(4), SAMPLE_STATUSES):
-        col.metric(status, int(counts.get(status, 0)))
     file_table = tables["File QC"]
     pending = file_table.loc[file_table["Manual decision"].eq("Pending review"), "Sample ID"]
     queue_rows = summary[["Sample ID", "Sample QC", "Plan completeness"]].copy()
@@ -979,7 +1064,7 @@ if section == "Samples":
     queue_rows = queue_rows.sort_values(
         "Pending scans", key=lambda counts: counts.gt(0), ascending=False, kind="stable",
     )
-    sample_workbench(data, criteria, tables, queue_rows)
+    sample_workbench(data, criteria, tables, queue_rows, counts)
     metadata_warnings = tables.get("Spectrum metadata warnings")
     if metadata_warnings is not None:
         flagged = metadata_warnings["File Name"].nunique()
@@ -1076,8 +1161,9 @@ elif section == "Compare":
             values = summary[metric].dropna()
             if not values.empty:
                 label = metric.replace("USDA ", "USDA-style ")
-                col.plotly_chart(histogram_chart(values, label), theme="streamlit",
-                                 config=PLOTLY_CONFIG, key=f"qc_histogram_{metric}")
+                figure = histogram_chart(values, label, dark=st.context.theme.type == "dark")
+                col.plotly_chart(figure, theme="streamlit", config=PLOTLY_CONFIG,
+                                 key=f"qc_histogram_{metric}")
         if cross_batch.cross_setting:
             st.subheader("Cross-setting comparison")
             st.caption(

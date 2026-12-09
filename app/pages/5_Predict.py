@@ -421,21 +421,31 @@ else:
 project_predictions = project_folder("predictions")
 output_ready = bool(output_dir.strip())
 output_root = prediction_folder = cache_root = None
-if project_predictions and section == "Input and run" and output_ready:
-    try:
-        output_root = Path(output_dir).expanduser()
-        use_project_leaf = output_root.resolve() == Path(project_predictions).resolve()
-    except (OSError, ValueError, RuntimeError):
-        st.warning("Choose a valid prediction results folder.")
-        output_ready = False
-    else:
-        prediction_folder = output_root if use_project_leaf else output_root / "predictions"
-        cache_parent = output_root.parent if use_project_leaf else output_root
-        proposed_cache = cache_parent / ".soil_mir_cache"
-        sources = known_spectra_folders()
-        output_ready = show_output_directory(prediction_folder, "Prediction workbooks", *sources)
-        if output_ready and show_output_directory(proposed_cache, "Prediction cache", *sources):
-            cache_root = proposed_cache
+output_path_error = None
+if section == "Input and run":
+    if output_ready:
+        try:
+            output_root = Path(output_dir).expanduser()
+            use_project_leaf = bool(project_predictions) and (
+                output_root.resolve() == Path(project_predictions).resolve()
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            st.warning("Choose a valid prediction results folder.")
+            if project_predictions:
+                output_ready = False
+            else:
+                output_path_error = exc
+        else:
+            prediction_folder = output_root if use_project_leaf else output_root / "predictions"
+            cache_parent = output_root.parent if use_project_leaf else output_root
+            proposed_cache = cache_parent / ".soil_mir_cache"
+            sources = known_spectra_folders()
+            output_ready = show_output_directory(prediction_folder, "Prediction workbooks", *sources)
+            if output_ready and show_output_directory(proposed_cache, "Prediction cache", *sources):
+                cache_root = proposed_cache
+    if cache_root is None:
+        cache_root = Path.home() / ".soil_mir_app" / "prediction_cache"
+        show_output_directory(cache_root, "Prediction cache", validate=False)
 
 
 def input_identity():
@@ -559,13 +569,8 @@ if check or run:
         if check:
             invalidate_compatibility()
             confirmed_signature = None
-        if not project_predictions:
-            output_root = Path(output_dir).expanduser() if output_dir.strip() else None
-            if output_root is not None:
-                prediction_folder = output_root / "predictions"
-                cache_root = output_root / ".soil_mir_cache"
-        if cache_root is None:
-            cache_root = Path.home() / ".soil_mir_app" / "prediction_cache"
+        if output_path_error is not None:
+            raise output_path_error
         if project_predictions:
             protect_spectra(cache_root, *known_spectra_folders())
         if run:

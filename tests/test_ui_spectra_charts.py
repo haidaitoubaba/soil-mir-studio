@@ -142,16 +142,42 @@ def test_sample_figure_styles_files_average_and_pairwise_differences(dark, color
     points = ([900, 800], [1, 2])
     overlay = spectra_frame({"b": ([900], [2]), "a": points, SAMPLE_AVERAGE: points})
     diff = spectra_frame({"a - b": points})
-    fig = sample_figure(overlay, diff, "Raw Spectra", "AU", ["a", "b"], "b", dark=dark)
+    fig = sample_figure(overlay, diff, "Raw Spectra", "AU", ["a", "b"], "b",
+                        reference=SAMPLE_AVERAGE, dark=dark)
     assert_paired_axes(fig, "File")
+    panel, grid, ticks = ("#17211D", "#33473D", "#A9BDB1") if dark else (
+        "#FFFFFF", "#D6E2DA", "#52645B",
+    )
+    assert fig.layout.paper_bgcolor == fig.layout.plot_bgcolor == panel
+    for axis in (fig.layout.xaxis, fig.layout.yaxis, fig.layout.xaxis2, fig.layout.yaxis2):
+        assert axis.gridcolor == grid
+        assert axis.tickfont.color == ticks
     assert fig.layout.legend2.title.text == "Difference"
     assert fig.layout.legend2.orientation == "h" and fig.layout.legend2.y < fig.layout.legend.y
     b, a, average, pair = fig.data
-    assert (b.line.color, b.line.width, b.mode) == (TABLEAU_10[1], 3, "lines+markers")
-    assert (a.line.color, a.line.width, a.mode) == (TABLEAU_10[0], 1.5, "lines")
+    assert (b.line.color, b.line.width, b.line.dash, b.mode) == (
+        TABLEAU_10[1], 3, "solid", "lines+markers",
+    )
+    assert (a.line.color, a.line.width, a.opacity, a.mode) == (TABLEAU_10[0], 1, 0.5, "lines")
     assert (average.line.color, average.line.dash) == (color, "dash")
-    assert [t.name for t in fig.data] == ["b", "a", SAMPLE_AVERAGE, "a - b"]
+    assert [t.name for t in fig.data] == [
+        "b (selected)", "a (other)", f"{SAMPLE_AVERAGE} (reference)", "a - b",
+    ]
     assert [t.legend for t in fig.data] == ["legend", "legend", "legend", "legend2"]
+
+
+def test_selected_reference_is_a_single_thick_dashed_trace():
+    overlay = spectra_frame({"a": ([900, 800], [1, 2]), "b": ([900, 800], [2, 3])})
+    fig = sample_figure(overlay, None, "Raw Spectra", "AU", ["a", "b"], "a",
+                        reference="a", dark=False)
+    selected, other = fig.data
+    assert (selected.name, selected.line.width, selected.line.dash) == (
+        "a (selected / reference)", 3, "dash",
+    )
+    assert other.name == "b (other)"
+    hidden = sample_figure(overlay.loc[overlay["File"] == "b"], None, "Raw Spectra", "AU",
+                           ["a", "b"], "b", reference="a", dark=False)
+    assert [trace.name for trace in hidden.data] == ["b (selected)"]
 
 
 @pytest.mark.parametrize("difference", [None, spectra_frame({})])

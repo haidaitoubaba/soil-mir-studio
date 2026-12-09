@@ -115,7 +115,10 @@ def test_review_actions_preserve_scope_reasons_and_revision(workbench):
     run_qc(app)
     state = app.session_state
     revision = state["qc_review_revision"]
-    assert [metric.label for metric in app.metric[:4]] == ["Pass", "Review", "Fail", "Incomplete"]
+    assert [app.button(key=f"qc_count_{status}").label
+            for status in ("Pass", "Review", "Fail", "Incomplete")] == [
+        ":green[Pass · 2]", ":orange[Review · 0]", ":red[Fail · 0]", ":gray[Incomplete · 0]",
+    ]
     assert any(c.value == "Scope: physical sample" for c in app.caption)
     assert any(c.value.startswith("Scope: scan.") for c in app.caption)
 
@@ -160,6 +163,143 @@ def test_review_actions_preserve_scope_reasons_and_revision(workbench):
     assert state["qc_reviews"] == before_clear
     assert state["qc_review_revision"] == revision + 8
     assert not app.exception and not app.error
+
+
+def test_samples_without_qc_can_go_to_setup(workbench):
+    fresh = AppTest.from_file(PAGE).run()
+    for app in (fresh, workbench):
+        section(app, "Samples")
+        assert any("run qc" in message.value.lower() for message in app.info)
+        button(app, "Go to Setup").click().run()
+        assert app.session_state["rc6_section_qc"] == "Setup"
+        assert not app.exception
+
+
+def test_count_shortcuts_share_sample_status_filters_and_clear_defaults(workbench):
+    app = workbench
+    run_qc(app)
+    statuses = "_rc6_value_qc_status_filter"
+    plan = "_rc6_value_qc_plan_filter"
+    review = "_rc6_value_qc_queue_review"
+    sample = "_rc6_value_qc_sample"
+    assert app.multiselect(key=statuses).value == ["Pass", "Review", "Fail", "Incomplete"]
+
+    app.button(key="qc_count_Pass").click().run()
+    assert app.multiselect(key=statuses).value == ["Pass"]
+    assert app.selectbox(key=sample).options == ["S1", "S2"]
+    app.multiselect(key=statuses).set_value(["Fail"]).run()
+    assert app.button(key="qc_count_Fail").proto.icon == ":material/check:"
+    assert not any(widget.key == sample for widget in app.selectbox)
+    assert any("No sample groups match these filters" in item.value for item in app.info)
+
+    app.multiselect(key=plan).set_value(app.multiselect(key=plan).options).run()
+    app.selectbox(key=review).set_value("Reviewed").run()
+    app.button(key="qc_count_Review").click().run()
+    assert app.multiselect(key=statuses).value == ["Review"]
+    assert app.multiselect(key=plan).value and app.selectbox(key=review).value == "Reviewed"
+
+    app.button(key="qc_status_filter_unselect_all").click().run()
+    assert app.multiselect(key=statuses).value == []
+    assert any("No sample QC statuses are selected" in item.value for item in app.info)
+    app.button(key="qc_status_filter_select_all").click().run()
+    assert app.multiselect(key=statuses).value == app.multiselect(key=statuses).options
+    assert not any(widget.key == sample for widget in app.selectbox)
+    button(app, "Clear filters").click().run()
+    assert app.multiselect(key=statuses).value == app.multiselect(key=statuses).options
+    assert app.multiselect(key=plan).value == []
+    assert app.selectbox(key=review).value == "All samples"
+    assert app.selectbox(key=sample).options == ["S1", "S2"]
+    assert not app.exception and not app.error
+
+
+def test_samples_places_scan_decision_below_queue_and_batch_editor_below_columns(workbench):
+    app = workbench
+    run_qc(app)
+    columns = app.get("column")
+    queue, = [col for col in columns if "Sample queue" in [item.value for item in col.subheader]]
+    evidence, = [col for col in columns if "S1 · 3 scans" in [item.value for item in col.subheader]]
+    queue_table, = queue.dataframe
+    form, = queue.get("form")
+    assert queue.selectbox(key="_rc6_value_qc_file_S1").label == "Exact file / scan ID"
+    assert [radio.label for radio in form.radio] == ["Decision"]
+    assert [field.label for field in form.text_area] == ["Reason (optional)"]
+    assert [item.label for item in form.button] == ["Save review decision"]
+    assert list(queue).index(queue_table) < list(queue).index(form)
+    assert "#28654C" in queue_table.proto.arrow_data.styler.styles
+    assert scan_table(app) in evidence.dataframe and evidence.get("plotly_chart")
+    editor, = [node for node in app.data_editor if node.key.startswith("qc_table_sample_")]
+    assert all(editor not in column.dataframe for column in columns)
+    main = list(app.main)
+    assert main.index(queue) < main.index(evidence) < main.index(editor)
+
+
+def scan_table(app):
+    table, = [node for node in app.dataframe if (node.key or "").startswith("qc_scan_picker_")]
+    return table
+
+
+def select_scan_from_sorted_table(app, visible_row):
+    table = scan_table(app)
+    assert table.editing_mode == "read_only"
+    assert list(table.proto.selection_mode) == [table.proto.SelectionMode.SINGLE_ROW]
+    assert json.loads(table.proto.columns)["File Name"]["pinned"]
+    # A descending browser sort reports an original frame position, not a screen row.
+    filenames = table.value["File Name"].reset_index(drop=True)
+    row = int(filenames.sort_values(ascending=False).index[visible_row])
+    assert row != visible_row
+    widgets = app._tree.get_widget_states()
+    event = widgets.widgets.add(id=table.proto.id)
+    event.string_value = json.dumps({"selection": {"rows": [row], "columns": [], "cells": []}})
+    app._run(widgets)
+    assert not app.exception and not app.error
+    return filenames.iloc[row]
+
+
+def test_scan_selection_links_sorted_rows_to_plot_and_exact_review_file(workbench):
+    app = workbench
+    run_qc(app)
+    assert any(title.value == "S1 · 3 scans" for title in app.subheader)
+    first_table = scan_table(app).key
+    app.multiselect(key="_rc6_value_qc_plot_S1").set_value(["S1_1.csv"]).run()
+    file = select_scan_from_sorted_table(app, 0)
+    assert file == "S1_3.csv"
+    assert app.selectbox(key="_rc6_value_qc_file_S1").value == file
+    traces = json.loads(app.get("plotly_chart")[0].proto.spec)["data"]
+    assert any(trace["meta"] == file and trace["name"].endswith("(selected)")
+               and trace["line"]["width"] == 3 for trace in traces)
+    assert any(trace["meta"] == "S1_1.csv" and trace["name"].endswith("(reference)")
+               and trace["line"]["dash"] == "dash" for trace in traces)
+    assert not app.session_state["qc_reviews"]
+    save_decision(app, "Exclude", "Sorted scan")
+    assert set(app.session_state["qc_reviews"]) == {file}
+    form, = [node for node in app.get("form") if any(
+        widget.label == "Save review decision" for widget in node.button
+    )]
+    assert [notice.value for notice in form.success] == [f"Saved Exclude for {file}."]
+
+    button(app, "Apply recommendations for this group").click().run()
+    previous = app.session_state["qc_reviews"].copy()
+    # A submission from the old form cannot be applied as the queue changes groups.
+    app.selectbox(key="_rc6_value_qc_queue_review").set_value("Pending review")
+    save_decision(app, "Rescan required", "Stale form")
+    assert app.selectbox(key="_rc6_value_qc_sample").value == "S2"
+    assert app.session_state["qc_reviews"] == previous
+    assert scan_table(app).key != first_table
+    assert app.selectbox(key="_rc6_value_qc_file_S2").value == "S2_1.csv"
+    second = select_scan_from_sorted_table(app, 0)
+    assert second == "S2_3.csv"
+    save_decision(app, "Rescan required", "Filtered group")
+    reviews = app.session_state["qc_reviews"]
+    assert {name: reviews[name] for name in previous} == previous
+    assert set(reviews) - set(previous) == {second}
+    assert reviews[second]["reason"] == "Filtered group"
+
+    app.selectbox(key="_rc6_value_qc_queue_review").set_value("All samples").run()
+    app.selectbox(key="_rc6_value_qc_sample").set_value("S1").run()
+    assert app.selectbox(key="_rc6_value_qc_file_S1").value == file
+    save_decision(app, "Keep", "Returned group")
+    assert app.session_state["qc_reviews"][file]["reason"] == "Returned group"
+    assert app.session_state["qc_reviews"][second]["reason"] == "Filtered group"
 
 
 def test_browsing_settings_does_not_review_scans(tmp_path, monkeypatch):
