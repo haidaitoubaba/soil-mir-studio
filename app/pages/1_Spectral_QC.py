@@ -770,7 +770,7 @@ def sample_workbench(data, criteria, tables, queue_rows, counts):
             hide_index=True, height=min(36 * (len(queued) + 1) + 3, 400),
             column_order=("Sample ID", "Sample QC"),
             column_config={
-                "Sample ID": st.column_config.TextColumn(width=165),
+                "Sample ID": st.column_config.TextColumn(width=215),
                 "Sample QC": st.column_config.TextColumn("QC", width=72),
             },
         )
