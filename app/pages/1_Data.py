@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from soil_mir.ui_tables import show_table
 
 from soil_mir.config import ColumnConfig
 from soil_mir.io.scan_sources import scan_inventory
@@ -346,7 +347,7 @@ if (
     and applied[:2] == (str(transfer.spectra), str(transfer.workbook))
 ):
     st.markdown("**Properties reviewed in Cleanup**")
-    st.dataframe(
+    show_table(
         [
             {
                 "Property": item.name,
@@ -516,7 +517,7 @@ if (
                     }
                 )
 
-            st.dataframe(
+            show_table(
                 pd.DataFrame(rows),
                 use_container_width=True,
                 hide_index=True,
@@ -620,7 +621,7 @@ if (
                 "All selected reference rows and spectra "
                 "passed the full local data check."
             )
-            st.dataframe(
+            show_table(
                 acceptance["properties"],
                 use_container_width=True,
                 hide_index=True,
@@ -635,7 +636,7 @@ if (
                 st.subheader(
                     "Cross-property file alignment"
                 )
-                st.dataframe(
+                show_table(
                     acceptance["alignment"],
                     use_container_width=True,
                     hide_index=True,

@@ -26,6 +26,7 @@ from soil_mir.metrics import (
 from soil_mir.general_a_settings import is_general_a_version
 from soil_mir.preprocessing import transform_preprocessor
 from soil_mir.transforms import back_transform
+from soil_mir.table_layout import excel_writer
 
 
 REQUIRED_MODEL_KEYS = {
@@ -890,10 +891,7 @@ def save_prediction_results(
         ]
     )
 
-    with pd.ExcelWriter(
-        output_path,
-        engine="openpyxl",
-    ) as writer:
+    with excel_writer(output_path) as writer:
         replicate.to_excel(
             writer,
             sheet_name="Replicate Predictions",

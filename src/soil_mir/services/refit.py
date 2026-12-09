@@ -10,7 +10,6 @@ import warnings
 
 import joblib
 import numpy as np
-import pandas as pd
 
 from soil_mir.general_a_settings import ALGORITHM_VERSION, is_general_a_version
 from soil_mir.io.opus import OPUS_LEGACY
@@ -26,6 +25,7 @@ from soil_mir.reporting import (
 from soil_mir.services.calibration import load_calibration_dataset, refit_final_model_only
 from soil_mir.services.history import load_run_config
 from soil_mir.services.qc_manifest import digest_file
+from soil_mir.table_layout import excel_writer
 
 
 def refit_saved_run_rank(
@@ -152,7 +152,7 @@ def refit_saved_run_rank(
         metadata["model_sha256"] = model_sha256
         write_json(stage / names["metadata"], metadata)
         write_json(stage / names["config"], public_config(refit["config"]))
-        with pd.ExcelWriter(stage / names["workbook"], engine="openpyxl") as writer:
+        with excel_writer(stage / names["workbook"]) as writer:
             _general_a_sheets(writer, model)
             refit["final_search"].to_excel(
                 writer, sheet_name="Final Calibration Search", index=False

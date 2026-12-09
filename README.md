@@ -128,6 +128,10 @@ open **Modeling Data** directly.
 5. **Predict** — choose a final model directly from Run History or browse to any compatible `.joblib`, then apply it to an external OPUS / CSV / PerkinElmer .sp spectra directory in either prediction-only or external-validation mode. External validation uses the reference worksheet's exact `File Name` → `Sample` mapping, reports validation metrics, and exports a four-sheet Excel workbook.
 6. **Run History** — reopen persistent summaries and saved artifacts from earlier runs.
 
+In every table in the app, the header row and the leading columns that name the row (such as
+Sample ID, File Name, Setting or Preprocessing, at most three) stay in view while you scroll.
+Excel files the app writes freeze the same header row and columns.
+
 The full research dataset is intentionally **not** committed to Git. GitLab CI uses small
 representative fixtures, while the local app reads the full spectra and reference files directly
 from the user's computer.
@@ -194,8 +198,10 @@ After saving a manual refit in **Results → Model Selection**, select the saved
 saved rank. The original model remains available in Results. Outer-validation metrics shown
 with a refit refer to the original validation run.
 
-In **Spectral QC → Setup**, enter or browse for a report directory, or click **Use suggested folder**
-to use the `Spectral_QC` folder alongside the selected spectra directory. In
+In **Spectral QC → Setup**, the QC output directory is filled with the `Spectral_QC` folder
+alongside the selected spectra directory and follows it when you choose another spectra folder.
+Enter or browse for another report directory to keep it fixed; **Use suggested folder** goes back
+to following the spectra folder. In
 **Export spectra by review decision**, enter or browse for a separate export folder, or click
 **Use QC output directory**. After a successful export to a timestamped folder, the export field
 is cleared. Select frozen QC selections in **Run → Preflight**.

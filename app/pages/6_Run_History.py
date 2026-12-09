@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from soil_mir.ui_tables import show_table
 
 from soil_mir.reporting import list_run_history
 from soil_mir.services.local_paths import (
@@ -132,7 +133,7 @@ if section == "Run Library":
             }
         )
 
-    st.dataframe(
+    show_table(
         pd.DataFrame(rows),
         use_container_width=True,
         hide_index=True,
@@ -255,7 +256,7 @@ elif section == "Run Details":
         )
 
     if result_rows:
-        st.dataframe(
+        show_table(
             pd.DataFrame(result_rows),
             use_container_width=True,
             hide_index=True,
@@ -277,7 +278,7 @@ elif section == "Saved Models":
 
     entries = list_model_catalog(output_dir, manifests=[manifest])
     if entries:
-        st.dataframe(pd.DataFrame([
+        show_table(pd.DataFrame([
             {"Property": item["property"], "Method": validation_method_label(item["method"]),
              "Variant": item["variant"], "Rank": item["final_model"].get("rank"),
              "Created": item["created_at"], "Model": item["path"]} for item in entries
@@ -377,7 +378,7 @@ elif section == "Management":
     failures = manifest.get("failures", [])
     if failures:
         st.subheader("Failed analyses")
-        st.dataframe(
+        show_table(
             pd.DataFrame(failures),
             use_container_width=True,
             hide_index=True,

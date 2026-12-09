@@ -31,6 +31,7 @@ from soil_mir.qc import (
     compare_strategies, diagnose, group_issues, mad_threshold, pair_metrics,
     plan_completeness, policy_decisions, quick_outcome,
 )
+from soil_mir.table_layout import excel_writer
 
 
 def file_inventory(directory, laboratory=None):
@@ -1442,13 +1443,12 @@ def report_bytes(tables, criteria=None):
         tables = {**tables, "How to read": guide_table(
             criteria, cross="Cross-setting summary" in tables,
         )}
-    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+    with excel_writer(buffer) as writer:
         for name, frame in tables.items():
             if len(frame) > 1_048_575:
                 raise ValueError(f"{name} exceeds Excel row capacity; reduce batch size.")
             frame.to_excel(writer, sheet_name=name, index=False)
             sheet = writer.sheets[name]
-            sheet.freeze_panes = "A2"
             sheet.auto_filter.ref = sheet.dimensions
             # Treat filenames/review notes as literal text, never spreadsheet formulas.
             for row in sheet.iter_rows():

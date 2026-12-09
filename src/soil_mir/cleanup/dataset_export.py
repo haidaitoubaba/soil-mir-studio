@@ -14,6 +14,7 @@ from xml.etree import ElementTree
 
 from lxml import etree
 import pandas as pd
+from soil_mir.table_layout import excel_writer
 
 from .desktop_session import fingerprint
 from .export_figures import write_figures
@@ -217,7 +218,7 @@ def write_review_workbook(state, destination, review):
         "Calibration A and B show the saved diagnostic fits. "
         "A candidate remains included until confirmed.",
     ]
-    with pd.ExcelWriter(destination, engine="openpyxl") as writer:
+    with excel_writer(destination) as writer:
         review.to_excel(writer, sheet_name="Review", index=False)
         for half in ("A", "B"):
             rows = [

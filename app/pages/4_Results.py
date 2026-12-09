@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from soil_mir.ui_tables import show_table
 
 from soil_mir.ui_state import remember_widget, request_section, reset_remembered, section_navigation
 from soil_mir.services.run_alias import alias_info, run_display_label
@@ -149,7 +150,7 @@ if section == "Overview":
         )
 
     st.subheader("Validation comparison")
-    st.dataframe(
+    show_table(
         pd.DataFrame(summary_rows),
         use_container_width=True,
         hide_index=True,
@@ -380,13 +381,13 @@ elif section == "Model Selection":
         if model.get("contains_app_extensions") or metadata.get("contains_app_extensions"):
             st.caption("The General A search included App extension preprocessing.")
         st.subheader("General A candidate sequence")
-        st.dataframe(trials, use_container_width=True, hide_index=True)
+        show_table(trials, use_container_width=True, hide_index=True)
         if len(windows) > 1:
             st.subheader("Smoothing window comparison")
-            st.dataframe(windows, use_container_width=True, hide_index=True)
+            show_table(windows, use_container_width=True, hide_index=True)
         with st.expander("Rank curves and calibration roster"):
-            st.dataframe(result["final_search"], use_container_width=True, hide_index=True)
-            st.dataframe(roster, use_container_width=True, hide_index=True)
+            show_table(result["final_search"], use_container_width=True, hide_index=True)
+            show_table(roster, use_container_width=True, hide_index=True)
         if last_run:
             with st.expander("Refit and save a final model"):
                 selection_key = f"saved_refit_{run_key}_{selected_property}_{selected_method}"
@@ -467,7 +468,7 @@ elif section == "Model Selection":
                 float(result.get("config", {}).get("rmsecv_tolerance_pct", 0.0)),
             )
         st.subheader("Historical tolerance comparison")
-        st.dataframe(table, use_container_width=True, hide_index=True)
+        show_table(table, use_container_width=True, hide_index=True)
         st.caption("Use this run’s settings from Run History to start a new General A calibration.")
 
 elif section == "Diagnostics":
@@ -554,7 +555,7 @@ elif section == "Detailed Results":
     st.subheader(
         "Validation summary"
     )
-    st.dataframe(
+    show_table(
         result["summary"],
         use_container_width=True,
         hide_index=True,
@@ -563,7 +564,7 @@ elif section == "Detailed Results":
     st.subheader(
         "Outer split details"
     )
-    st.dataframe(
+    show_table(
         result["folds"],
         use_container_width=True,
         hide_index=True,
@@ -572,7 +573,7 @@ elif section == "Detailed Results":
     st.subheader(
         "Validation predictions"
     )
-    st.dataframe(
+    show_table(
         result["predictions"],
         use_container_width=True,
         hide_index=True,
@@ -581,7 +582,7 @@ elif section == "Detailed Results":
     with st.expander(
         "Final calibration search"
     ):
-        st.dataframe(
+        show_table(
             result["final_search"],
             use_container_width=True,
             hide_index=True,

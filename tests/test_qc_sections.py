@@ -40,17 +40,21 @@ def test_qc_output_and_single_export_have_independent_destinations(tmp_path, mon
     def output_value():
         return app.text_input(key="_rc6_value_qc_output").value
 
-    for source in sources:
+    for source in sources:  # The output follows the spectra folder by default.
         app.text_input(key="_rc6_value_qc_dir").set_value(str(source)).run()
-        assert output_value() == ""
-    app.button(key="qc_browse_output").click().run()
-    assert output_value() == ""
+        assert output_value() == str(source.parent / "Spectral_QC")
+    app.button(key="qc_browse_output").click().run()  # Cancelled browse keeps the suggestion.
+    assert output_value() == str(sources[1].parent / "Spectral_QC")
     app.button(key="qc_browse_output").click().run()
     app.text_input(key="_rc6_value_qc_dir").set_value(str(sources[0])).run()
-    assert output_value() == str(custom)
+    assert output_value() == str(custom)  # A chosen folder no longer follows the source.
     app.button(key="qc_default_output").click().run()
     assert output_value() == str(sources[0].parent / "Spectral_QC")
+    app.text_input(key="_rc6_value_qc_dir").set_value(str(sources[1])).run()
+    assert output_value() == str(sources[1].parent / "Spectral_QC")
     app.text_input(key="_rc6_value_qc_output").set_value(str(custom)).run()
+    app.text_input(key="_rc6_value_qc_dir").set_value(str(sources[0])).run()
+    assert output_value() == str(custom)  # A typed folder no longer follows the source.
     button(app, "Run QC").click().run()
     assert not app.exception
     name = "S_2.csv"
