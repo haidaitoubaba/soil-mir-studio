@@ -224,7 +224,7 @@ def _click(app, label):
 
 def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
     app, output = _open_qc(tmp_path, monkeypatch, _mixed())
-    _click(app, "Open Diagnostics")
+    app.button(key=section_key("qc", "Compare")).click().run()
     stats = app.selectbox(key="_rc6_value_qc_cross_stats_method")
     assert stats.label == "Statistics preprocessing" and stats.value == "Raw Spectra"
     stats.select("SNV").run()
@@ -245,6 +245,7 @@ def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
     matrix = next(frame.value for frame in app.dataframe
                   if "Sample ID" in frame.value and "SNV" in frame.value)
     assert list(matrix) == ["Sample ID", *METHODS]
+    app.button(key=section_key("qc", "Samples")).click().run()
     inspector = next(frame.value for frame in app.dataframe
                      if {"Sample ID", "Preprocessing", "Ratio band"} <= set(frame.value))
     assert inspector["Preprocessing"].tolist() == METHODS
@@ -295,9 +296,14 @@ def test_opus_only_excel_report_has_the_original_frames(tmp_path, monkeypatch):
     opus = {name: values for name, values in _mixed().items() if name.endswith(".0")}
     app, output = _open_qc(tmp_path, monkeypatch, opus)
     _, criteria, _ = app.session_state["rc6_qc_setup"]
-    tables = app.session_state["rc6_qc_tables"]
+    tables = spectral_qc.evaluate_batch(app.session_state["qc_data"], criteria)
+    # Reuse the UI run's timestamp so the report comparison can stay exact.
+    settings = tables["Settings"].set_index("Field")
+    reviewed = app.session_state["rc6_qc_tables"]["Settings"].set_index("Field")
+    settings.loc["Timestamp UTC", "Value"] = reviewed.loc["Timestamp UTC", "Value"]
+    tables["Settings"] = settings.reset_index()
     expected = spectral_qc.report_bytes(tables, criteria)
-    _click(app, "Open Export")
+    app.button(key=section_key("qc", "Export")).click().run()
     _click(app, "Save Excel QC report")
     report, = output.glob("Spectral_QC_Report_*.xlsx")
     with pd.ExcelFile(BytesIO(expected)) as before, pd.ExcelFile(report) as after:

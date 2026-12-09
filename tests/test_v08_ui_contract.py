@@ -212,17 +212,16 @@ def _qc(contract, tmp_path, monkeypatch):
     contract.set(page, app, "radio", "_rc6_value_qc_mode", "USDA-inspired")
     contract.set(page, app, "text_input", "_rc6_value_qc_dir", str(source))
     contract.click(page, app, "Run QC")
-    assert app.session_state["rc6_section_qc"] == "Overview"
+    assert app.session_state["rc6_section_qc"] == "Samples"
+    contract.set(page, app, "selectbox", "_rc6_value_qc_preview_method", "SG Smoothing")
+    contract.set(page, app, "selectbox", "_rc6_value_qc_preview_range", "Custom")
     for name in SECTIONS[page][2:]:
         contract.section(page, app, name)
-        if name == "Diagnostics":
+        if name == "Compare":
             contract.click(page, app, "Compare all preprocessing methods")
-            for key in ("_rc6_value_qc_preview_method", "_rc6_value_qc_cross_method",
-                        "_rc6_value_qc_cross_stats_method"):
-                if any(widget.key == key for widget in app.selectbox):
-                    contract.set(page, app, "selectbox", key, "SG Smoothing")
-            for key in ("_rc6_value_qc_cross_range", "_rc6_value_qc_preview_range"):
-                contract.set(page, app, "selectbox", key, "Custom")
+            for key in ("_rc6_value_qc_cross_method", "_rc6_value_qc_cross_stats_method"):
+                contract.set(page, app, "selectbox", key, "SG Smoothing")
+            contract.set(page, app, "selectbox", "_rc6_value_qc_cross_range", "Custom")
             contract.click(page, app, "Compare all preprocessing methods")
         if name == "Export":
             contract.set(page, app, "radio", "_rc6_value_qc_export_format", "CSV table")
@@ -364,9 +363,13 @@ def test_ui_parameters_survive_relayout(request, observed_contract):
         return
     expected = load("ui_parameters.json")
     available = {item for items in actual.values() for item in items}
-    missing = {section: sorted(set(items) - available) for section, items in expected.items()
-               if set(items) - available}
-    assert not missing, f"Missing configurable inputs from the v0.7.4 sections: {missing}"
+    assert len({item for items in expected.values() for item in items}) == 212
+    missing = {}
+    for section, items in expected.items():
+        observed = set(actual.get(section, ())) if section.startswith("qc/") else available
+        if absent := set(items) - observed:
+            missing[section] = sorted(absent)
+    assert not missing, f"Missing configurable inputs from the v0.7.4 baseline: {missing}"
 
 
 def test_multiselect_lists_have_bulk_buttons(request, observed_contract):

@@ -108,7 +108,7 @@ def test_qc_sections_keep_batch_review_and_filter(tmp_path, monkeypatch):
     raw = {name: (1 + np.sin(axis / 100), axis) for name in names}
     reads = []
     evaluations = []
-    original = spectral_qc.evaluate_batch
+    original = spectral_qc.evaluate_review
 
     def read(*args, **kwargs):
         reads.append(True)
@@ -119,31 +119,31 @@ def test_qc_sections_keep_batch_review_and_filter(tmp_path, monkeypatch):
         return original(*args, **kwargs)
 
     monkeypatch.setattr(spectral_qc, "load_spectra_cached", read)
-    monkeypatch.setattr(spectral_qc, "evaluate_batch", evaluate)
+    monkeypatch.setattr(spectral_qc, "evaluate_review", evaluate)
     app = AppTest.from_file(PAGE, default_timeout=30).run()
     assert not app.exception
     app.text_input(key="_rc6_value_qc_dir").set_value(str(tmp_path)).run()
     assert not app.exception
     button(app, "Run QC").click().run()
     assert not app.exception
-    assert app.session_state["rc6_section_qc"] == "Overview"
+    assert app.session_state["rc6_section_qc"] == "Samples"
     assert len(reads) == len(evaluations) == 1
 
-    section(app, "Review")
+    section(app, "Samples")
     button(app, "Apply recommended decisions to unreviewed files").click().run()
     assert not app.exception
     assert len(app.session_state["qc_reviews"]) == 3
     assert len(evaluations) == 2
-    section(app, "Diagnostics")
+    section(app, "Compare")
     app.radio(key="_rc6_value_qc_comparison_view").set_value("Disagreements").run()
     assert not app.exception
-    assert app.session_state["rc6_section_qc"] == "Diagnostics"
+    assert app.session_state["rc6_section_qc"] == "Compare"
     assert len(app.session_state["qc_reviews"]) == 3
     section(app, "Export")
     section(app, "Calibration")
     section(app, "Setup")
     assert app.text_input(key="_rc6_value_qc_dir").value == str(tmp_path)
-    section(app, "Diagnostics")
+    section(app, "Compare")
     assert app.radio(key="_rc6_value_qc_comparison_view").value == "Disagreements"
     assert len(reads) == 1
     assert len(evaluations) == 2
@@ -192,7 +192,7 @@ def test_quick_reference_changes_review_and_saved_snapshot(tmp_path, monkeypatch
     reference_row = scores[scores["Self comparison"]].iloc[0]
     assert reference_row["Score status"] == "Pass"
     assert round(reference_row["USDA score (%)"], 2) == 100
-    section(app, "Review")
+    section(app, "Samples")
     button(app, "Apply recommended decisions to unreviewed files").click().run()
     assert len(app.session_state["qc_reviews"]) == 3
     section(app, "Export")
@@ -216,7 +216,7 @@ def test_quick_reference_changes_review_and_saved_snapshot(tmp_path, monkeypatch
     assert frozen["selection"]["frozen"] and len(frozen["selection"]["retained"]) == 3
     section(app, "Setup")
     app.radio(key="_rc6_value_qc_reference_mode").set_value("Sample average").run()
-    section(app, "Diagnostics")
+    section(app, "Compare")
     assert "qc_frozen" not in app.session_state and not app.session_state["qc_reviews"]
     scores = app.session_state["rc6_qc_tables"]["USDA Scan Scores"]
     assert scores["Required comparison"].sum() == 3 and scores["Weight"].eq(1).all()
@@ -263,7 +263,7 @@ def test_changed_weight_source_invalidates_average_review(tmp_path):
     app.text_input(key="_rc6_value_qc_dir").set_value(str(tmp_path)).run()
     app.number_input(key="_rc6_value_qc_expected").set_value(2).run()
     button(app, "Run QC").click().run()
-    section(app, "Review")
+    section(app, "Samples")
     button(app, "Apply recommended decisions to unreviewed files").click().run()
     assert len(app.session_state["qc_reviews"]) == 2
     section(app, "Setup")

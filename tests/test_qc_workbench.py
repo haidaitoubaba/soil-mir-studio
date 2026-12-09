@@ -1,0 +1,216 @@
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from soil_mir import ui_state
+from soil_mir.services import spectral_qc
+from test_qc_sections import PAGE, button, section
+from test_v08_baseline_outputs import _qc_inputs
+from v08_baseline_data import write_csv_scan
+
+
+@pytest.fixture
+def workbench(tmp_path, monkeypatch):
+    # Keep the app's spectra cache outside the research folders.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    spectra = tmp_path / "scans"
+    spectra.mkdir()
+    axis = np.linspace(500, 4100, 341)
+    for sample in ("S1", "S2"):
+        for rep in (1, 2, 3):
+            write_csv_scan(spectra / f"{sample}_{rep}.csv", axis, 1 + np.sin(axis / 100))
+    app = AppTest.from_file(PAGE, default_timeout=60).run()
+    app.text_input(key="_rc6_value_qc_dir").set_value(str(spectra)).run()
+    assert not app.exception and not app.error
+    return app
+
+
+def run_qc(app):
+    button(app, "Run QC").click().run()
+    assert not app.exception and not app.error
+    assert app.session_state["rc6_section_qc"] == "Samples"
+
+
+def save_decision(app, decision, reason):
+    next(radio for radio in app.radio if radio.label == "Decision").set_value(decision)
+    next(field for field in app.text_area if field.label == "Reason (optional)").set_value(reason)
+    button(app, "Save review decision").click().run()
+    assert not app.exception and not app.error
+
+
+def test_review_actions_preserve_scope_reasons_and_revision(workbench):
+    app = workbench
+    run_qc(app)
+    state = app.session_state
+    revision = state["qc_review_revision"]
+    assert [metric.label for metric in app.metric[:4]] == ["Pass", "Review", "Fail", "Incomplete"]
+    assert any(c.value == "Scope: physical sample" for c in app.caption)
+    assert any(c.value.startswith("Scope: scan.") for c in app.caption)
+
+    for decision in ("Keep", "Exclude", "Rescan required"):
+        save_decision(app, decision, f"Reason for {decision}")
+        assert state["qc_reviews"]["S1_1.csv"]["decision"] == decision
+        assert state["qc_reviews"]["S1_1.csv"]["reason"] == f"Reason for {decision}"
+    assert state["qc_review_revision"] == revision + 3
+
+    state["qc_frozen"] = "/tmp/previous-frozen-manifest.json"
+    button(app, "Undo last review change").click().run()
+    assert state["qc_reviews"]["S1_1.csv"]["decision"] == "Exclude"
+    assert state["qc_reviews"]["S1_1.csv"]["reason"] == "Reason for Exclude"
+    assert state["qc_review_revision"] == revision + 4
+    assert "qc_frozen" not in state
+
+    button(app, "Apply recommendations for this group").click().run()
+    assert set(state["qc_reviews"]) == {"S1_1.csv", "S1_2.csv", "S1_3.csv"}
+    assert state["qc_reviews"]["S1_1.csv"]["decision"] == "Exclude"
+    assert state["qc_reviews"]["S1_2.csv"]["source"] == "Applied recommendation"
+    assert state["qc_review_revision"] == revision + 5
+
+    review_status = "_rc6_value_qc_queue_review"
+    app.selectbox(key=review_status).set_value("Pending review").run()
+    assert app.selectbox(key="_rc6_value_qc_sample").options == ["S2"]
+    app.selectbox(key=review_status).set_value("Reviewed").run()
+    assert app.selectbox(key="_rc6_value_qc_sample").options == ["S1"]
+    app.selectbox(key=review_status).set_value("All samples").run()
+
+    button(app, "Apply recommended decisions to unreviewed files").click().run()
+    assert len(state["qc_reviews"]) == 6
+    before_clear = state["qc_reviews"].copy()
+    assert button(app, "Clear all decisions").disabled
+    confirm = next(check for check in app.checkbox if check.label.startswith("Confirm clearing"))
+    confirm.check().run()
+    assert not button(app, "Clear all decisions").disabled
+    assert state["qc_reviews"] == before_clear
+    button(app, "Clear all decisions").click().run()
+    assert not state["qc_reviews"] and button(app, "Clear all decisions").disabled
+    assert state["qc_review_revision"] == revision + 7
+    button(app, "Undo last decision change").click().run()
+    assert state["qc_reviews"] == before_clear
+    assert state["qc_review_revision"] == revision + 8
+    assert not app.exception and not app.error
+
+
+def test_browsing_settings_does_not_review_scans(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    directory = tmp_path / "mixed"
+    _qc_inputs(directory, monkeypatch)
+    app = AppTest.from_file(PAGE, default_timeout=60).run()
+    app.text_input(key="_rc6_value_qc_dir").set_value(str(directory)).run()
+    run_qc(app)
+    initial = app.session_state["qc_review_revision"]
+    sample = app.selectbox(key="_rc6_value_qc_sample")
+    same_physical = [item for item in sample.options if item.startswith("NSDA-1 [")]
+    assert len(same_physical) >= 2
+    for option in same_physical:
+        app.selectbox(key=sample.key).set_value(option).run()
+        assert any(c.value == "Physical sample: NSDA-1" for c in app.caption)
+        assert any(c.value == "Scope: sample × setting · " + option.split("[", 1)[1][:-1]
+                   for c in app.caption)
+        assert not app.exception and not app.error
+    section(app, "Compare")
+    assert any(c.value.startswith("Scope: physical sample.") for c in app.caption)
+    before = app.session_state["qc_reviews"]
+    app.button(key="qc_cross_shown_unselect_all").click().run()
+    assert app.multiselect(key="_rc6_value_qc_cross_shown").value == []
+    app.button(key="qc_cross_shown_select_all").click().run()
+    overlay = app.multiselect(key="_rc6_value_qc_cross_shown")
+    assert overlay.value == overlay.options
+    app.selectbox(key="_rc6_value_qc_cross_b").set_value("Bruker").run()
+    assert not before and app.session_state["qc_reviews"] == before
+    assert app.session_state["qc_review_revision"] == initial
+
+
+def test_setup_counts_advanced_changes_and_resets_acceptance_in_callback(workbench):
+    app = workbench
+
+    def expected_title(label):
+        advanced, = [block for block in app.expander
+                     if block.label.startswith("Rules and advanced settings")]
+        assert advanced.label == label and not advanced.proto.expanded
+        assert button(advanced, "Reset acceptance defaults")
+
+    expected_title("Rules and advanced settings")
+    app.number_input(key="_rc6_value_qc_similarity").set_value(99.75).run()
+    expected_title("Rules and advanced settings (1 changed)")
+    app.checkbox(key="_rc6_value_qc_exclude_co2").check().run()
+    app.radio(key="_rc6_value_qc_mode").set_value("Advanced").run()
+    app.button(key="qc_regions_select_all").click().run()
+    enabled = [check for check in app.checkbox if "_rc6_value_qc_reg_on_" in (check.key or "")]
+    assert len(enabled) == 7 and all(check.value for check in enabled)
+    expected_title("Rules and advanced settings (10 changed)")
+    app.button(key="qc_regions_unselect_all").click().run()
+    expected_title("Rules and advanced settings (3 changed)")
+    region = next(check for check in app.checkbox if check.key == enabled[0].key)
+    region.check().run()
+    pass_limit = next(field for field in app.number_input if field.label == "Pass limit (AU)")
+    pass_limit.set_value(.02).run()
+    expected_title("Rules and advanced settings (5 changed)")
+
+    button(app, "Reset acceptance defaults").click().run()
+    assert not app.exception and not app.error
+    assert app.radio(key="_rc6_value_qc_mode").value == "USDA-inspired"
+    assert app.number_input(key="_rc6_value_qc_similarity").value == 99.6
+    assert app.checkbox(key="_rc6_value_qc_exclude_co2").value
+    expected_title("Rules and advanced settings (1 changed)")
+
+
+def test_switch_sample_runs_only_fragment_without_batch_diagnostics_or_reports(workbench):
+    app = workbench
+    names = (
+        "evaluate_review", "prepare_cross_setting", "batch_comparison_tables",
+        "cross_setting_tables", "cross_method_samples", "cross_method_comparison", "report_bytes",
+    )
+    with ExitStack() as stack:
+        spies = {name: stack.enter_context(
+            patch.object(spectral_qc, name, wraps=getattr(spectral_qc, name)),
+        ) for name in names}
+        navigation = stack.enter_context(
+            patch.object(ui_state, "section_navigation", wraps=ui_state.section_navigation),
+        )
+        # Run once after patching so the page imports the spies into the stored fragment.
+        app.run()
+        run_qc(app)
+        for name in names[1:]:
+            assert spies[name].call_count == 0
+        for spy in spies.values():
+            spy.reset_mock()
+        navigation.reset_mock()
+
+        sample = app.selectbox(key="_rc6_value_qc_sample")
+        assert len(sample.options) == 2
+        next_sample = sample.options[1]
+        button(app, "Next sample").click().run()
+        assert app.selectbox(key=sample.key).value == next_sample
+        app.selectbox(key=sample.key).set_value(sample.options[0]).run()
+        assert app.selectbox(key=sample.key).value == sample.options[0]
+        assert app.get("plotly_chart") and not app.exception and not app.error
+        assert navigation.call_count == 0
+        assert {name: spy.call_count for name, spy in spies.items()} == dict.fromkeys(names, 0)
+
+        section(app, "Compare")
+        assert spies["prepare_cross_setting"].call_count == 1
+        assert spies["batch_comparison_tables"].call_count == 1
+        assert spies["report_bytes"].call_count == 0
+        section(app, "Samples")
+        app.selectbox(key=sample.key).set_value(next_sample).run()
+        assert spies["batch_comparison_tables"].call_count == 1
+        assert spies["report_bytes"].call_count == 0
+
+
+def test_sample_switch_invalidates_results_when_input_files_change(workbench):
+    app = workbench
+    run_qc(app)
+    state = app.session_state
+    state["qc_frozen"] = "/tmp/previous-frozen-manifest.json"
+    path = Path(state["rc6_value_qc_dir"]) / "S1_1.csv"
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write("\n")
+    button(app, "Next sample").click().run()
+    assert not app.exception
+    assert any("Input files have changed" in item.value for item in app.warning)
+    assert not app.get("plotly_chart") and "qc_frozen" not in state

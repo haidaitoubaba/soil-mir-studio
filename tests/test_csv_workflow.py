@@ -92,7 +92,7 @@ def test_csv_setup_to_qc_overview_with_mixed_patterns(tmp_path):
     app.selectbox(key="_rc6_value_qc_count_mode").set_value("Planned count unknown").run()
     next(w for w in app.button if w.label == "Run QC").click().run()
     assert not app.exception
-    assert app.session_state["rc6_section_qc"] == "Overview"
+    assert app.session_state["rc6_section_qc"] == "Samples"
     batch = app.session_state["qc_data"]
     assert {s: len(g) for s, g in batch.groups.items()} == {"471": 3, "25333": 4}
     assert batch.expected is None

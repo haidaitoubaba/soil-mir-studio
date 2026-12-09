@@ -5,19 +5,15 @@ from itertools import combinations
 from pathlib import Path
 
 import hashlib
-import io
 import json
-import re
 
 import pandas as pd
 import streamlit as st
 from soil_mir.ui_tables import edit_table, show_table
 
-from soil_mir.ui_navigation import tile_button
+from soil_mir.ui_qc_setup import render_setup
 from soil_mir.ui_qc_source import (
-    applied_directory, canonical_directory, choose_source, completed_batch,
-    default_qc_output, effective_directory, follow_suggested_output, guard_source,
-    invalidate_source, source_mode,
+    canonical_directory, effective_directory, guard_source, invalidate_source, source_mode,
 )
 from soil_mir.ui_spectra_charts import (
     PLOTLY_CONFIG, SAMPLE_AVERAGE, ZOOM_CAPTION, WavenumberRange, clip_spectra,
@@ -25,20 +21,19 @@ from soil_mir.ui_spectra_charts import (
     range_pair_stats, region_ranges, sample_figure, setting_colors, spectra_frame,
 )
 from soil_mir.ui_state import (
-    browse_button, remember_widget, request_section, reset_remembered, section_navigation,
+    browse_button, qc_multiselect, remember_widget, request_section, reset_remembered,
+    section_navigation,
 )
 
-from soil_mir.io.spectra import csv_identities
-from soil_mir.qc import match_filename, pattern_has_setting, plan_completeness
-from soil_mir.qc import COMPARISON_METHODS, DECISION_STRATEGIES, Criteria, REGIONS, group_issues
 from soil_mir.setting_tags import setting_sort_key
 from soil_mir.preprocessing import NO_SG_METHODS
-from soil_mir.services.local_paths import choose_local_path, open_local_folder
+from soil_mir.services.local_paths import open_local_folder
 from soil_mir.services.spectral_qc import (
     DISPLAY_METHODS, PAIR_COLUMN, REPLICATE_R_SHORT, SAMPLE_METHOD_METRICS,
-    cross_method_comparison, cross_method_samples, cross_setting_pairs, cross_setting_spectra,
-    cross_setting_tables, cross_unit, evaluate_batch, file_inventory, prepare_batch,
-    preview_spectra, recommended_reviews, report_bytes, sample_method_matrix, setting_list,
+    batch_comparison_tables, complete_batch_tables, cross_method_comparison, cross_method_samples,
+    cross_setting_pairs, cross_setting_spectra, cross_setting_tables, cross_unit, evaluate_review,
+    file_inventory, prepare_cross_setting, preview_spectra, recommended_reviews, report_bytes,
+    sample_method_matrix, setting_list,
     setting_mean_difference,
 )
 
@@ -49,8 +44,7 @@ from soil_mir.services.metric_guide import (
 from soil_mir.services.qc_manifest import (
     CSV_TABLE, DECISION_ORDER, ORIGINAL_FILES, SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS,
     apply_review_edits, batch_settings, build_manifest, group_setting,
-    decision_export_rows, detect_expected, export_decision_spectra, read_mapping,
-    resolve_expected, resolve_groups, review_history_push, review_history_undo, tag_candidates,
+    decision_export_rows, export_decision_spectra, review_history_push, review_history_undo,
     review_matches_criteria, review_matches_inputs, review_selection, save_manifest,
     saved_score_method, validate_manifest,
 )
@@ -62,8 +56,10 @@ SCORE_COLUMNS = (
 
 
 def score_format(frame):
-    config = {name: st.column_config.NumberColumn(name, format="%.2f")
-              for name in SCORE_COLUMNS if name in frame}
+    config = {
+        name: st.column_config.NumberColumn(name.replace("USDA ", "USDA-style "), format="%.2f")
+        for name in SCORE_COLUMNS if name in frame
+    }
     if "Min similarity (%)" in frame:
         config["Min similarity (%)"] = st.column_config.NumberColumn("Min all-pairwise Pearson (%)")
     return config
@@ -157,7 +153,8 @@ def review_editor(frame, key, file_table):
 
 def metric_guide(cross=False):
     with st.expander("How to read these metrics"):
-        st.markdown(guide_markdown(criteria, cross=cross))
+        guide = guide_markdown(criteria, cross=cross)
+        st.markdown(guide.replace("USDA Quick Compare", "USDA-style"))
 
 
 def metric_table(frame, colour=False, height="auto"):
@@ -172,31 +169,6 @@ def metric_table(frame, colour=False, height="auto"):
                     else "" for name in row.index]
         shown = frame.style.apply(paint, axis=1)
     show_table(shown, hide_index=True, column_config=config, height=height)
-
-
-def setting_tag_choices(tags: dict[str, int], pattern: str) -> tuple[str, ...]:
-    """Show setting tags found in file names; return the tags the user unticked."""
-    if not tags:
-        return ()
-    st.markdown("**Setting tags found in file names**")
-    if pattern_has_setting(pattern):
-        st.caption("Tags from the custom filename rule: " + "; ".join(
-            f"{tag} ({count} {'file' if count == 1 else 'files'})"
-            for tag, count in sorted(tags.items(), key=lambda item: item[0].casefold())))
-        return ()
-    st.caption("Keep a tag ticked if it marks a measurement setting (for example, noCO2 in "
-               "NSDA-1030-noCO2_1.sp). Untick it if it belongs to the sample name.")
-    disabled = []
-    columns = st.columns(min(len(tags), 4))
-    for index, (tag, count) in enumerate(sorted(tags.items(), key=lambda item: item[0].casefold())):
-        ticked = remember_widget(
-            columns[index % len(columns)], "checkbox",
-            f"{tag} ({count} {'file' if count == 1 else 'files'})",
-            key=f"qc_setting_tag_{tag}", value=True,
-        )
-        if not ticked:
-            disabled.append(tag)
-    return tuple(disabled)
 
 
 def display_controls(
@@ -283,10 +255,18 @@ def show_method_samples(by_sample):
         "median Pearson r between that sample's repeat scans after that preprocessing. A low "
         "ratio only means the settings agree if replicate r stays high."
     )
-    st.download_button(
-        "Export sample metrics by method", by_sample.to_csv(index=False).encode("utf-8-sig"),
-        file_name="Cross_Setting_Methods_By_Sample.csv", mime="text/csv",
-    )
+
+
+def comparison_data(data, criteria, tables):
+    state = st.session_state
+    key = (id(data), criteria)
+    cached = state.get("qc_batch_comparison")
+    if cached is None or cached[0] != key:
+        cross_batch = prepare_cross_setting(data)
+        comparison = batch_comparison_tables(cross_batch, criteria, tables)
+        cached = state.qc_batch_comparison = (key, cross_batch, comparison)
+    _, cross_batch, comparison = cached
+    return cross_batch, complete_batch_tables(tables, comparison)
 
 
 def report_tables(data, tables):
@@ -377,9 +357,9 @@ def show_cross_setting_plots(data):
     shown = settings
     if len(settings) > 2:
         saved = st.session_state.get("rc6_value_qc_cross_shown")
-        if saved is not None and not any(setting in settings for setting in saved):
+        if saved and not any(setting in settings for setting in saved):
             reset_remembered("qc_cross_shown", settings)
-        shown = remember_widget(st, "multiselect", "Settings in the overlay",
+        shown = qc_multiselect("Settings in the overlay",
                                 key="qc_cross_shown", options=settings, default=settings)
         if not shown:
             st.info("Choose at least one setting for the overlay.")
@@ -501,428 +481,323 @@ def show_sample_plots(data, sample, filenames, visible, suspect, reference_mode)
         show_range_stats(stats, message, bounds, method)
 
 
-st.title("Spectral QC")
-st.caption("Standalone OPUS, CSV and PerkinElmer .sp replicate consistency checks. "
-           "No reference values required.")
-st.info(
-    "Use one measurement batch per folder. A consistency pass is not proof of chemical "
-    "accuracy or correct sample identity. Original spectra are never changed."
-)
+SAMPLE_STATUSES = ["Pass", "Review", "Fail", "Incomplete"]
 
+
+def filter_pairs(frame, chosen, all_pairs):
+    if frame.empty or chosen == all_pairs:
+        return frame
+    if PAIR_COLUMN in frame:
+        return frame.loc[frame[PAIR_COLUMN].isin([pair_label(pair) for pair in chosen])]
+    keys = pd.Series(list(zip(frame["Setting A"], frame["Setting B"])), index=frame.index)
+    return frame.loc[keys.isin(chosen)]
+
+
+def comparison_downloads(data, criteria, tables):
+    cross_batch, full_tables = comparison_data(data, criteria, tables)
+    for label, table, filename in (
+        ("Export Method Comparison", "Method Comparison", "Method_Comparison.csv"),
+        ("Export Threshold Sensitivity", "Threshold Sensitivity", "Threshold_Sensitivity.csv"),
+    ):
+        st.download_button(label, full_tables[table].to_csv(index=False).encode("utf-8-sig"),
+                           file_name=filename, mime="text/csv")
+    if cross_batch.cross_setting:
+        pairs = cross_setting_pairs(cross_batch)
+        picked = st.session_state.get("rc6_value_qc_cross_pairs", [pair_label(p) for p in pairs])
+        chosen = [pair for pair in pairs if len(pairs) == 1 or pair_label(pair) in picked]
+        _, window, poly = statistics_settings()
+        by_sample, _ = method_tables(cross_batch, window, poly, compute=True)
+        st.download_button(
+            "Export sample metrics by method",
+            filter_pairs(by_sample, chosen, pairs).to_csv(index=False).encode("utf-8-sig"),
+            file_name="Cross_Setting_Methods_By_Sample.csv", mime="text/csv",
+        )
+
+
+def check_sample_source(data):
+    """Keep stale data out of local reruns, which skip the page's source check."""
+    state = st.session_state
+    if guard_source(state, effective_directory(state)):
+        st.rerun()
+    try:
+        current = file_inventory(data.directory, data.laboratory)
+    except (ValueError, OSError) as exc:
+        invalidate_source(state, str(exc))
+        st.rerun()
+    if current != data.inventory:
+        invalidate_source(state, "Input files have changed.")
+        st.rerun()
+
+
+def apply_recommendations(tables):
+    updated = recommended_reviews(tables, st.session_state.qc_reviews)
+    count = len(updated) - len(st.session_state.qc_reviews)
+    if set_review_state(updated, f"Applied {count} recommended decisions."):
+        st.rerun()
+    st.info("No additional unreviewed scans have a recommendation.")
+
+
+def undo_review():
+    state = st.session_state
+    updated, history = review_history_undo(state.qc_reviews, state.qc_review_history)
+    if set_review_state(updated, "Restored previous review state.", history=history):
+        st.rerun()
+
+
+def sample_evidence(data, criteria, tables, sample, sample_row, filenames):
+    st.write("**Pairwise diagnostic suspect**",
+             sample_row["Suspected File"] or "None uniquely identified")
+    st.write("**Recommended action:**", sample_row["Recommended Action"])
+    st.write("**USDA-style:**", sample_row["USDA-style status"],
+             "| **All-pairwise Pearson:**", sample_row["All-pairwise Pearson status"])
+    comparison = tables["Method Comparison"]
+    display_scores(comparison.loc[comparison["Sample ID"] == sample])
+    cached = st.session_state.get("qc_batch_comparison")
+    if cached is not None and cached[0] == (id(data), criteria):
+        _, window, poly = statistics_settings()
+        rendered = st.session_state.get("qc_cross_comparison_cache", {})
+        results = rendered.get((id(cached[1]), window, poly))
+        if results is not None:
+            by_sample, _ = results
+            # Inspector groups are per setting; cross-setting rows use the physical sample.
+            setting = group_setting(sample)
+            scans = data.groups[sample]
+            rows = by_sample.loc[
+                (by_sample["Sample ID"] == (scans[0].sample if scans else sample))
+                & ((setting is None) | by_sample["Setting A"].eq(setting)
+                   | by_sample["Setting B"].eq(setting))
+            ]
+            if not rows.empty:
+                st.markdown("**Cross-setting metrics across preprocessing methods**")
+                metric_table(rows, colour=True, height=36 * (len(rows) + 1) + 3)
+    st.markdown("**Spectra**")
+    visible = qc_multiselect("Show spectra", options=filenames,
+                             default=filenames, key=f"qc_plot_{sample}")
+    show_sample_plots(
+        data, sample, filenames, visible, sample_row["Suspected File"], criteria.reference_mode,
+    )
+
+    with st.expander("USDA-style scan scores and reference"):
+        sample_scores(tables, sample)
+    pair_frame = tables["Pairwise QC"]
+    if not pair_frame.empty:
+        with st.expander("All-pairwise Pearson and diagnostic metrics"):
+            shown_pairs = pair_frame.loc[pair_frame["Sample ID"] == sample].rename(
+                columns={"Reference comparison": "Pair includes replicate 1",
+                         "Similarity (%)": "All-pairwise Pearson (%)"}
+            )
+            metric_table(shown_pairs)
+    regional_frame = tables["Regional QC"]
+    if not regional_frame.empty:
+        with st.expander("Regional QC"):
+            show_table(regional_frame.loc[regional_frame["Sample ID"] == sample],
+                         hide_index=True)
+
+
+def sample_review(criteria, sample, file_rows, filenames):
+    st.markdown("**Review decisions**")
+    st.caption("Scope: scan. Save a decision and reason for each selected scan.")
+    comparison_method = criteria.comparison_method
+    concise = ["Replicate ID", "File Name", "File Diagnosis"]
+    if comparison_method == "USDA-style":
+        concise += ["Reference mode", "Reference file", "USDA score (%)", "Score status",
+                    "Advanced status"]
+    else:
+        concise += ["Min similarity (%)"]
+    concise += ["Recommended decision", "Manual decision", "Decision source",
+                "Recommendation reason"]
+    review_editor(file_rows.reindex(columns=concise), "sample", file_rows)
+    name = remember_widget(st, "selectbox", "Exact file / scan ID", options=filenames,
+                           key=f"qc_file_{sample}")
+    previous = st.session_state.qc_reviews.get(name, {})
+    choices = list(DECISION_ORDER)
+    revision = st.session_state.get("qc_review_revision", 0)
+    with st.form(f"qc_review_{name}_{criteria}_{revision}"):
+        decision = st.radio("Decision", choices,
+                            index=choices.index(previous.get("decision", choices[0])))
+        reason = st.text_area("Reason (optional)", value=previous.get("reason", ""))
+        if st.form_submit_button("Save review decision"):
+            save_review_edits([{
+                "File Name": name, "Manual decision": decision, "Manual reason": reason,
+            }], file_rows)
+
+
+def advance_sample(sample):
+    reset_remembered("qc_sample", sample)
+
+
+@st.fragment
+def sample_workbench(data, criteria, tables, queue_rows):
+    check_sample_source(data)
+    queue, detail = st.columns([1, 2.6], gap="large")
+    summary = tables["Sample QC"]
+    file_table = tables["File QC"]
+    with queue:
+        st.subheader("Sample queue")
+        statuses = qc_multiselect(
+            "Show sample statuses", key="qc_status_filter",
+            options=SAMPLE_STATUSES, default=SAMPLE_STATUSES,
+        )
+        plan = qc_multiselect(
+            "Filter by plan completeness", key="qc_plan_filter",
+            options=sorted(summary["Plan completeness"].unique()), default=[],
+            help="Leave empty to include all plan statuses.",
+        )
+        review_status = remember_widget(
+            st, "selectbox", "Review status", key="qc_queue_review",
+            options=["All samples", "Pending review", "Reviewed"],
+        )
+        queued = queue_rows.loc[queue_rows["Sample QC"].isin(statuses)]
+        if plan:
+            queued = queued.loc[queued["Plan completeness"].isin(plan)]
+        if review_status == "Pending review":
+            queued = queued.loc[queued["Pending scans"] > 0]
+        elif review_status == "Reviewed":
+            queued = queued.loc[queued["Pending scans"] == 0]
+        options = queued["Sample ID"].tolist()
+        if not options:
+            st.info("No samples match these filters.")
+            return
+        sample = remember_widget(st, "selectbox", "Sample ID", key="qc_sample", options=options)
+        show_table(queued, hide_index=True, height=220)
+    with detail:
+        scans = data.groups[sample]
+        physical = scans[0].sample
+        setting = group_setting(sample) if sample != physical else None
+        st.subheader(sample)
+        st.caption(f"Physical sample: {physical}")
+        st.caption(f"Scope: sample × setting · {setting}" if setting else "Scope: physical sample")
+        filenames = [scan.filename for scan in scans]
+        file_rows = file_table.loc[file_table["Sample ID"] == sample]
+        sample_row = summary.loc[summary["Sample ID"] == sample].iloc[0]
+        apply_col, undo_col, next_col = st.columns([1.5, 1.3, 1])
+        actionable = (
+            file_rows["Recommended decision"].isin(["Keep", "Rescan required"])
+            & file_rows["Decision source"].eq("Not reviewed")
+        ).any()
+        if apply_col.button("Apply recommendations for this group", disabled=not actionable):
+            apply_recommendations({"File QC": file_rows})
+        if undo_col.button("Undo last review change",
+                           disabled=not st.session_state.get("qc_review_history")):
+            undo_review()
+        index = options.index(sample)
+        next_sample = options[min(index + 1, len(options) - 1)]
+        next_col.button("Next sample", disabled=sample == next_sample,
+                        on_click=advance_sample, args=(next_sample,))
+        sample_evidence(data, criteria, tables, sample, sample_row, filenames)
+        sample_review(criteria, sample, file_rows, filenames)
+
+
+def batch_review(data, criteria, tables):
+    file_table = tables["File QC"]
+    strategy = criteria.decision_strategy
+    comparison_method = criteria.comparison_method
+    st.subheader("Batch review decisions")
+    st.caption("Scope: scans in this batch.")
+    cols = st.columns(4)
+    for col, choice in zip(cols, DECISION_ORDER):
+        col.metric(choice, int((file_table["Manual decision"] == choice).sum()))
+    show_table(file_table["Recommended decision"].value_counts().rename("Recommended files"))
+    if strategy == "Routine QC":
+        display_scores(tables["Sample QC"])
+    st.caption("Apply recommendations to unreviewed scans across the batch. "
+               "Scans without a recommendation stay pending.")
+    pending_files = file_table.loc[file_table["Manual decision"] == "Pending review"].copy()
+    st.write(f"Pending review: {len(pending_files)} files")
+    if not pending_files.empty:
+        pending_files["Pending cause"] = pending_files.apply(
+            lambda row: "Explicitly saved Pending" if row["Decision source"] != "Not reviewed"
+            else "Awaiting batch application" if row["Recommended decision"] != "Pending review"
+            else row["Recommendation reason"], axis=1,
+        )
+        show_table(pending_files["Pending cause"].value_counts().rename("Files"),
+                     hide_index=False)
+    if strategy == "Routine QC":
+        conflicts = tables["File QC"].loc[
+            (tables["File QC"]["Manual decision"] != "Pending review")
+            & (tables["File QC"]["Manual decision"] != tables["File QC"]["Recommended decision"])
+        ]
+        if not conflicts.empty:
+            st.warning(
+                f"{len(conflicts)} saved decisions differ from Routine QC recommendations. "
+                "Resolve overrides before freezing a whole-sample calibration selection."
+            )
+    if st.button("Apply recommended decisions to unreviewed files"):
+        apply_recommendations(tables)
+    st.caption(
+        "Decision source: Not reviewed = no saved decision. Manual = explicitly saved "
+        "by you. Applied recommendation = saved by the batch action."
+    )
+    history = st.session_state.get("qc_review_history", [])
+    revision = st.session_state.get("qc_review_revision", 0)
+    with st.expander("Reset or undo review decisions"):
+        st.caption("Clear removes saved decisions and reasons for this batch. "
+                   "Undo restores the previous review state.")
+        confirmed_clear = st.checkbox(
+            "Confirm clearing all manual and applied decisions",
+            key=f"qc_confirm_clear_{revision}",
+            disabled=not st.session_state.qc_reviews,
+        )
+        clear_col, undo_col = st.columns(2)
+        if clear_col.button(
+            "Clear all decisions", disabled=not confirmed_clear or not st.session_state.qc_reviews
+        ):
+            count = len(st.session_state.qc_reviews)
+            if set_review_state({}, f"Cleared {count} decisions. Use Undo to restore them."):
+                st.rerun()
+        if undo_col.button("Undo last decision change", disabled=not history):
+            undo_review()
+    with st.expander("All files and unresolved inputs"):
+        selected = qc_multiselect(
+            "Filter file diagnosis", key="qc_file_filter",
+            options=["Consistent", "Suspected", "Needs review", "Invalid", "Unmatched"],
+            default=["Consistent", "Suspected", "Needs review", "Invalid", "Unmatched"],
+        )
+        show_pending = remember_widget(st, "checkbox", "Pending decisions only", key="qc_pending")
+        decisions_filter = qc_multiselect(
+            "Filter saved decisions", key="qc_decision_filter",
+            options=list(DECISION_ORDER), default=list(DECISION_ORDER),
+        )
+        sample_options = sorted(file_table["Sample ID"].dropna().astype(str).unique().tolist())
+        chosen_samples = qc_multiselect(
+            "Filter sample IDs (empty = all)", key="qc_sample_filter",
+            options=sample_options,
+        )
+        display = file_table.loc[file_table["File Diagnosis"].isin(selected)
+                                 & file_table["Manual decision"].isin(decisions_filter)]
+        if chosen_samples:
+            display = display.loc[display["Sample ID"].isin(chosen_samples)]
+        if show_pending:
+            display = display.loc[display["Manual decision"] == "Pending review"]
+        detailed = remember_widget(st, "checkbox", "Show detailed metrics and error messages",
+                                   key="qc_detailed")
+        columns = ["Sample ID", "Replicate ID", "File Name", "File Diagnosis"]
+        if comparison_method == "USDA-style":
+            columns += ["Reference mode", "Reference file", "USDA score (%)", "Score status",
+                        "Advanced status"]
+        columns += ["Recommended decision", "Manual decision", "Decision source",
+                    "Recommendation reason"]
+        review_editor(display if detailed else display.reindex(columns=columns),
+                      "all_files", file_table)
+
+    if data.unmatched:
+        with st.expander("Resolve unmatched files for optional calibration"):
+            unmatched_name = st.selectbox("Unmatched filename", data.unmatched)
+            unmatched_reason = st.text_input("Reason for excluding unmatched file (optional)")
+            if st.button("Confirm exclusion of unmatched file"):
+                save_review_edits([{
+                    "File Name": unmatched_name, "Manual decision": "Exclude",
+                    "Manual reason": unmatched_reason,
+                }], tables["File QC"])
+
+
+
+st.title("Spectral QC")
 section = section_navigation("qc")
 if section == "Setup":
-    # An invalid draft must not leave a previously valid setup masquerading as current.
-    st.session_state.pop("rc6_qc_setup", None)
-
     state = st.session_state
-    st.subheader("Spectral data source")
-    a, b = st.columns(2)
-    mode = source_mode(state)
-    tile_button(a, "Use current project spectra", "link", key="rc7_qc_linked",
-                selected=mode == "linked", on_click=choose_source, args=(state, "linked"))
-    tile_button(b, "Independent", "folder_open", key="rc7_qc_independent",
-                selected=mode == "independent", on_click=choose_source, args=(state, "independent"))
-    if mode == "linked":
-        directory = applied_directory(state)
-        st.text_input("Spectra source folder (linked)", value=directory, disabled=True)
-        st.caption("QC uses the spectra folder applied in Modeling Data.")
-        if not directory or not Path(directory).is_dir():
-            invalidate_source(state, "The linked Modeling Data directory is unavailable.")
-            st.warning(
-                "Inspect the directory again in Modeling Data or choose an independent folder."
-            )
-            st.stop()
-    else:
-        if not applied_directory(state):
-            st.caption(
-                "Use Independent to check an OPUS, CSV or PerkinElmer .sp folder. "
-                "Apply inputs in Modeling Data to link its spectra source folder."
-            )
-        a, b = st.columns([5, 1], vertical_alignment="bottom")
-        if b.button("Browse", key="qc_browse"):
-            try:
-                chosen = choose_local_path("directory", prompt="Choose the spectra source folder")
-                if chosen:
-                    reset_remembered("qc_dir", str(chosen))
-                    state.rc7_qc_source_mode = "independent"
-            except RuntimeError as exc:
-                st.warning(str(exc))
-        directory = remember_widget(a, "text_input",
-                                    "Spectra source folder (OPUS / CSV / PerkinElmer .sp)",
-                                    key="qc_dir")
-        if directory.strip():
-            state.rc7_qc_source_mode = "independent"
-        st.caption("CSV spectra need a wavenumber column in cm⁻¹ and an absorbance column. "
-                   "Long tables also need a scan ID column (e.g. spectrum_id).")
-    stale = guard_source(state, directory)
-    if stale:
-        st.warning(f"{stale} Run QC again before reviewing, exporting or freezing.")
-    text_col, browse_col, reset_col = st.columns([5, 1, 1.4], vertical_alignment="bottom")
-    selected = browse_button(browse_col, key="qc_browse_output", kind="directory",
-                             prompt="Choose the QC output directory")
-    if selected is not None:
-        reset_remembered("qc_output", str(selected))
-    suggested = default_qc_output(directory.strip())
-    if reset_col.button("Use suggested folder", key="qc_default_output",
-                        disabled=not suggested, help=suggested or None):
-        reset_remembered("qc_output", "")
-    follow_suggested_output(state, suggested)
-    output = remember_widget(
-        text_col, "text_input", "QC output directory", key="qc_output",
-        help="Where QC reports and calibration manifests are saved. It follows the spectra "
-             "folder until you choose or type another folder.",
-    ).strip()
-    batch_label = remember_widget(st, "text_input", "Lab / instrument / batch label (optional)",
-                                  key="qc_batch_label")
-    mapping = None
-    with st.expander("Optional identity mapping (CSV / Excel)"):
-        epoch = st.session_state.get("qc_mapping_epoch", 0)
-        upload = st.file_uploader("Identity mapping table", type=["csv", "xlsx"],
-                                  key=f"qc_mapping_upload_{epoch}")
-        if upload is not None:
-            st.session_state.rc6_qc_mapping = (upload.name, upload.getvalue())
-        saved_mapping = st.session_state.get("rc6_qc_mapping")
-        if saved_mapping is not None:
-            st.caption(f"Selected mapping: {saved_mapping[0]}")
-            if st.button("Remove identity mapping"):
-                st.session_state.pop("rc6_qc_mapping", None)
-                st.session_state.qc_mapping_epoch = st.session_state.get("qc_mapping_epoch", 0) + 1
-                st.rerun()
-            try:
-                excel = saved_mapping[0].lower().endswith(".xlsx")
-                sheet = 0
-                if excel:
-                    with pd.ExcelFile(io.BytesIO(saved_mapping[1])) as book:
-                        sheet = remember_widget(st, "selectbox", "Mapping worksheet",
-                                                key="qc_mapping_sheet", options=book.sheet_names)
-                mapping = read_mapping(io.BytesIO(saved_mapping[1]), excel=excel, sheet_name=sheet)
-            except Exception as exc:
-                st.error(f"Invalid mapping: {exc}")
-                st.stop()
-    a, b = st.columns(2)
-    pattern = remember_widget(a, "selectbox", "Filename pattern", key="qc_pattern",
-                              options=["Auto", "Sample_Replicate", "Custom"])
-    count_mode = remember_widget(b, "selectbox", "Replicate plan", key="qc_count_mode",
-                                 options=["Batch default with sample exceptions",
-                                          "Planned count unknown"])
-    if pattern == "Custom":
-        if ("rc6_value_qc_custom_pattern" in state and "rc6_value_qc_custom_syntax" not in state):
-            reset_remembered("qc_custom_syntax", "Advanced regular expression")
-        syntax = remember_widget(st, "radio", "Custom rule", key="qc_custom_syntax",
-                                 options=["Field template", "Advanced regular expression"])
-        if syntax == "Field template":
-            pattern = remember_widget(
-                st, "text_input", "Filename template", key="qc_filename_template",
-                value="{sample}-{well}-{rep}",
-                help="Examples: {sample}-{well}-{rep}, {sample}XS{rep} or "
-                     "{sample}-{setting}_{rep}. {setting} is optional and marks a setting tag "
-                     "such as noCO2; files without the tag still match. "
-                     "Numeric OPUS, .csv and .sp extensions are ignored.",
-            )
-        else:
-            pattern = remember_widget(
-                st, "text_input", "Regular expression with sample and replicate named groups",
-                key="qc_custom_pattern", value=r"(?P<sample>.+)_(?P<replicate>[0-9]+)\.[0-9]+",
-                help="An optional setting group, for example (?P<setting>[A-Za-z][A-Za-z0-9]*)?, "
-                     "marks a setting tag such as noCO2.",
-            )
-    range_mode = remember_widget(
-        st, "radio", "Pearson and diagnostic spectral range", key="qc_range_mode",
-        options=["auto", "manual"],
-        format_func=lambda mode: (
-            "Automatic — use the common measured range"
-            if mode == "auto" else "Manual — require complete measured coverage"
-        ),
-    )
-    if range_mode == "manual":
-        a, b = st.columns(2)
-        lower = remember_widget(a, "number_input", "Diagnostic minimum (cm⁻¹)",
-                                key="qc_lower", value=600., format="%.4f")
-        upper = remember_widget(b, "number_input", "Diagnostic maximum (cm⁻¹)",
-                                key="qc_upper", value=4000., format="%.4f")
-    else:
-        lower, upper = None, None
-        st.caption(
-            "Uses OPUS absorbance metadata, the PerkinElmer .sp wavenumber range or the measured "
-            "CSV wavenumber column. "
-            "Uses the common measured interval across readable, matched scans, without nominal "
-            "bounds or extrapolation for pairwise Pearson and regional diagnostics."
-        )
-    exclude_co2 = remember_widget(st, "checkbox",
-                                  "Exclude 2300–2400 cm⁻¹ from global pairwise diagnostics",
-                                  key="qc_exclude_co2")
-    st.caption("USDA Quick Compare uses its own fixed spectral bands and each sample’s "
-               "native reference grid.")
-    with st.expander("Advanced regional diagnostics"):
-        st.caption(
-            "Regional RMSE identifies where spectra disagree. Enable Advanced to apply additional "
-            "diagnostic limits."
-        )
-        region_input = remember_widget(
-            st, "text_input", "Diagnostic regions (lower-upper, comma separated)",
-            key="qc_region_input",
-            value=", ".join(f"{a}-{b}" for a, b in REGIONS),
-        )
-    try:
-        regions = tuple(tuple(map(float, token.strip().split("-")))
-                        for token in region_input.split(",") if token.strip())
-        if any(len(region) != 2 or region[0] >= region[1] for region in regions):
-            raise ValueError("Use increasing lower-upper bounds.")
-    except ValueError as exc:
-        st.error(f"Invalid diagnostic regions: {exc}")
-        st.stop()
-
-    if st.button("Reset acceptance defaults"):
-        for key, value in {
-            "qc_mode": "USDA-inspired", "qc_similarity": 99.6,
-            "qc_nrmse_pass": 2., "qc_nrmse_fail": 5.,
-            "qc_strategy": "Routine QC", "qc_method": "USDA-style",
-            "qc_reference_mode": "Replicate 1",
-        }.items():
-            reset_remembered(key, value)
-        for key in list(st.session_state):
-            if key.startswith(("rc6_value_qc_reg_", "_rc6_value_qc_reg_")):
-                del st.session_state[key]
-    strategy = remember_widget(st, "selectbox", "Decision strategy", key="qc_strategy",
-                               options=DECISION_STRATEGIES)
-    if strategy == "Routine QC":
-        comparison_method = remember_widget(
-            st, "radio", "Active comparison method", options=COMPARISON_METHODS,
-            key="qc_method", horizontal=True
-        )
-    else:
-        comparison_method = "All-pairwise"
-        st.caption("Spectral screening uses all-pairwise comparisons.")
-    quick_active = comparison_method == "USDA-style"
-    reference_mode = st.session_state.get("rc6_value_qc_reference_mode", "Replicate 1")
-    if quick_active:
-        reference_mode = remember_widget(
-            st, "radio", "Reference spectrum", key="qc_reference_mode",
-            options=["Replicate 1", "Sample average"], horizontal=True,
-        )
-        if reference_mode == "Replicate 1":
-            st.caption("Each scan is scored against the unique replicate 1. Its self-score is "
-                       "shown separately and excluded from the required comparisons.")
-        else:
-            st.caption("Each scan is scored against the sample average on the shared measured "
-                       "range. The average uses measured scan counts (ASS), with weight 1 for "
-                       "missing counts. Results list each member and its weight.")
-        st.caption("Quick Compare uses 600–4000 cm⁻¹, excludes 660–680 and 2275–2400 cm⁻¹, "
-                   "and extends each retained band by one native reference point on either side.")
-    else:
-        st.caption(f"USDA scores in Diagnostics use {reference_mode} as reference.")
-    mode = remember_widget(
-        st, "radio", "Acceptance criteria", options=["USDA-inspired", "Advanced"], key="qc_mode",
-        format_func=lambda value: "Similarity only" if value == "USDA-inspired" else value,
-        horizontal=True,
-    )
-    similarity = remember_widget(
-        st, "number_input", "Similarity threshold (%)",
-        min_value=0., max_value=99.9999, value=99.6, step=.1, format="%.4f", key="qc_similarity",
-    )
-    st.caption(
-        "Quick Compare passes at or above the threshold (≥). All-pairwise Pearson passes "
-        "strictly above it (>). Decisions use unrounded values. Displayed Quick Compare "
-        "scores have two decimals, so a displayed score of 99.60 can fall below 99.6%."
-    )
-    nrmse_pass, nrmse_fail = 2., 5.
-    regional_limits = {}
-    if mode == "Advanced":
-        a, b = st.columns(2)
-        nrmse_pass = remember_widget(a, "number_input", "NRMSE pass limit (%)",
-                                     value=2., key="qc_nrmse_pass")
-        nrmse_fail = remember_widget(b, "number_input", "NRMSE fail limit (%)",
-                                     value=5., key="qc_nrmse_fail")
-        st.caption("Advanced limits add a separate diagnostic decision. The pure similarity "
-                   "result remains visible alongside the active decision.")
-        with st.expander("Optional validated regional RMSE thresholds"):
-            for low, high in regions:
-                region_key = f"{low}_{high}"
-                if remember_widget(st, "checkbox", f"Enforce {low:g}–{high:g} cm⁻¹",
-                                   key=f"qc_reg_on_{region_key}"):
-                    a, b = st.columns(2)
-                    p = remember_widget(a, "number_input", "Pass limit (AU)", value=.01,
-                                        key=f"qc_reg_p_{region_key}")
-                    f = remember_widget(b, "number_input", "Fail limit (AU)", value=.03,
-                                        key=f"qc_reg_f_{region_key}")
-                    regional_limits[(low, high)] = (p, f)
-    try:
-        criteria = Criteria(
-            similarity, mode == "Advanced", nrmse_pass, nrmse_fail, regional_limits,
-            strategy, comparison_method, reference_mode=reference_mode,
-        )
-    except ValueError as exc:
-        st.error(str(exc))
-        st.stop()
-    if not directory.strip():
-        st.info("Choose an OPUS, CSV or PerkinElmer .sp folder to preview sample grouping.")
-        st.stop()
-    try:
-        directory = str(Path(directory).expanduser().resolve())
-        inventory = file_inventory(directory)
-        names = [row[0] for row in inventory]
-        embedded = csv_identities(directory, names)
-        labs = sorted({embedded.get(name, {}).get("laboratory", "") for name in names})
-        laboratory = None
-        if len(labs) > 1:
-            laboratory = remember_widget(
-                st, "selectbox", "Source laboratory", key="qc_source_lab",
-                options=labs, format_func=lambda lab: lab or "Unlabelled scans",
-                help="Each QC run compares scans from one laboratory.",
-            )
-            inventory = file_inventory(directory, laboratory)
-            names = [row[0] for row in inventory]
-            embedded = {name: embedded[name] for name in names if name in embedded}
-        tags = tag_candidates(names, pattern, mapping, embedded=embedded)
-        disabled_tags = setting_tag_choices(tags, pattern)
-        groups, unmatched, detected = resolve_groups(names, pattern, mapping, embedded=embedded,
-                                                     disabled_tags=disabled_tags)
-        scope = hashlib.sha256(repr((directory, inventory, pattern, mapping,
-                                     disabled_tags)).encode()).hexdigest()
-        expected, instrument_expected = None, None
-        if count_mode != "Planned count unknown":
-            guesses = detect_expected(groups)
-            new_scope = state.get("qc_expected_scope") != scope
-            chosen_targets = {}
-            ordered = sorted(guesses.items(),
-                             key=lambda item: setting_sort_key(item[0]) if item[0] else ())
-            for setting, guess in ordered:
-                key = (f"qc_expected_{re.sub('[^0-9a-z]+', '_', setting.lower()).strip('_')}"
-                       if setting else "qc_expected")
-                label = "Expected replicates per sample"
-                if setting:
-                    label += f" — {setting}"
-                if new_scope:
-                    reset_remembered(key, guess.count)
-                target = remember_widget(
-                    st, "number_input", label, key=key, min_value=2, step=1,
-                )
-                chosen_targets[setting] = target
-                if guess.consistent:
-                    prefix = f"For {setting}, most" if setting else "Most"
-                    st.caption(f"{prefix} samples have {guess.count} scans.")
-                else:
-                    prefix = f"For {setting}, the" if setting else "The"
-                    st.caption(f"{prefix} suggested target from this folder is "
-                               f"{guess.count} scans.")
-                    counts = "; ".join(
-                        f"{count} {'scan' if count == 1 else 'scans'}: "
-                        f"{frequency} {'sample' if frequency == 1 else 'samples'}"
-                        for count, frequency in sorted(guess.counts.items())
-                    )
-                    samples = f"With {setting}, samples" if setting else "Samples"
-                    observations = ("have different numbers of scans" if len(guess.counts) > 1
-                                    else "have fewer than two scans each")
-                    st.info(
-                        f"{samples} {observations} ({counts}). The target is set to {target}. "
-                        "If this batch was planned with different numbers of scans per sample, "
-                        "set Replicate plan to Planned count unknown."
-                    )
-            state.qc_expected_scope = scope
-            if None in chosen_targets:
-                expected = chosen_targets[None]
-            elif chosen_targets:
-                instrument_expected = chosen_targets
-        if state.get("qc_override_scope") != scope:
-            state.qc_override_scope = scope
-            state.qc_sample_overrides = {}
-        overrides = state.qc_sample_overrides
-        defaults = resolve_expected(
-            groups, expected, mapping, instrument_expected=instrument_expected,
-        )
-        with st.expander("Edit expected replicates by sample"):
-            st.caption("Blank override uses the mapping or the applicable replicate target. "
-                       "The identity table can also include an Expected replicates column.")
-            if groups:
-                rows = [{"Sample ID": sample, "Default": defaults[sample],
-                         "Override": overrides.get(sample)} for sample in sorted(groups)]
-                editor_key = f"qc_overrides_{scope}_{state.get('qc_override_revision', 0)}"
-                with st.form("qc_sample_plans"):
-                    edits = edit_table(pd.DataFrame(rows).astype({"Override": "Int64"}),
-                                           key=editor_key, hide_index=True,
-                                           disabled=["Sample ID", "Default"],
-                                           column_config={"Override": st.column_config.NumberColumn(
-                                               min_value=2, step=1, format="%d")})
-                    if st.form_submit_button("Apply sample targets"):
-                        updated = {row["Sample ID"]: int(row["Override"])
-                                   for row in edits.to_dict("records") if pd.notna(row["Override"])}
-                        resolve_expected(groups, expected, mapping, updated, instrument_expected)
-                        state.qc_sample_overrides = updated
-                        state.qc_override_revision = state.get("qc_override_revision", 0) + 1
-                        st.rerun()
-        targets = resolve_expected(groups, expected, mapping, overrides, instrument_expected)
-        preview, details = [], []
-        for sample, scans in groups.items():
-            target = targets[sample]
-            issues = group_issues(scans, target)
-            preview.append({
-                "Sample ID": sample, "Scans found": len(scans), "Expected": target,
-                "Plan completeness": plan_completeness(scans, target),
-                **{key: str(value) for key, value in issues.items()},
-            })
-            for scan in scans:
-                details.append({"File / scan ID": scan.filename, "Sample ID": sample,
-                                "Replicate": scan.replicate or None, "Well": scan.well,
-                                "Rule": scan.rule or "Explicit mapping"})
-    except (OSError, ValueError) as exc:
-        invalidate_source(st.session_state, "The spectral source is unavailable.")
-        st.error(str(exc))
-        st.stop()
-    except Exception as exc:
-        st.error(f"Unable to preview naming pattern: {exc}")
-        st.stop()
-    st.subheader("Grouping preview")
-    st.write(f"Detected rule: {detected} | {len(names)} scans | {len(groups)} identified samples")
-    show_table(pd.DataFrame(preview), hide_index=True)
-    if details:
-        with st.expander("Scan identities and matched rules"):
-            show_table(pd.DataFrame(details), hide_index=True)
-    if unmatched:
-        st.warning(f"{len(unmatched)} unmatched files; these will not be treated as passing.")
-        with st.expander("Unmatched files"):
-            reasons = (["Absent from mapping"] * len(unmatched) if mapping is not None
-                       else [match_filename(n, pattern)[1] for n in unmatched])
-            show_table(pd.DataFrame({"File / scan ID": unmatched, "Reason": reasons}),
-                         hide_index=True)
-    previous_config = st.session_state.get("qc_config")
-    if previous_config and previous_config[1] != inventory:
-        invalidate_source(st.session_state, "Input files have changed.")
-    config = (directory, inventory, pattern, batch_label, expected, lower, upper,
-              exclude_co2, regions, mapping, range_mode, overrides, laboratory,
-              criteria.usda_algorithm, instrument_expected, disabled_tags)
-    st.session_state.rc6_qc_setup = (config, criteria, output)
-    if st.button("Run QC", type="primary", disabled=not groups):
-        progress = st.progress(0., text="Reading spectra")
-        try:
-            data = prepare_batch(
-                directory, pattern=pattern, batch_label=batch_label, expected=expected,
-                lower=lower, upper=upper, exclude_co2=exclude_co2, regions=regions,
-                cache_root=Path.home() / ".soil_mir_app" / "qc_cache",
-                progress=lambda fraction, message: progress.progress(fraction, text=message),
-                mapping=mapping, range_mode=range_mode, expected_overrides=overrides,
-                laboratory=laboratory, instrument_expected=instrument_expected,
-                disabled_tags=disabled_tags,
-            )
-            if data.inventory != inventory or file_inventory(directory, laboratory) != inventory:
-                raise ValueError("Input files changed during QC. Run QC again.")
-            completed_batch(st.session_state)
-            st.session_state.pop("qc_cross_statistics_cache", None)
-            st.session_state.pop("qc_cross_comparison_cache", None)
-            st.session_state.qc_data = data
-            st.session_state.qc_config = config
-            st.session_state.qc_reviews = {}
-            st.session_state.qc_review_history = []
-            st.session_state.qc_review_revision = st.session_state.get("qc_review_revision", 0) + 1
-            st.session_state.pop("qc_frozen", None)
-            reset_remembered("qc_calibration_setting", None)
-            st.session_state.qc_review_criteria = criteria
-            progress.progress(1., text="QC complete")
-            request_section("qc", "Overview")
-            st.rerun()
-        except Exception as exc:
-            invalidate_source(st.session_state, "QC did not complete successfully.")
-            st.session_state.pop("qc_data", None)
-            st.error(f"QC failed: {exc}")
+    config, criteria, output = render_setup()
+    directory, inventory, _, batch_label, *_ = config
 
 else:
     state = st.session_state
@@ -964,7 +839,7 @@ else:
 if len(config) < 14 or config[13] != criteria.usda_algorithm:
     st.session_state.pop("qc_frozen", None)
     st.warning("This session contains scores from the earlier Pearson method. Open Setup and "
-               "run QC to score the original spectra with Quick Compare.")
+               "run QC to score the original spectra with USDA-style.")
     if section != "Setup" and st.button("Go to Setup"):
         request_section("qc", "Setup")
         st.rerun()
@@ -1002,7 +877,7 @@ if st.session_state.get("rc6_qc_table_revision") != cache_key or (
     "rc6_qc_tables" not in st.session_state
 ):
     try:
-        refreshed = evaluate_batch(data, criteria, st.session_state.qc_reviews)
+        refreshed = evaluate_review(data, criteria, st.session_state.qc_reviews)
     except (ValueError, OSError) as exc:
         invalidate_source(st.session_state, str(exc))
         st.session_state.pop("rc6_qc_tables", None)
@@ -1017,7 +892,7 @@ if st.session_state.get("rc6_qc_table_revision") != cache_key or (
 tables = st.session_state.rc6_qc_tables
 
 if section == "Setup":
-    st.success("QC results are current. Open Overview or another section.")
+    st.success("QC results are current. Open Samples to review them.")
     st.stop()
 if not output and section == "Calibration":
     st.warning("Choose a QC output directory in Setup.")
@@ -1033,7 +908,7 @@ else:
 if data.expected_overrides:
     plan_label += f" · {len(data.expected_overrides)} sample-specific targets"
 source_name = batch_label or data.laboratory or Path(directory).name
-active_method = (f"USDA Quick Compare · {criteria.reference_mode}"
+active_method = (f"USDA-style · {criteria.reference_mode}"
                  if comparison_method == "USDA-style" else "All-pairwise Pearson")
 operator = "≥" if comparison_method == "USDA-style" else ">"
 st.caption(f"{source_name} · {strategy} · {active_method} · {operator} {criteria.similarity:g}% "
@@ -1044,33 +919,17 @@ summary = tables["Sample QC"]
 comparison = tables["Method Comparison"]
 timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
 
-if section == "Overview":
-    overview = tables["Overview"].set_index("Metric")["Value"]
-    st.subheader(f"QC summary — {strategy} / {active_method}")
-    keys = ["Consistent", "Inconsistent", "Incomplete"] if strategy == "Routine QC" else [
-        "Pass", "Review", "Fail", "Incomplete",
-    ]
-    for col, key in zip(st.columns(len(keys)), keys):
-        col.metric(key, int(overview[key]))
-    st.caption(
-        f"Identified samples: {int(overview['Identified samples'])}; "
-        f"evaluable samples: {int(overview['Evaluable samples'])}; "
-        f"unmatched files: {int(overview['Unmatched files'])}; "
-        f"read errors: {int(overview['Read errors'])}; "
-        f"input validation errors: {int(overview['Input validation errors'])}."
-    )
-    if data.effective_lower is not None:
-        st.write(
-            f"**Shared pairwise diagnostic range:** {data.effective_lower:.4f}–"
-            f"{data.effective_upper:.4f} cm⁻¹ (no extrapolation)."
-        )
-        if data.range_mode == "auto" and data.native_range_count > 1:
-            st.warning(
-                f"{data.native_range_count} distinct native ranges found; the full envelope is "
-                f"{data.native_envelope_lower:.4f}–{data.native_envelope_upper:.4f} cm⁻¹. "
-                "The common interval is used for pairwise diagnostics. See the sample inspector "
-                "for the points and range used by Quick Compare."
-            )
+if section == "Samples":
+    counts = summary["Sample QC"].value_counts()
+    total = len(summary)
+    passed = int(counts.get("Pass", 0))
+    unit = "sample × setting groups" if batch_settings(data) else "physical samples"
+    if passed == total:
+        st.write(f"All {total} {unit} passed the active QC rules.")
+    else:
+        st.write(f"{passed} of {total} {unit} passed. Check the remaining groups in the queue.")
+    for col, status in zip(st.columns(4), SAMPLE_STATUSES):
+        col.metric(status, int(counts.get(status, 0)))
     metadata_warnings = tables.get("Spectrum metadata warnings")
     if metadata_warnings is not None:
         flagged = metadata_warnings["File Name"].nunique()
@@ -1082,53 +941,31 @@ if section == "Overview":
         )
         with st.expander("PerkinElmer file checks"):
             show_table(metadata_warnings, hide_index=True)
-    if int(overview["Evaluable samples"]) == 0:
-        st.metric("Sample pass rate", "N/A")
-        st.warning(
-            "No samples had an evaluable repeatability result. Inspect scan IDs and coverage."
-        )
-    else:
-        a, b = st.columns(2)
-        a.metric("Pass rate (all identified)", f"{overview['Sample pass rate (%)']:.2f}%")
-        b.metric("Pass rate (evaluable only)", f"{overview['Evaluable sample pass rate (%)']:.2f}%")
-    st.caption("All identified includes incomplete groups. Evaluable only excludes incomplete "
-               "groups. With an unknown plan, a repeatability result describes observed scans.")
-    if not summary.empty:
-        statuses = remember_widget(
-            st, "multiselect", "Show sample statuses", key="qc_status_filter",
-            options=["Pass", "Review", "Fail", "Incomplete"],
-            default=["Pass", "Review", "Fail", "Incomplete"],
-        )
-        plan_statuses = sorted(summary["Plan completeness"].unique())
-        included = remember_widget(
-            st, "multiselect", "Filter by plan completeness", key="qc_plan_filter",
-            options=plan_statuses, default=[],
-            help="Leave empty to include all plan statuses.",
-        )
-        filtered = summary[summary["Sample QC"].isin(statuses)]
-        if included:
-            filtered = filtered[filtered["Plan completeness"].isin(included)]
-        display_scores(filtered)
 
-    pending_count = (tables["File QC"]["Manual decision"] == "Pending review").sum()
-    st.write(f"Pending review: {pending_count} files")
-    for col, target in zip(st.columns(3), ("Review", "Diagnostics", "Export")):
-        if col.button(f"Open {target}"):
-            request_section("qc", target)
-            st.rerun()
+    file_table = tables["File QC"]
+    pending = file_table.loc[file_table["Manual decision"].eq("Pending review"), "Sample ID"]
+    queue_rows = summary[["Sample ID", "Sample QC", "Plan completeness"]].copy()
+    queue_rows["Pending scans"] = queue_rows["Sample ID"].map(pending.value_counts()).fillna(0)
+    queue_rows["Pending scans"] = queue_rows["Pending scans"].astype(int)
+    queue_rows = queue_rows.sort_values(
+        "Pending scans", key=lambda counts: counts.gt(0), ascending=False, kind="stable",
+    )
+    sample_workbench(data, criteria, tables, queue_rows)
+    batch_review(data, criteria, tables)
 
-elif section == "Diagnostics":
-    st.subheader("USDA Quick Compare and all-pairwise Pearson")
-    st.caption(f"USDA uses {criteria.reference_mode} as reference and accepts scores ≥ "
+elif section == "Compare":
+    cross_batch, comparison_tables = comparison_data(data, criteria, tables)
+    st.subheader("USDA-style and all-pairwise Pearson")
+    st.caption(f"USDA-style uses {criteria.reference_mode} as reference and accepts scores ≥ "
                f"{criteria.similarity:g}%. Pearson requires every pair to score > "
                f"{criteria.similarity:g}%. This comparison uses similarity alone.")
     metric_guide()
-    sensitivity = tables["Threshold Sensitivity"]
+    sensitivity = comparison_tables["Threshold Sensitivity"]
     current = sensitivity.loc[sensitivity["Threshold (%)"] == criteria.similarity].iloc[0]
     n = int(current["Comparable samples"])
     a, b, c = st.columns(3)
     for col, label, rate, count in [
-        (a, "USDA pass rate", "USDA-style pass rate (%)", "USDA evaluable"),
+        (a, "USDA-style pass rate", "USDA-style pass rate (%)", "USDA evaluable"),
         (b, "Pearson pass rate", "All-pairwise pass rate (%)", "All-pairwise evaluable"),
     ]:
         count_value = int(current[count])
@@ -1137,7 +974,7 @@ elif section == "Diagnostics":
     c.metric("Method agreement", f"{current['Agreement (%)']:.2f}%" if n else "N/A")
     c.caption(f"{n} samples evaluable by both methods")
     a, b, c = st.columns(3)
-    a.metric("Only USDA passed", int(current["USDA pass / all-pair not pass"]))
+    a.metric("Only USDA-style passed", int(current["USDA pass / all-pair not pass"]))
     b.metric("Only all-pairwise passed", int(current["All-pair pass / USDA not pass"]))
     c.metric("Not comparable", int(current["Not comparable"]))
 
@@ -1147,6 +984,7 @@ elif section == "Diagnostics":
         view = remember_widget(st, "radio", "Comparison view",
                                options=["Both", "Disagreements", "Only USDA passed",
                                         "Only all-pairwise passed", "Not comparable"],
+                               format_func=lambda choice: choice.replace("USDA ", "USDA-style "),
                                horizontal=True, key="qc_comparison_view")
         displayed = comparison
         if view == "Disagreements":
@@ -1159,15 +997,7 @@ elif section == "Diagnostics":
         elif view == "Not comparable":
             displayed = comparison.loc[comparison["Method agreement"] == "Not comparable"]
         display_scores(displayed)
-        st.download_button(
-            "Export Method Comparison", comparison.to_csv(index=False).encode("utf-8-sig"),
-            file_name="Method_Comparison.csv", mime="text/csv",
-        )
         show_table(sensitivity, hide_index=True)
-        st.download_button(
-            "Export Threshold Sensitivity", sensitivity.to_csv(index=False).encode("utf-8-sig"),
-            file_name="Threshold_Sensitivity.csv", mime="text/csv",
-        )
     method_comparison()
 
     if not summary.empty:
@@ -1177,9 +1007,10 @@ elif section == "Diagnostics":
         for col, metric in [(a, min_score), (b, "Max NRMSE (%)")]:
             values = summary[metric].dropna()
             if not values.empty:
-                col.plotly_chart(histogram_chart(values, metric), theme="streamlit",
+                label = metric.replace("USDA ", "USDA-style ")
+                col.plotly_chart(histogram_chart(values, label), theme="streamlit",
                                  config=PLOTLY_CONFIG, key=f"qc_histogram_{metric}")
-        if "Cross-setting summary" in tables:
+        if cross_batch.cross_setting:
             st.subheader("Cross-setting comparison")
             st.caption(
                 "Compares scans of the same sample measured with different settings (another "
@@ -1188,7 +1019,7 @@ elif section == "Diagnostics":
                 "difference between settings by the difference between repeat scans. For "
                 "diagnostics only: these values do not affect pass/fail results."
             )
-            show_table(setting_list(data), hide_index=True)
+            show_table(setting_list(cross_batch), hide_index=True)
             metric_guide(cross=True)
             method, window, poly = display_controls(
                 st, "qc_cross_stats", label="Statistics preprocessing",
@@ -1200,39 +1031,33 @@ elif section == "Diagnostics":
                 "use NRMSE, Pearson r, SAM and the cross ÷ replicate ratio to compare "
                 "preprocessing methods."
             )
-            cross_tables = statistics_tables(data, tables, method, window, poly)
-            pairs = cross_setting_pairs(data)
+            cross_tables = statistics_tables(
+                cross_batch, comparison_tables, method, window, poly,
+            )
+            pairs = cross_setting_pairs(cross_batch)
             chosen = pairs
             if len(pairs) > 1:
                 labels = [pair_label(pair) for pair in pairs]
-                picked = remember_widget(st, "multiselect", "Pairs of settings to show",
+                picked = qc_multiselect("Pairs of settings to show",
                                          key="qc_cross_pairs", options=labels, default=labels)
                 chosen = [pair for pair in pairs if pair_label(pair) in picked]
                 if not chosen:
                     st.info("Choose at least one pair of settings to show in the tables.")
 
-            def by_pair(frame):
-                if frame.empty or chosen == pairs:
-                    return frame
-                if PAIR_COLUMN in frame:
-                    return frame.loc[frame[PAIR_COLUMN].isin([pair_label(p) for p in chosen])]
-                keys = pd.Series(list(zip(frame["Setting A"], frame["Setting B"])),
-                                 index=frame.index)
-                return frame.loc[keys.isin(chosen)]
-
             colour = remember_widget(st, "toggle", "Colour ratio bands", key="qc_cross_colour",
                                      value=True)
-            metric_table(by_pair(cross_tables["Cross-setting summary"]), colour)
+            metric_table(filter_pairs(cross_tables["Cross-setting summary"], chosen, pairs), colour)
             if method != "Raw Spectra":
                 with st.expander("Cross-setting mean differences"):
-                    metric_table(by_pair(cross_tables["Cross-setting mean diff"]))
+                    frame = cross_tables["Cross-setting mean diff"]
+                    metric_table(filter_pairs(frame, chosen, pairs))
             with st.expander("Cross-setting and replicate pairs"):
-                metric_table(by_pair(cross_tables["Cross-setting QC"]), colour)
+                metric_table(filter_pairs(cross_tables["Cross-setting QC"], chosen, pairs), colour)
             st.subheader("Preprocessing method comparison")
             compare = st.button("Compare all preprocessing methods")
-            by_sample, methods = method_tables(data, window, poly, compute=compare)
+            by_sample, methods = method_tables(cross_batch, window, poly, compute=compare)
             if methods is not None:
-                methods = by_pair(methods)
+                methods = filter_pairs(methods, chosen, pairs)
                 sg = ["SG window", "SG polynomial order"]
                 # Text cells keep the dash and the integers in one Arrow-compatible column.
                 metric_table(methods.assign(**{
@@ -1246,228 +1071,33 @@ elif section == "Diagnostics":
                     "both differences are mostly noise and the ratio moves toward 1 without the "
                     "settings agreeing better. A wider SG window reduces this noise."
                 )
-                show_method_samples(by_pair(by_sample))
-            show_cross_setting_plots(data)
-        st.subheader("Sample inspector")
-        sample = remember_widget(st, "selectbox", "Sample ID", key="qc_sample",
-                                 options=summary["Sample ID"].tolist())
-        sample_row = summary.loc[summary["Sample ID"] == sample].iloc[0]
-        st.write("**Pairwise diagnostic suspect**",
-                 sample_row["Suspected File"] or "None uniquely identified")
-        st.write("**Recommended action:**", sample_row["Recommended Action"])
-        st.write("**USDA-style:**", sample_row["USDA-style status"],
-                 "| **All-pairwise Pearson:**", sample_row["All-pairwise Pearson status"])
-        display_scores(comparison.loc[comparison["Sample ID"] == sample])
-        if data.cross_setting:
-            _, window, poly = statistics_settings()
-            by_sample, _ = method_tables(data, window, poly, compute=False)
-            if by_sample is not None:
-                # Inspector groups are per setting; cross-setting rows use the physical sample.
-                setting = group_setting(sample)
-                scans = data.groups.get(sample)
-                rows = by_sample.loc[
-                    (by_sample["Sample ID"] == (scans[0].sample if scans else sample))
-                    & ((setting is None) | by_sample["Setting A"].eq(setting)
-                       | by_sample["Setting B"].eq(setting))
-                ]
-                if not rows.empty:
-                    st.markdown("**Cross-setting metrics across preprocessing methods**")
-                    metric_table(rows, colour=True, height=36 * (len(rows) + 1) + 3)
-        st.markdown("**Quick Compare scans and reference**")
-        sample_scores(tables, sample)
-        st.caption("The score status uses the unrounded Quick Compare value. Advanced status "
-                   "reports the additional diagnostic result. Self-comparisons are shown for "
-                   "verification and do not count as independent comparisons.")
-        pair_frame = tables["Pairwise QC"]
-        if not pair_frame.empty:
-            with st.expander("All-pairwise Pearson and diagnostic metrics"):
-                shown_pairs = pair_frame.loc[pair_frame["Sample ID"] == sample].rename(
-                    columns={"Reference comparison": "Pair includes replicate 1",
-                             "Similarity (%)": "All-pairwise Pearson (%)"}
-                )
-                metric_table(shown_pairs)
-        regional_frame = tables["Regional QC"]
-        if not regional_frame.empty:
-            with st.expander("Regional QC"):
-                show_table(regional_frame.loc[regional_frame["Sample ID"] == sample],
-                             hide_index=True)
-        filenames = [scan.filename for scan in data.groups[sample]]
-        visible = remember_widget(st, "multiselect", "Show spectra", options=filenames,
-                                  default=filenames, key=f"qc_plot_{sample}")
-        st.subheader("Spectral visualization")
-        st.caption(
-            "QC classification uses raw absorbance. Display derivatives are per spectral point. "
-            "The MSC preview uses the mean of all aligned replicates of the selected sample."
-        )
-        show_sample_plots(
-            data, sample, filenames, visible, sample_row["Suspected File"], criteria.reference_mode,
-        )
-
-        if st.button("Review selected sample"):
-            request_section("qc", "Review")
-            st.rerun()
+                show_method_samples(filter_pairs(by_sample, chosen, pairs))
+            with st.expander("Cross-setting spectra"):
+                st.caption("Scope: physical sample. Browse spectra across settings.")
+                show_cross_setting_plots(cross_batch)
     with st.expander("Exploratory MAD thresholds"):
-        show_table(tables["Threshold diagnostics"], hide_index=True)
-
-elif section == "Review":
-    file_table = tables["File QC"]
-    cols = st.columns(4)
-    for col, choice in zip(cols, DECISION_ORDER):
-        col.metric(choice, int((file_table["Manual decision"] == choice).sum()))
-    show_table(file_table["Recommended decision"].value_counts().rename("Recommended files"))
-    if strategy == "Routine QC":
-        display_scores(summary)
-    st.subheader("Batch review decisions")
-    st.caption(
-        "Apply the active policy to unreviewed files only. Routine QC recommends Keep all "
-        "or Rescan all for valid samples. Existing manual decisions remain untouched; "
-        "input issues and ambiguous screening cases stay pending. No source files are changed."
-    )
-    pending_files = tables["File QC"].loc[
-        tables["File QC"]["Manual decision"] == "Pending review"
-    ].copy()
-    st.write(f"Pending review: {len(pending_files)} files")
-    if not pending_files.empty:
-        pending_files["Pending cause"] = pending_files.apply(
-            lambda row: "Explicitly saved Pending" if row["Decision source"] != "Not reviewed"
-            else "Awaiting batch application" if row["Recommended decision"] != "Pending review"
-            else row["Recommendation reason"], axis=1,
-        )
-        show_table(pending_files["Pending cause"].value_counts().rename("Files"),
-                     hide_index=False)
-    if strategy == "Routine QC":
-        conflicts = tables["File QC"].loc[
-            (tables["File QC"]["Manual decision"] != "Pending review")
-            & (tables["File QC"]["Manual decision"] != tables["File QC"]["Recommended decision"])
-        ]
-        if not conflicts.empty:
-            st.warning(
-                f"{len(conflicts)} saved decisions differ from Routine QC recommendations. "
-                "Resolve overrides before freezing a whole-sample calibration selection."
-            )
-    if st.button("Apply recommended decisions to unreviewed files"):
-        updated = recommended_reviews(tables, st.session_state.qc_reviews)
-        count = len(updated) - len(st.session_state.qc_reviews)
-        if set_review_state(updated, f"Applied {count} recommended decisions."):
-            st.rerun()
-        st.info("No additional unreviewed files have an actionable recommendation.")
-    st.caption(
-        "Decision source: Not reviewed = no saved decision. Manual = explicitly saved "
-        "by you. Applied recommendation = saved by the batch action."
-    )
-    history = st.session_state.get("qc_review_history", [])
-    revision = st.session_state.get("qc_review_revision", 0)
-    with st.expander("Reset or undo review decisions"):
-        st.caption(
-            "Clear removes all saved decisions and reasons, not QC metrics or spectra. "
-            "Undo restores the preceding saved state (up to 20 actions in this session). "
-            "History resets after Run QC or a criteria change. Exported files and saved "
-            "manifests are not modified; a changed selection must be frozen again."
-        )
-        confirmed_clear = st.checkbox(
-            "Confirm clearing all manual and applied decisions",
-            key=f"qc_confirm_clear_{revision}",
-            disabled=not st.session_state.qc_reviews,
-        )
-        clear_col, undo_col = st.columns(2)
-        if clear_col.button(
-            "Clear all decisions", disabled=not confirmed_clear or not st.session_state.qc_reviews
-        ):
-            count = len(st.session_state.qc_reviews)
-            if set_review_state({}, f"Cleared {count} decisions. Use Undo to restore them."):
-                st.rerun()
-        if undo_col.button("Undo last decision change", disabled=not history):
-            updated, remaining = review_history_undo(st.session_state.qc_reviews, history)
-            if set_review_state(updated, "Restored previous review state.", history=remaining):
-                st.rerun()
-    with st.expander("All files and unresolved inputs", expanded=True):
-        file_table = tables["File QC"]
-        selected = remember_widget(
-            st, "multiselect", "Filter file diagnosis", key="qc_file_filter",
-            options=["Consistent", "Suspected", "Needs review", "Invalid", "Unmatched"],
-            default=["Consistent", "Suspected", "Needs review", "Invalid", "Unmatched"],
-        )
-        show_pending = remember_widget(st, "checkbox", "Pending decisions only", key="qc_pending")
-        decisions_filter = remember_widget(
-            st, "multiselect", "Filter saved decisions", key="qc_decision_filter",
-            options=list(DECISION_ORDER), default=list(DECISION_ORDER),
-        )
-        sample_options = sorted(file_table["Sample ID"].dropna().astype(str).unique().tolist())
-        chosen_samples = remember_widget(
-            st, "multiselect", "Filter sample IDs (empty = all)", key="qc_sample_filter",
-            options=sample_options,
-        )
-        display = file_table.loc[file_table["File Diagnosis"].isin(selected)
-                                 & file_table["Manual decision"].isin(decisions_filter)]
-        if chosen_samples:
-            display = display.loc[display["Sample ID"].isin(chosen_samples)]
-        if show_pending:
-            display = display.loc[display["Manual decision"] == "Pending review"]
-        detailed = remember_widget(st, "checkbox", "Show detailed metrics and error messages",
-                                   key="qc_detailed")
-        columns = ["Sample ID", "Replicate ID", "File Name", "File Diagnosis"]
-        if comparison_method == "USDA-style":
-            columns += ["Reference mode", "Reference file", "USDA score (%)", "Score status",
-                        "Advanced status"]
-        columns += ["Recommended decision", "Manual decision", "Decision source",
-                    "Recommendation reason"]
-        review_editor(display if detailed else display.reindex(columns=columns),
-                      "all_files", file_table)
-
-    if not summary.empty:
-        st.subheader("Review individual sample")
-        sample = remember_widget(st, "selectbox", "Sample ID", key="qc_sample",
-                                 options=summary["Sample ID"].tolist())
-        filenames = [scan.filename for scan in data.groups[sample]]
-        file_rows = tables["File QC"]
-        concise = ["Replicate ID", "File Name", "File Diagnosis"]
-        if comparison_method == "USDA-style":
-            concise += ["Reference mode", "Reference file", "USDA score (%)", "Score status",
-                        "Advanced status"]
-        else:
-            concise += ["Min similarity (%)"]
-        concise += ["Recommended decision", "Manual decision", "Decision source",
-                    "Recommendation reason"]
-        review_editor(file_rows.loc[file_rows["Sample ID"] == sample, concise],
-                      "sample", tables["File QC"])
-        st.subheader("Review decision")
-        name = remember_widget(st, "selectbox", "Exact file / scan ID", options=filenames,
-                               key=f"qc_file_{sample}")
-        previous = st.session_state.qc_reviews.get(name, {})
-        choices = list(DECISION_ORDER)
-        revision = st.session_state.get("qc_review_revision", 0)
-        with st.form(f"qc_review_{name}_{criteria}_{revision}"):
-            decision = st.radio("Decision", choices,
-                                index=choices.index(previous.get("decision", choices[0])))
-            reason = st.text_area("Reason (optional)", value=previous.get("reason", ""))
-            if st.form_submit_button("Save review decision"):
-                save_review_edits([{
-                    "File Name": name, "Manual decision": decision, "Manual reason": reason,
-                }], tables["File QC"])
-    if data.unmatched:
-        with st.expander("Resolve unmatched files for optional calibration"):
-            unmatched_name = st.selectbox("Unmatched filename", data.unmatched)
-            unmatched_reason = st.text_input("Reason for excluding unmatched file (optional)")
-            if st.button("Confirm exclusion of unmatched file"):
-                save_review_edits([{
-                    "File Name": unmatched_name, "Manual decision": "Exclude",
-                    "Manual reason": unmatched_reason,
-                }], tables["File QC"])
+        show_table(comparison_tables["Threshold diagnostics"], hide_index=True)
 
 elif section == "Export":
     st.subheader("Export QC results")
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
     export_view = remember_widget(st, "radio", "Export view", key="qc_export_view",
                                   options=["Agreed spectra", "Review decisions", "Rescan list",
-                                           "USDA scan scores"],
+                                           "USDA scan scores", "Comparison tables"],
+                                  format_func=lambda choice: (
+                                      "USDA-style scan scores" if choice == "USDA scan scores"
+                                      else choice
+                                  ),
                                   horizontal=True)
-    if export_view == "USDA scan scores":
+    if export_view == "Comparison tables":
+        comparison_downloads(data, criteria, tables)
+    elif export_view == "USDA scan scores":
         scores = tables["USDA Scan Scores"]
         display_scores(scores)
         st.caption("The CSV includes the unrounded scores used for classification, the "
                    "reference, coverage, weights and threshold.")
         st.download_button(
-            "Export USDA scan scores", scores.to_csv(index=False).encode("utf-8-sig"),
+            "Export USDA-style scan scores", scores.to_csv(index=False).encode("utf-8-sig"),
             file_name=f"USDA_Scan_Scores_{timestamp}.csv", mime="text/csv",
         )
     elif export_view == "Agreed spectra":
@@ -1531,7 +1161,8 @@ elif section == "Export":
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / f"Spectral_QC_Report_{timestamp}.xlsx"
             with path.open("xb") as stream:
-                stream.write(report_bytes(report_tables(data, tables), criteria))
+                cross_batch, full_tables = comparison_data(data, criteria, tables)
+                stream.write(report_bytes(report_tables(cross_batch, full_tables), criteria))
             st.success(f"Saved {path}")
             st.session_state.qc_saved_folder = str(folder)
         except (OSError, ValueError) as exc:
@@ -1590,10 +1221,11 @@ elif section == "Export":
         try:
             folder = Path(output).expanduser() / f"QC_{timestamp}"
             folder.mkdir(parents=True, exist_ok=False)
-            payload = build_manifest(data, criteria, tables, st.session_state.qc_reviews)
+            cross_batch, full_tables = comparison_data(data, criteria, tables)
+            payload = build_manifest(data, criteria, full_tables, st.session_state.qc_reviews)
             save_manifest(folder / "QC_Manifest.json", payload)
             (folder / "Spectral_QC_Report.xlsx").write_bytes(
-                report_bytes(report_tables(data, tables), criteria)
+                report_bytes(report_tables(cross_batch, full_tables), criteria)
             )
             st.session_state.qc_saved_folder = str(folder)
             st.success(f"Review saved in {folder}")
@@ -1606,8 +1238,8 @@ elif section == "Export":
         "decisions first if you want to export those files as Keep. Pending files are "
         "not approved for calibration. This export does not freeze a calibration manifest."
     )
-    export_choices = remember_widget(
-        st, "multiselect", "Decisions to export", key="qc_export_choices",
+    export_choices = qc_multiselect(
+        "Decisions to export", key="qc_export_choices",
         options=["Keep", "Exclude", "Rescan required", "Pending review"],
         default=["Keep"],
     )
@@ -1727,15 +1359,16 @@ elif section == "Calibration":
     if st.button("Freeze reviewed spectra for calibration",
                  disabled=not confirmed or (bool(settings) and setting is None)):
         try:
+            cross_batch, full_tables = comparison_data(data, criteria, tables)
             payload = build_manifest(
-                data, criteria, tables, st.session_state.qc_reviews, freeze=True,
+                data, criteria, full_tables, st.session_state.qc_reviews, freeze=True,
                 min_retained=min_retained, allow_single=allow_single, setting=setting,
             )
             folder = Path(output).expanduser() / f"QC_Frozen_{timestamp}"
             folder.mkdir(parents=True, exist_ok=False)
             path = save_manifest(folder / "QC_Manifest.json", payload)
             (folder / "Spectral_QC_Report.xlsx").write_bytes(
-                report_bytes(report_tables(data, tables), criteria)
+                report_bytes(report_tables(cross_batch, full_tables), criteria)
             )
             selection = payload["selection"]
             pd.DataFrame([

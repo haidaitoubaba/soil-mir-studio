@@ -1,8 +1,6 @@
 [
   "HTML multi-selection | table-panel | Select spectra | missing Select all",
   "HTML multi-selection | table-panel | Select spectra | missing Unselect all",
-  "checkbox list | (no key) | Enforce 1500–1800 cm⁻¹ | Enforce 2300–2400 cm⁻¹ | Enforce 2800–3000 cm⁻¹ | Enforce 3000–3600 cm⁻¹ | Enforce 3600–4000 cm⁻¹ | Enforce 400–600 cm⁻¹ | Enforce 600–1500 cm⁻¹ | missing Select all",
-  "checkbox list | (no key) | Enforce 1500–1800 cm⁻¹ | Enforce 2300–2400 cm⁻¹ | Enforce 2800–3000 cm⁻¹ | Enforce 3000–3600 cm⁻¹ | Enforce 3600–4000 cm⁻¹ | Enforce 400–600 cm⁻¹ | Enforce 600–1500 cm⁻¹ | missing Unselect all",
   "multiselect | (no key) | Search preprocessing | missing Select all",
   "multiselect | (no key) | Search preprocessing | missing Unselect all",
   "multiselect | _rc6_cfg_cfg_preprocessing_methods | Preprocessing methods to compare | missing Select all",
@@ -20,23 +18,5 @@
   "multiselect | _rc6_value_history_property_filter_<hash> | Property filter | missing Select all",
   "multiselect | _rc6_value_history_property_filter_<hash> | Property filter | missing Unselect all",
   "multiselect | _rc6_value_history_status_<hash> | Status filter | missing Select all",
-  "multiselect | _rc6_value_history_status_<hash> | Status filter | missing Unselect all",
-  "multiselect | _rc6_value_qc_cross_pairs | Pairs of settings to show | missing Select all",
-  "multiselect | _rc6_value_qc_cross_pairs | Pairs of settings to show | missing Unselect all",
-  "multiselect | _rc6_value_qc_cross_shown | Settings in the overlay | missing Select all",
-  "multiselect | _rc6_value_qc_cross_shown | Settings in the overlay | missing Unselect all",
-  "multiselect | _rc6_value_qc_decision_filter | Filter saved decisions | missing Select all",
-  "multiselect | _rc6_value_qc_decision_filter | Filter saved decisions | missing Unselect all",
-  "multiselect | _rc6_value_qc_export_choices | Decisions to export | missing Select all",
-  "multiselect | _rc6_value_qc_export_choices | Decisions to export | missing Unselect all",
-  "multiselect | _rc6_value_qc_file_filter | Filter file diagnosis | missing Select all",
-  "multiselect | _rc6_value_qc_file_filter | Filter file diagnosis | missing Unselect all",
-  "multiselect | _rc6_value_qc_plan_filter | Filter by plan completeness | missing Select all",
-  "multiselect | _rc6_value_qc_plan_filter | Filter by plan completeness | missing Unselect all",
-  "multiselect | _rc6_value_qc_plot_<sample> | Show spectra | missing Select all",
-  "multiselect | _rc6_value_qc_plot_<sample> | Show spectra | missing Unselect all",
-  "multiselect | _rc6_value_qc_sample_filter | Filter sample IDs (empty = all) | missing Select all",
-  "multiselect | _rc6_value_qc_sample_filter | Filter sample IDs (empty = all) | missing Unselect all",
-  "multiselect | _rc6_value_qc_status_filter | Show sample statuses | missing Select all",
-  "multiselect | _rc6_value_qc_status_filter | Show sample statuses | missing Unselect all"
+  "multiselect | _rc6_value_history_status_<hash> | Status filter | missing Unselect all"
 ]

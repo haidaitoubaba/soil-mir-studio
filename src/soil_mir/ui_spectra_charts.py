@@ -1,4 +1,4 @@
-"""Data and Plotly figures for the Spectral QC Diagnostics display."""
+"""Data and Plotly figures for the Spectral QC Samples and Compare sections."""
 from collections.abc import Iterable, Mapping
 from itertools import combinations
 
@@ -24,7 +24,7 @@ TABLEAU_10 = (
     "#8C564B", "#E377C2", "#7F7F7F", "#BCBD22", "#17BECF",
 )
 REPLICATE_DASHES = ("solid", "dash", "dot", "dashdot")
-SAMPLE_AVERAGE = "Quick Compare sample average"
+SAMPLE_AVERAGE = "USDA-style sample average"
 RANGE_STATS_MIN_POINTS = 10
 
 WavenumberRange = tuple[float, float]

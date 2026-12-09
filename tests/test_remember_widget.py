@@ -73,7 +73,7 @@ def test_qc_setup_values_survive_hidden_widgets(tmp_path, monkeypatch):
     assert app.number_input(key=bruker_key).value == 4
 
     app.number_input(key=similarity_key).set_value(98.7).run()
-    app.button(key=section_key("qc", "Overview")).click().run()
+    app.button(key=section_key("qc", "Samples")).click().run()
     assert not app.exception
     assert all(widget.key != similarity_key for widget in app.number_input)
     app.button(key=section_key("qc", "Setup")).click().run()
