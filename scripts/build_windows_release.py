@@ -68,7 +68,7 @@ This {release_kind} is the local-first Python distribution, not a standalone ins
 Requirements
 ------------
 - 64-bit Windows 10 or Windows 11
-- Python 3.10 or newer
+- Python 3.11 or newer
 - Internet access on first launch so Python dependencies can be installed
 
 Start

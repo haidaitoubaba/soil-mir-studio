@@ -188,6 +188,15 @@ _HELP = {
                             "PerkinElmer reads higher.",
     "Mean difference (preprocessed units)": "Average of File A minus File B, or Bruker minus "
                                             "PerkinElmer for the instrument means.",
+    "Pairs": "Number of pairs with computed metrics in the selected range.",
+    "Median Pearson r (%)": "Median shape match between pairs in the selected range.",
+    "Median NRMSE (%)": "Median normalized difference between pairs in the selected range.",
+    "Median SAM (degrees)": "Median spectral angle between pairs in the selected range.",
+    "Median mean difference (AU)": "Median of the pairwise mean differences (File A minus File B) "
+                                   "in absorbance units. Bruker is File A for cross pairs.",
+    "Median mean difference (preprocessed units)": "Median of the pairwise mean differences "
+                                                   "(File A minus File B) after preprocessing. "
+                                                   "Bruker is File A for cross pairs.",
     "RMS difference (preprocessed units)": "Root mean square of the difference between "
                                            "instrument means in preprocessed units.",
     "Largest absolute difference (preprocessed units)": "Largest pointwise difference between "

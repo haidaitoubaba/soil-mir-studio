@@ -3,12 +3,13 @@ import pandas as pd
 import pytest
 
 from soil_mir.preprocessing import PREPROCESSING_NAMES
-from soil_mir.qc import Criteria, Scan
+from soil_mir.qc import Criteria, Scan, pair_metrics
 from soil_mir.services import spectral_qc
 from soil_mir.services.calibration import source_format
 from soil_mir.services.qc_manifest import (
     resolve_expected, resolve_groups, scan_instrument, split_instruments,
 )
+from soil_mir.ui_spectra_charts import range_cross_summary, range_pair_stats
 
 BRUKER_AXIS = np.linspace(3998., 399., 2520)
 PE_AXIS = np.linspace(4000., 450., 3551)
@@ -275,7 +276,54 @@ def test_cross_instrument_display_preprocessing_preserves_grid_and_qc(tmp_path, 
                 pd.testing.assert_frame_equal(frame, after[name], obj=f"{name} after {method}")
 
 
+@pytest.mark.parametrize("exclude_co2", [False, True])
+def test_full_raw_range_stats_match_main_cross_instrument_pairs(tmp_path, monkeypatch, exclude_co2):
+    batch = _batch(tmp_path, monkeypatch, _mixed(), expected=None, exclude_co2=exclude_co2)
+    axis, spectra, _ = spectral_qc.cross_instrument_spectra(batch, "NSDA-1")
+    frame, message = range_pair_stats(
+        axis, spectra, (axis.min(), axis.max()), exclude_co2=batch.exclude_co2, unit="AU",
+    )
+    assert message is None
+    main = spectral_qc.evaluate_batch(batch, Criteria())["Cross-instrument QC"]
+    expected = main.loc[main["Sample ID"] == "NSDA-1", frame.columns].reset_index(drop=True)
+    pd.testing.assert_frame_equal(frame, expected, atol=1e-10)
+
+
+def test_mixed_fixture_range_cross_summary_medians_and_ratio(tmp_path, monkeypatch):
+    batch = _batch(tmp_path, monkeypatch, _mixed(), expected=None)
+    method = "SNV"
+    axis, spectra, instruments = spectral_qc.cross_instrument_spectra(batch, "NSDA-1", method)
+    bounds = 600., 1500.
+    mask = (axis >= bounds[0]) & (axis <= bounds[1])
+    main = spectral_qc.cross_instrument_tables(batch)["Cross-instrument QC"]
+    groups = {}
+    for _, row in main.iterrows():
+        a, b = row["File A"], row["File B"]
+        m = pair_metrics(spectra[a][mask], spectra[b][mask], axis[mask], regions=())
+        groups.setdefault(row["Comparison"], []).append([
+            m["r"] * 100, m["nrmse"], m["sam"], m["mean_difference"],
+        ])
+    summary, ratio, message = range_cross_summary(
+        axis, dict(reversed(spectra.items())), instruments, bounds,
+        exclude_co2=batch.exclude_co2, unit=spectral_qc.cross_unit(method),
+    )
+    assert message is None
+    comparisons = ["Cross-instrument", "Bruker replicate", "PerkinElmer replicate"]
+    assert summary["Comparison"].tolist() == comparisons
+    assert summary["Pairs"].tolist() == [6, 3, 1]
+    assert summary.columns[-1] == "Median mean difference (preprocessed units)"
+    np.testing.assert_allclose(
+        summary.iloc[:, 2:].to_numpy(), [np.median(groups[kind], axis=0) for kind in comparisons],
+        atol=1e-10,
+    )
+    replicate = groups["Bruker replicate"] + groups["PerkinElmer replicate"]
+    assert ratio == pytest.approx(
+        np.median(np.array(groups["Cross-instrument"])[:, 1]) / np.median(np.array(replicate)[:, 1])
+    )
+
+
 def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
+    import json
     from pathlib import Path
 
     from pe_sp_fixture import write_pe_sp
@@ -319,6 +367,108 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     assert toggle.value is True
     toggle.set_value(False).run()
     assert not app.exception
+
+    def plotted_axes():
+        charts = app.get("plotly_chart")
+        assert len(charts) == 4
+        assert not app.get("arrow_vega_lite_chart") and not app.get("vega_lite_chart")
+        axes = {}
+        for chart in charts:
+            assert chart.proto.theme == "streamlit"
+            config = json.loads(chart.proto.config)
+            assert config["scrollZoom"] and config["displayModeBar"]
+            assert config["doubleClick"] == "reset+autosize"
+            spec = json.loads(chart.proto.spec)
+            if spec["data"][0]["type"] == "bar":
+                continue
+            layout = spec["layout"]
+            assert layout["xaxis"]["matches"] == "x2"
+            for annotation, xaxis in zip(layout["annotations"], ("x", "x2"), strict=True):
+                axes[annotation["text"]] = pd.Series([
+                    x for trace in spec["data"] if trace["xaxis"] == xaxis for x in trace["x"]
+                ])
+        assert len(axes) == 4
+        return axes
+
+    def is_range_stats(frame):
+        return "Median Pearson r (%)" in frame or list(frame.columns[:3]) == [
+            "File A", "File B", "Pearson r (%)",
+        ]
+
+    def check_plots(group, bounds, range_index):
+        assert not app.exception
+        for name, axis in plotted_axes().items():
+            if name in group:
+                assert not axis.empty and axis.between(*bounds).all()
+                assert len(axis) < len(full_axes[name])
+            else:
+                pd.testing.assert_series_equal(axis, full_axes[name])
+        current = [element.value for element in app.dataframe]
+        main = [frame for frame in current if not is_range_stats(frame)]
+        assert len(main) == len(main_tables)
+        for before, after in zip(main_tables, main):
+            pd.testing.assert_frame_equal(before, after)
+        stats = [frame for frame in current if is_range_stats(frame)]
+        assert len(stats) == 2
+        assert not stats[range_index].equals(full_stats[range_index])
+        pd.testing.assert_frame_equal(stats[1 - range_index], full_stats[1 - range_index])
+        low, high = bounds
+        assert any(c.value.startswith(f"Statistics for {low}–{high} cm⁻¹") for c in app.caption)
+
+    app.selectbox(key="_rc6_value_qc_cross_method").set_value("Raw Spectra").run()
+    full_axes = plotted_axes()
+    tables = [element.value for element in app.dataframe]
+    main_tables = [frame for frame in tables if not is_range_stats(frame)]
+    full_stats = [frame for frame in tables if is_range_stats(frame)]
+    elements = list(app.main)
+    chart_positions = [i for i, node in enumerate(elements) if node.type == "plotly_chart"]
+    table_positions = [i for i, node in enumerate(elements)
+                       if node.type == "dataframe" and is_range_stats(node.value)]
+    assert chart_positions[2] < table_positions[0] < chart_positions[3]
+    assert chart_positions[3] < table_positions[1]
+    assert full_stats[0]["Pairs"].tolist() == [6, 3, 1]
+    assert any(m.value.startswith("Cross ÷ replicate NRMSE in this range: ") for m in app.markdown)
+    cross_charts = {name for name in full_axes if name.startswith("NSDA-1")}
+    sample_charts = set(full_axes) - cross_charts
+    assert len(cross_charts) == len(sample_charts) == 2
+    for index, (key, group) in enumerate([
+        ("qc_cross_range", cross_charts), ("qc_preview_range", sample_charts),
+    ]):
+        control = f"_rc6_value_{key}"
+        select = app.selectbox(key=control)
+        assert select.options[0] == "Full range" and select.options[-1] == "Custom"
+        assert any(label.startswith("600–1500 cm⁻¹ — ") for label in select.options)
+        select.set_value((600., 1500.)).run()
+        check_plots(group, (600, 1500), index)
+        app.selectbox(key=control).set_value("Custom").run()
+        slider = app.slider(key=f"{control}_custom")
+        assert slider.step == 1
+        slider.set_range(1700., 1900.).run()
+        check_plots(group, (1700, 1900), index)
+        app.slider(key=f"{control}_custom").set_range(1700., 1704.).run()
+        assert not app.exception
+        message = "Choose a range with at least 10 spectral points to compute statistics."
+        assert message in [w.value for w in app.info]
+        assert sum(is_range_stats(element.value) for element in app.dataframe) == 1
+        app.selectbox(key=control).set_value("Full range").run()
+
+    scans = next(w for w in app.multiselect if w.label == "Show spectra")
+    visible = scans.options[:2]
+    scans.set_value(visible).run()
+    app.selectbox(key="_rc6_value_qc_preview_method").set_value("SNV").run()
+    assert not app.exception
+    stats = [element.value for element in app.dataframe if is_range_stats(element.value)]
+    assert stats[1][["File A", "File B"]].to_numpy().tolist() == [visible]
+    assert "Mean difference (preprocessed units)" in stats[1]
+
+    next(w for w in app.multiselect if w.label == "Show spectra").set_value(visible[:1]).run()
+    assert not app.exception
+    sample = json.loads(app.get("plotly_chart")[-1].proto.spec)
+    assert "xaxis2" not in sample["layout"] and len(sample["data"]) == 1
+    assert any("Pairwise difference needs two selected spectra" in w.value for w in app.info)
+    next(w for w in app.multiselect if w.label == "Show spectra").set_value([]).run()
+    assert not app.exception and len(app.get("plotly_chart")) == 3
+    assert any("No points from the selected spectra" in w.value for w in app.info)
 
 
 def test_ratio_bands_edges_and_help():

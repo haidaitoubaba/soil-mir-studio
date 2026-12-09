@@ -86,7 +86,7 @@ if section == "Input Data":
             expanded=False,
         ):
             st.write(
-                "A possible Soil MIR data layout was detected from "
+                "A possible Soil MIR Studio data layout was detected from "
                 f"**{detected_layout.source}**. "
                 "Nothing is selected automatically."
             )

@@ -323,6 +323,7 @@ def render_workbench() -> None:
             "parent": str(desktop.source.parent),
             "report": desktop.state.get("auto_cleanup"),
         }
+    data["theme"] = st.context.theme.type
     if applied:
         data["currentProjectPaths"] = dict(zip(("spectra", "workbook", "output"), applied))
     data["pathDrafts"] = state.get("cleanup_path_drafts", {})

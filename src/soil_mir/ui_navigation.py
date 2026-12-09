@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import inspect
+from urllib.parse import quote
 
 import streamlit as st
 
@@ -91,6 +92,43 @@ SIDEBAR_SELECTORS = {
 }
 
 
+RUNNING_ICON_SELECTORS = {
+    "icon": '[data-testid="stStatusWidgetRunningIcon"]',
+    "hidden": ('[data-testid="stStatusWidgetRunningManIcon"]',
+               '[data-testid="stStatusWidgetNewYearsIcon"]'),
+}
+# Mid green readable on both the light (#FFFFFF) and dark (#121A17) backgrounds.
+RUNNING_ICON_COLOR = "#3D8A62"
+# One period of a small spectrum-like trace; it starts and ends at the same height so the
+# repeated background scrolls without a jump.
+RUNNING_ICON_PATH = (
+    "M0 14 L3 13 L5 6 L7 12 L10 11 L12 3 L14 12 L17 13 L19 8 L21 13 L24 12 L26 9 L28 14"
+)
+
+
+def running_icon_css():
+    """Show a moving spectrum trace instead of Streamlit's sports icons while the app works."""
+    icon = RUNNING_ICON_SELECTORS["icon"]
+    svg = quote(
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 20'>"
+        f"<path d='{RUNNING_ICON_PATH}' fill='none' stroke='{RUNNING_ICON_COLOR}' "
+        "stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'/></svg>"
+    )
+    # Percent-encoded so no "<" reaches the <style> block, which the HTML sanitizer would strip.
+    return (
+        "<style>"
+        f'{", ".join(RUNNING_ICON_SELECTORS["hidden"])} {{display: none !important;}}'
+        f"{icon} {{display: flex; align-items: center; justify-content: center;}}"
+        f'{icon}::before {{content: ""; display: block; width: 28px; height: 20px; '
+        f'background: url("data:image/svg+xml,{svg}") repeat-x 0 0 / 28px 20px; '
+        "animation: soil-mir-spectrum 1.4s linear infinite;}"
+        "@keyframes soil-mir-spectrum {from {background-position-x: 0;} "
+        "to {background-position-x: -28px;}}"
+        f"@media (prefers-reduced-motion: reduce) {{{icon}::before {{animation: none;}}}}"
+        "</style>"
+    )
+
+
 def compact_css():
     """Narrow the icon-only sidebar and centre its links, toggle and dividers."""
     s = {key: f'{SIDEBAR_SELECTORS["sidebar"]} {value}' for key, value in
@@ -144,6 +182,7 @@ def render_sidebar(home):
     ]
     active = st.navigation([page for _, _, page, _ in pages], position="hidden")
     compact = _sync_compact()
+    st.html(running_icon_css())
     with st.sidebar:
         st.button("", key="sidebar_compact_toggle", type="tertiary", on_click=_toggle_compact,
                   icon=material("left_panel_open" if compact else "left_panel_close"),

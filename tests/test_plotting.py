@@ -10,6 +10,12 @@ from soil_mir.plotting import (
 )
 
 
+def test_matplotlib_uses_the_agg_backend():
+    import matplotlib
+
+    assert matplotlib.get_backend().lower() == "agg"
+
+
 @pytest.mark.parametrize("name, window, trial", [("SNV", None, 1), ("1st Derivative", 9, 2)])
 def test_selected_rank_curve_handles_windowed_and_unfiltered_winners(name, window, trial):
     data = pd.DataFrame([

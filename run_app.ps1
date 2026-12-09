@@ -14,7 +14,7 @@ function Test-PythonVersion {
         [string[]]$PrefixArgs = @()
     )
 
-    & $Executable @PrefixArgs -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" *> $null
+    & $Executable @PrefixArgs -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)" *> $null
     return $LASTEXITCODE -eq 0
 }
 
@@ -42,7 +42,7 @@ if (-not $PythonExecutable -and (Get-Command python -ErrorAction SilentlyContinu
 }
 
 if (-not $PythonExecutable) {
-    Write-Host "Python 3.10 or newer was not found."
+    Write-Host "Python 3.11 or newer was not found."
     Write-Host "Install a supported Python version, then run this launcher again."
     Read-Host "Press Enter to close"
     exit 1
@@ -53,7 +53,7 @@ $ExitCode = $LASTEXITCODE
 
 if ($ExitCode -ne 0) {
     Write-Host ""
-    Write-Host "Soil MIR could not start. Exit code: $ExitCode"
+    Write-Host "Soil MIR Studio could not start. Exit code: $ExitCode"
     Write-Host "You can copy this window output when reporting the problem."
     Read-Host "Press Enter to close"
 }

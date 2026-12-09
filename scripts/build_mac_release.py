@@ -61,7 +61,7 @@ This {release_kind} is the local-first Python distribution, not a signed standal
 Requirements
 ------------
 - macOS
-- Python 3.10 or newer
+- Python 3.11 or newer
 - Internet access on first launch so Python dependencies can be installed
 
 Start

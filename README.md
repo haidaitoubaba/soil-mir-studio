@@ -3,6 +3,9 @@
 A local-first Streamlit app for soil MIR data import, spectral QC, PLSR calibration and validation,
 model export, and prediction.
 
+Choose **System**, **Light**, or **Dark** under **⋮ → Settings → Theme**.
+The app follows your system appearance by default, including the Cleanup workbench.
+
 ## Spectra sources and replicate QC
 
 Choose a local folder containing Bruker OPUS files, CSV spectra, PerkinElmer `.sp` files, or a
@@ -63,9 +66,11 @@ SAM and regional RMSE (edge regions cut to the shared range, as the column name 
 every Bruker × PerkinElmer pair, next to each instrument's replicate
 differences and their ratio. Diagnostics also plots all scans of a chosen sample from both
 instruments together and the Bruker mean minus the PerkinElmer mean. Both charts offer the
-same **Display preprocessing** options as the other spectra plots. The report adds the mean
-difference by region for every sample. All of these use the wavenumber range the two
-instruments share. The ratio is grouped into Consistent (≤ 1.5), Systematic offset (1.5–3)
+same **Display preprocessing** options as the other spectra plots and start on the
+wavenumber range the two instruments share. For either the cross-instrument or sample plots,
+choose a QC region or a custom **Wavenumber range**. Scroll to zoom, drag to pan, and
+double-click to reset. The report adds the mean difference by region for every sample.
+The ratio is grouped into Consistent (≤ 1.5), Systematic offset (1.5–3)
 and Large difference (> 3) bands, coloured in the tables; these bands are app rules of thumb. A **How to read these metrics** panel in Diagnostics, column
 tooltips and the report sheet How to read explain every value and the thresholds in use.
 These values are for comparison only; they never change pass/fail results or the scans a decision
@@ -193,7 +198,7 @@ closed.
 ## Cross-platform launchers
 
 The environment/bootstrap logic now lives in `scripts/launch_app.py` and is shared across platforms.
-It verifies Python 3.10+, creates or repairs a project-local `.venv`, reports first-run dependency
+It verifies Python 3.11+, creates or repairs a project-local `.venv`, reports first-run dependency
 installation progress, installs/updates dependencies when `pyproject.toml` changes, and starts
 Streamlit.
 
@@ -241,7 +246,7 @@ The [latest GitHub release](https://github.com/haidaitoubaba/soil-mir-studio/rel
 - macOS: extract the `-mac.tar.gz` archive and open `run_app.command`.
 - Windows: extract the `-windows.zip` archive and open `run_app.bat`.
 
-Both remain local-first Python distributions that require Python 3.10+ and
+Both remain local-first Python distributions that require Python 3.11+ and
 first-launch internet access. The macOS archive is not a signed/notarized `.app`;
 the Windows archive is not a native installer. Representative Windows and macOS
 manual acceptance checks are described in `WINDOWS_RELEASE_CHECKLIST.md` and

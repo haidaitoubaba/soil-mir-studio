@@ -154,7 +154,7 @@ def _export_validation_plots(
                 "Validation predicted"
             ),
         )
-        pdf.savefig(fig)
+        pdf.savefig(fig, facecolor="white")
         plt.close(fig)
 
         fig = residual_figure(
@@ -167,7 +167,7 @@ def _export_validation_plots(
                 "Validation predicted"
             ),
         )
-        pdf.savefig(fig)
+        pdf.savefig(fig, facecolor="white")
         plt.close(fig)
 
         fig = residual_distribution_figure(
@@ -176,7 +176,7 @@ def _export_validation_plots(
                 f"{title} — residual distribution"
             ),
         )
-        pdf.savefig(fig)
+        pdf.savefig(fig, facecolor="white")
         plt.close(fig)
 
 

@@ -17,7 +17,7 @@ printf "Platform: macOS\n\n"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
   printf "Python 3 was not found.\n"
-  printf "Install Python 3.10 or newer, then reopen run_app.command.\n"
+  printf "Install Python 3.11 or newer, then reopen run_app.command.\n"
   pause_before_close
   exit 1
 fi

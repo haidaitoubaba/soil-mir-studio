@@ -21,7 +21,7 @@ def pca_figures(properties, folder):
             excluded = np.array([row["status"] == "Excluded" for row in rows])
             y = min(1, scores.shape[1] - 1)
             variances = prop["variance"]
-            fig = Figure(figsize=(16, 4.5), layout="constrained")
+            fig = Figure(figsize=(16, 4.5), layout="constrained", facecolor="white")
             scatter, variance, histogram = fig.subplots(1, 3)
             for mask, label, color in [
                 (~excluded, "Retained", "#237a95"),
@@ -38,11 +38,11 @@ def pca_figures(properties, folder):
             histogram.hist(list(samples.values()), bins=20, color="#237a95")
             histogram.set(xlabel="Reference value (original units)", ylabel="Samples")
             fig.suptitle(f"{name} — PCA fit {prop['round']}")
-            pdf.savefig(fig)
+            pdf.savefig(fig, facecolor="white")
             filename = re.sub(r"[^\w. -]+", "_", name).strip(". ")
             if filename != name or not filename:
                 filename = f"property_{index}_{filename}"
-            fig.savefig(folder / f"{filename}_overview.png", dpi=180)
+            fig.savefig(folder / f"{filename}_overview.png", dpi=180, facecolor="white")
 
 
 def calibration_label(measured, fitted):
@@ -86,7 +86,7 @@ def calibration_figures(state, folder):
                 ):
                     measured = np.array([row[measured_key] for row in rows])
                     fitted = np.array([row[prediction_key] for row in rows])
-                    fig = Figure(figsize=(8, 6), layout="constrained")
+                    fig = Figure(figsize=(8, 6), layout="constrained", facecolor="white")
                     ax = fig.subplots()
                     lo = min(measured.min(), fitted.min())
                     hi = max(measured.max(), fitted.max())
@@ -116,8 +116,9 @@ def calibration_figures(state, folder):
                             f"{first['Preprocessing']}"
                         ),
                     )
-                    pdf.savefig(fig)
-                    fig.savefig(folder / f"property_{index}_{half}_{scale}.png", dpi=160)
+                    pdf.savefig(fig, facecolor="white")
+                    fig.savefig(folder / f"property_{index}_{half}_{scale}.png", dpi=160,
+                                facecolor="white")
 
 
 def write_figures(state, properties, folder):
