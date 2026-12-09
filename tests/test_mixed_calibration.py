@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from pe_sp_fixture import write_pe_sp
@@ -16,6 +17,7 @@ from soil_mir.services.qc_manifest import (
     batch_settings, build_manifest, check_retained_counts, export_decision_spectra,
     criteria_dict, filter_reference, fingerprints, input_settings, manifest_id,
     review_selection, scan_instrument, validate_manifest,
+    CSV_TABLE, SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS,
 )
 
 INSTRUMENTS = ["Bruker", "PerkinElmer"]
@@ -244,3 +246,71 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
         reviewed = pd.read_csv(path.with_name("Reviewed_Spectra.csv"))
         assert reviewed["File Name"].tolist() == chosen
         assert reviewed["Sample"].tolist() == [name.split("_")[0] for name in chosen]
+
+
+@pytest.mark.parametrize("orientation", [SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS])
+def test_csv_tables_hold_raw_absorbance_one_file_per_setting(tmp_path, monkeypatch, orientation):
+    raw = _mixed()
+    values, axis = raw["NSDA-2_3_B3.0"]
+    raw["NSDA-2_4_B4.0"] = (values * 1.01, axis + .011)  # A drifted Bruker grid.
+    source = tmp_path / "spectra"
+    _write_spectra(source, raw, monkeypatch)
+    values, axis = raw["NSDA-1_1.sp"]
+    pd.DataFrame({"spectrum_id": "scan-1", "sample_id": "NSDA-1", "source_replicate": 1,
+                  "wavenumber_cm_1": axis, "absorbance": values}).to_csv(
+        source / "matrix.csv", index=False,
+    )
+    before = {path.name: path.read_bytes() for path in source.iterdir()}
+    batch = spectral_qc.prepare_batch(source, cache_root=tmp_path / "qc_cache", expected=None)
+    criteria = Criteria()
+    tables = spectral_qc.evaluate_batch(batch, criteria)
+    names = list(tables["File QC"]["File Name"])
+    decisions = {name: {"decision": "Keep" if index % 3 else "Exclude", "reason": "test"}
+                 for index, name in enumerate(names)}
+    for name in ("NSDA-2_4_B4.0", "NSDA-2_2_B2.0"):  # One scan on each Bruker grid.
+        decisions[name]["decision"] = "Keep"
+    kept = [name for name in names if decisions[name]["decision"] == "Keep"]
+    target, count = export_decision_spectra(
+        batch, tables, decisions, ["Keep"], tmp_path / "export", criteria,
+        CSV_TABLE, orientation,
+    )
+    assert count == len(kept)
+    assert {path.name for path in target.glob("Spectra_*.csv")} == {
+        "Spectra_Bruker.csv", "Spectra_PerkinElmer.csv", "Spectra_CSV.csv"}
+    assert not any(path.is_dir() for path in target.iterdir())
+    exported = pd.read_csv(target / "Exported_Spectra.csv").set_index("File Name")
+    assert sorted(exported.index) == sorted(kept)
+    assert exported.loc[exported["Interpolated"] == "Yes"].index.tolist() == ["NSDA-2_4_B4.0"]
+    identities = {scan.filename: scan for scans in batch.groups.values() for scan in scans}
+    for file in target.glob("Spectra_*.csv"):
+        if orientation == WAVENUMBERS_AS_ROWS:
+            frame = pd.read_csv(file, header=None, index_col=0, encoding="utf-8-sig").T
+            frame = frame.set_index("File Name")
+            spectra = frame.iloc[:, 4:].astype(float)
+        else:
+            frame = pd.read_csv(file, encoding="utf-8-sig").set_index("File Name")
+            spectra = frame.iloc[:, 4:]
+        assert list(frame.columns[:4]) == ["Sample ID", "Replicate ID", "Setting", "Decision"]
+        assert frame["Decision"].eq("Keep").all()
+        grid = spectra.columns.astype(float).to_numpy()
+        assert (np.diff(grid) < 0).all()
+        for name, row in spectra.iterrows():
+            assert exported.loc[name, "Relative path"] == file.name
+            assert frame.loc[name, "Sample ID"] == identities[name].sample
+            values, axis = batch.raw[name]
+            order = np.argsort(axis)[::-1]
+            values, axis = np.asarray(values)[order], np.asarray(axis)[order]
+            if exported.loc[name, "Interpolated"] == "No":
+                np.testing.assert_allclose(grid, axis, rtol=1e-9)
+                np.testing.assert_array_equal(row.to_numpy(float), values)
+            else:  # Linear interpolation onto the shared grid; empty outside its range.
+                shared = np.sort(batch.raw["NSDA-2_2_B2.0"][1])[::-1]  # Unrounded labels.
+                expected = np.interp(shared[::-1], axis[::-1], values[::-1],
+                                     left=np.nan, right=np.nan)[::-1]
+                np.testing.assert_allclose(row.to_numpy(float), expected, rtol=1e-12)
+                outside = (shared > axis.max()) | (shared < axis.min())
+                assert outside.any()
+                np.testing.assert_array_equal(np.isnan(row.to_numpy(float)), outside)
+    settings = json.loads((target / "Export_Settings.json").read_text())
+    assert settings["file_format"] == CSV_TABLE and settings["orientation"] == orientation
+    assert {path.name: path.read_bytes() for path in source.iterdir()} == before

@@ -47,7 +47,8 @@ from soil_mir.services.metric_guide import (
     ratio_band,
 )
 from soil_mir.services.qc_manifest import (
-    DECISION_ORDER, apply_review_edits, batch_settings, build_manifest, group_setting,
+    CSV_TABLE, DECISION_ORDER, ORIGINAL_FILES, SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS,
+    apply_review_edits, batch_settings, build_manifest, group_setting,
     decision_export_rows, detect_expected, export_decision_spectra, read_mapping,
     resolve_expected, resolve_groups, review_history_push, review_history_undo, tag_candidates,
     review_matches_criteria, review_matches_inputs, review_selection, save_manifest,
@@ -1600,8 +1601,8 @@ elif section == "Export":
             st.error(str(exc))
     st.markdown("**Export spectra by review decision**")
     st.caption(
-        "Copy original single-scan files or export selected table scans as two-column CSV. "
-        "This uses saved decisions, not unconfirmed recommendations. Apply recommended "
+        "Copy the original files, or save the raw absorbance of the selected scans as CSV "
+        "tables. This uses saved decisions, not unconfirmed recommendations. Apply recommended "
         "decisions first if you want to export those files as Keep. Pending files are "
         "not approved for calibration. This export does not freeze a calibration manifest."
     )
@@ -1610,6 +1611,21 @@ elif section == "Export":
         options=["Keep", "Exclude", "Rescan required", "Pending review"],
         default=["Keep"],
     )
+    file_format = remember_widget(st, "radio", "File format", key="qc_export_format",
+                                  options=[ORIGINAL_FILES, CSV_TABLE], horizontal=True)
+    orientation = SCANS_AS_ROWS
+    if file_format == CSV_TABLE:
+        orientation = remember_widget(st, "radio", "Orientation", key="qc_export_orientation",
+                                      options=[SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS],
+                                      horizontal=True)
+        st.caption(
+            "One CSV for each setting, with raw absorbance from high to low wavenumber. Columns "
+            "use the wavenumbers most scans of that setting were measured at; a scan measured "
+            "at slightly different wavenumbers is linearly interpolated onto them, and is "
+            "marked in Exported_Spectra.csv. Sample ID, File Name, Replicate ID, "
+            "Setting and Decision appear in the first 5 columns (one row per scan) or the top "
+            "5 rows (one row per wavenumber)."
+        )
     destination_col, browse_col, reset_col = st.columns([5, 1, 2], vertical_alignment="bottom")
     selected = browse_button(browse_col, key="qc_browse_export", kind="directory",
                              prompt="Choose a parent folder for this export")
@@ -1625,12 +1641,14 @@ elif section == "Export":
             tables["File QC"], st.session_state.qc_reviews, export_choices
         ) if export_choices else []
         count = len(export_rows)
-        st.write(f"{count} {'spectrum' if count == 1 else 'spectra'} selected for copying.")
+        st.write(f"{count} {'spectrum' if count == 1 else 'spectra'} selected for "
+                 f"{'copying' if file_format == ORIGINAL_FILES else 'the CSV tables'}.")
         if st.button("Export selected spectra", disabled=not export_rows or not export_parent):
             try:
                 target, count = export_decision_spectra(
                     data, tables, st.session_state.qc_reviews, export_choices,
                     Path(export_parent).expanduser() / f"QC_Spectra_{timestamp}", criteria,
+                    file_format, orientation,
                 )
                 st.session_state.qc_export_folder = str(target)
                 reset_remembered("qc_export_parent", "")

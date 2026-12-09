@@ -203,8 +203,13 @@ alongside the selected spectra directory and follows it when you choose another 
 Enter or browse for another report directory to keep it fixed; **Use suggested folder** goes back
 to following the spectra folder. In
 **Export spectra by review decision**, enter or browse for a separate export folder, or click
-**Use QC output directory**. After a successful export to a timestamped folder, the export field
-is cleared. Select frozen QC selections in **Run → Preflight**.
+**Use QC output directory**. **File format** copies the original files, or writes **CSV table**
+files: one per setting with the raw absorbance of the selected scans from high to low
+wavenumber, either one row per scan or one row per wavenumber, with Sample ID, File Name,
+Replicate ID, Setting and Decision. The columns are the wavenumbers most scans of that setting
+were measured at; a scan measured at slightly different wavenumbers is linearly interpolated onto
+them (empty where it was not measured) and marked in `Exported_Spectra.csv`. After a successful export to a timestamped
+folder, the export field is cleared. Select frozen QC selections in **Run → Preflight**.
 
 Outer validation splits can run in parallel using the legacy-compatible default of four shared-memory
 workers while numerical libraries inside each worker are limited to one thread. This avoids nested
