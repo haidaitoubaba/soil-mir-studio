@@ -271,3 +271,33 @@ def histogram_chart(values: pd.Series, metric: str) -> go.Figure:
     fig.update_layout(dragmode="zoom", hovermode="x unified", xaxis_title=metric,
                       yaxis=dict(title_text="Samples", dtick=1 if counts.max() < 10 else None))
     return fig
+
+
+def method_samples_figure(
+    samples: pd.DataFrame, metric: str, highlight: str | None, replicate_r: str,
+) -> go.Figure:
+    """One point per sample for each preprocessing method; the chosen sample as a line."""
+    shown = samples.dropna(subset=[metric])
+    methods = list(dict.fromkeys(samples["Preprocessing"]))
+    fig = go.Figure(go.Box(
+        x=shown["Preprocessing"], y=shown[metric], boxpoints="all", jitter=.4, pointpos=0,
+        name="All samples", marker=dict(size=5, opacity=.6, color="rgba(140, 140, 140, 0.9)"),
+        line=dict(width=1, color="rgba(140, 140, 140, 0.9)"), fillcolor="rgba(140, 140, 140, 0.15)",
+        customdata=list(zip(shown["Sample ID"], shown[replicate_r])),
+        hovertemplate="%{customdata[0]}<br>%{x}: %{y:.4g}"
+                      "<br>Replicate r: %{customdata[1]:.1f}%<extra></extra>",
+    ))
+    if highlight is not None:
+        own = samples.loc[samples["Sample ID"] == highlight]
+        fig.add_trace(go.Scatter(
+            x=own["Preprocessing"], y=own[metric], mode="lines+markers", name=highlight,
+            line=dict(width=2.5), marker=dict(size=9),
+            customdata=own[replicate_r],
+            hovertemplate=f"{highlight}<br>%{{x}}: %{{y:.4g}}"
+                          "<br>Replicate r: %{customdata:.1f}%<extra></extra>",
+        ))
+    fig.update_layout(dragmode="zoom", yaxis_title=metric, showlegend=highlight is not None,
+                      xaxis=dict(categoryorder="array", categoryarray=methods),
+                      legend=dict(orientation="h", y=1.02, yanchor="bottom"),
+                      margin=dict(t=40))
+    return fig

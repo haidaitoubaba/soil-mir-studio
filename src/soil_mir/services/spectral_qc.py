@@ -682,47 +682,104 @@ def cross_setting_tables(
     return tables
 
 
-def cross_method_comparison(batch: Batch, window: int = 11, polyorder: int = 2) -> pd.DataFrame:
-    """Compare methods using the median of sample-level metrics within each setting pair."""
-    metrics = [
-        "Median cross-setting NRMSE (%)", "Median replicate NRMSE A (%)",
-        "Median replicate NRMSE B (%)", "Median cross-setting Pearson r (%)",
-        "Median cross-setting SAM (degrees)",
-    ]
+REPLICATE_R_SHORT = "replicate r (%)"
+SAMPLE_METHOD_METRICS = [
+    RATIO_COLUMN, REPLICATE_R_COLUMN, "Median cross-setting NRMSE (%)",
+    "Median replicate NRMSE A (%)", "Median replicate NRMSE B (%)",
+    "Median cross-setting Pearson r (%)", "Median cross-setting SAM (degrees)",
+]
+
+
+def cross_method_samples(batch: Batch, window: int = 11, polyorder: int = 2) -> pd.DataFrame:
+    """One row per setting pair, preprocessing method and sample, in display order."""
     rows = defaultdict(list)
     for method in DISPLAY_METHODS:
+        sg = method not in NO_SG_METHODS
         for pair, qc, summary, _ in _pair_results(batch, method, window, polyorder):
-            frame = pd.DataFrame(summary)
-            errors = frame.loc[frame["Aligned minimum"].notna(), "Reason"]
-            status = ""
-            if method != "Raw Spectra" and not errors.empty and errors.ne("").all():
-                status = "; ".join(errors.unique())
             replicate = pd.DataFrame(qc)
             replicate = replicate.loc[replicate["Comparison"] != "Cross-setting"].dropna(
                 subset=["Pearson r (%)"]
             )
             replicate_r = replicate.groupby("Sample ID")["Pearson r (%)"].median()
-            ratios = frame[RATIO_COLUMN].dropna()
-            medians = {}
-            for column in metrics:
-                values = frame[column].dropna()
-                medians[column] = values.median() if not values.empty else None
-            rows[pair].append({
-                "Setting A": pair[0], "Setting B": pair[1], "Preprocessing": method,
-                MEDIAN_RATIO_COLUMN: ratios.median() if len(ratios) else None,
-                REPLICATE_R_COLUMN: replicate_r.median() if len(replicate_r) else None,
-                **medians,
-                "SG window": window if method not in NO_SG_METHODS else None,
-                "SG polynomial order": polyorder if method not in NO_SG_METHODS else None,
-                "Samples": len(ratios),
-                "Cross-setting pairs": int(frame["Cross-setting pairs"].sum()), "Status": status,
-            })
-    columns = ["Setting A", "Setting B", "Preprocessing", MEDIAN_RATIO_COLUMN,
-               REPLICATE_R_COLUMN, *metrics, "SG window", "SG polynomial order",
-               "Samples", "Cross-setting pairs", "Status"]
+            for row in summary:
+                rows[pair].append({
+                    "Setting A": pair[0], "Setting B": pair[1], "Sample ID": row["Sample ID"],
+                    "Preprocessing": method,
+                    **{column: row[column] for column in (RATIO_COLUMN, BAND_COLUMN,
+                                                          "Replicate basis")},
+                    REPLICATE_R_COLUMN: replicate_r.get(row["Sample ID"]),
+                    **{column: row[column] for column in SAMPLE_METHOD_METRICS[2:]},
+                    "SG window": window if sg else None,
+                    "SG polynomial order": polyorder if sg else None,
+                    "Cross-setting pairs": row["Cross-setting pairs"],
+                    "Aligned minimum": row["Aligned minimum"],
+                    "Aligned maximum": row["Aligned maximum"], "Reason": row["Reason"] or "",
+                })
+    columns = ["Setting A", "Setting B", "Sample ID", "Preprocessing", RATIO_COLUMN,
+               BAND_COLUMN, "Replicate basis", *SAMPLE_METHOD_METRICS[1:], "SG window",
+               "SG polynomial order", "Cross-setting pairs", "Aligned minimum",
+               "Aligned maximum", "Reason"]
     return pd.DataFrame([row for group in rows.values() for row in group], columns=columns).astype(
         {"SG window": "Int64", "SG polynomial order": "Int64"}
     )
+
+
+def cross_method_comparison(samples: pd.DataFrame) -> pd.DataFrame:
+    """Median of the sample-level metrics of cross_method_samples() per pair and method."""
+    metrics = [
+        "Median cross-setting NRMSE (%)", "Median replicate NRMSE A (%)",
+        "Median replicate NRMSE B (%)", "Median cross-setting Pearson r (%)",
+        "Median cross-setting SAM (degrees)",
+    ]
+    rows = []
+    keys = ["Setting A", "Setting B", "Preprocessing"]
+    for (a, b, method), frame in samples.groupby(keys, sort=False):
+        errors = frame.loc[frame["Aligned minimum"].notna(), "Reason"]
+        status = ""
+        if method != "Raw Spectra" and not errors.empty and errors.ne("").all():
+            status = "; ".join(errors.unique())
+        ratios = frame[RATIO_COLUMN].dropna()
+        replicate_r = frame[REPLICATE_R_COLUMN].dropna()
+        medians = {}
+        for column in metrics:
+            values = frame[column].dropna()
+            medians[column] = values.median() if not values.empty else None
+        first = frame.iloc[0]
+        rows.append({
+            "Setting A": a, "Setting B": b, "Preprocessing": method,
+            MEDIAN_RATIO_COLUMN: ratios.median() if len(ratios) else None,
+            REPLICATE_R_COLUMN: replicate_r.median() if len(replicate_r) else None,
+            **medians,
+            "SG window": first["SG window"], "SG polynomial order": first["SG polynomial order"],
+            "Samples": len(ratios),
+            "Cross-setting pairs": int(frame["Cross-setting pairs"].sum()), "Status": status,
+        })
+    columns = [*keys, MEDIAN_RATIO_COLUMN, REPLICATE_R_COLUMN, *metrics, "SG window",
+               "SG polynomial order", "Samples", "Cross-setting pairs", "Status"]
+    return pd.DataFrame(rows, columns=columns).astype(
+        {"SG window": "Int64", "SG polynomial order": "Int64"}
+    )
+
+
+def sample_method_matrix(samples: pd.DataFrame, metric: str) -> pd.DataFrame:
+    """Samples × methods for one metric of a single setting pair, with a Median row.
+
+    The cross ÷ replicate ratio is paired with each method's replicate Pearson r, because a
+    low ratio only means agreement while repeat scans still agree.
+    """
+    paired = metric == RATIO_COLUMN
+    values = [metric, REPLICATE_R_COLUMN] if paired else [metric]
+    methods = list(dict.fromkeys(samples["Preprocessing"]))
+    wide = samples.pivot(index="Sample ID", columns="Preprocessing", values=values)
+    wide = wide.reindex(list(dict.fromkeys(samples["Sample ID"]))).astype(float)
+    columns = {}
+    for method in methods:
+        columns[method] = wide[metric, method]
+        if paired:
+            columns[f"{method} {REPLICATE_R_SHORT}"] = wide[REPLICATE_R_COLUMN, method]
+    frame = pd.DataFrame(columns)
+    frame.loc["Median"] = frame.median()
+    return frame.rename_axis("Sample ID").reset_index()
 
 
 def _extreme(metrics, key, function, multiplier=1.):

@@ -84,6 +84,11 @@ mean of setting B for any two settings. Both charts offer the same **Display pre
 as the other spectra plots. For either the cross-setting or sample plots, choose a QC region or a
 custom **Wavenumber range**. Scroll to zoom, drag to pan, and double-click to reset. The report adds
 the mean difference by region for every sample and pair of settings, and a Setting list sheet.
+**Compare all preprocessing methods** shows the sample medians of every preprocessing method and,
+below them, each sample across all methods: a sample × method table for a chosen metric (the
+ratio sits next to that sample's replicate Pearson r), a chart with one point per sample and the
+chosen sample drawn as a line, and a CSV export (**Export sample metrics by method**). The Sample inspector shows the selected sample's
+row for every method, and the report adds the sheet Cross-setting methods by sample.
 The ratio is grouped into Consistent (≤ 1.5), Systematic offset (1.5–3)
 and Large difference (> 3) bands, coloured in the tables; these bands are app rules of thumb. A **How to read these metrics** panel in Diagnostics, column
 tooltips and the report sheet How to read explain every value and the thresholds in use.

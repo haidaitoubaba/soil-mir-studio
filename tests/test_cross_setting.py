@@ -158,7 +158,7 @@ def test_bruker_perkinelmer_results_match_pr1k(batches, method):
 
 def test_method_comparison_has_rows_per_pair(batches):
     two, three = batches
-    comparison = spectral_qc.cross_method_comparison(three)
+    comparison = spectral_qc.cross_method_comparison(spectral_qc.cross_method_samples(three))
     methods = spectral_qc.DISPLAY_METHODS
     keys = comparison[["Setting A", "Setting B", "Preprocessing"]].itertuples(index=False)
     assert [tuple(row) for row in keys] == [(a, b, method) for a, b in PAIRS for method in methods]

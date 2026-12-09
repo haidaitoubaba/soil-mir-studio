@@ -19,8 +19,8 @@ from soil_mir.ui_qc_source import (
 )
 from soil_mir.ui_spectra_charts import (
     PLOTLY_CONFIG, SAMPLE_AVERAGE, ZOOM_CAPTION, WavenumberRange, clip_spectra,
-    cross_setting_figure, histogram_chart, range_cross_summary, range_pair_stats,
-    region_ranges, sample_figure, setting_colors, spectra_frame,
+    cross_setting_figure, histogram_chart, method_samples_figure, range_cross_summary,
+    range_pair_stats, region_ranges, sample_figure, setting_colors, spectra_frame,
 )
 from soil_mir.ui_state import (
     browse_button, remember_widget, request_section, reset_remembered, section_navigation,
@@ -33,17 +33,19 @@ from soil_mir.setting_tags import setting_sort_key
 from soil_mir.preprocessing import NO_SG_METHODS
 from soil_mir.services.local_paths import choose_local_path, open_local_folder
 from soil_mir.services.spectral_qc import (
-    DISPLAY_METHODS, PAIR_COLUMN, cross_method_comparison, cross_setting_pairs,
-    cross_setting_spectra,
+    DISPLAY_METHODS, PAIR_COLUMN, REPLICATE_R_SHORT, SAMPLE_METHOD_METRICS,
+    cross_method_comparison, cross_method_samples, cross_setting_pairs, cross_setting_spectra,
     cross_setting_tables, cross_unit, evaluate_batch, file_inventory, prepare_batch,
-    preview_spectra, recommended_reviews, report_bytes, setting_list, setting_mean_difference,
+    preview_spectra, recommended_reviews, report_bytes, sample_method_matrix, setting_list,
+    setting_mean_difference,
 )
 
 from soil_mir.services.metric_guide import (
-    BAND_COLORS, BAND_COLUMN, RATIO_COLUMN, column_help, guide_markdown,
+    BAND_COLORS, BAND_COLUMN, RATIO_COLUMN, REPLICATE_R_COLUMN, column_help, guide_markdown,
+    ratio_band,
 )
 from soil_mir.services.qc_manifest import (
-    DECISION_ORDER, apply_review_edits, batch_settings, build_manifest,
+    DECISION_ORDER, apply_review_edits, batch_settings, build_manifest, group_setting,
     decision_export_rows, detect_expected, export_decision_spectra, read_mapping,
     resolve_expected, resolve_groups, review_history_push, review_history_undo, tag_candidates,
     review_matches_criteria, review_matches_inputs, review_selection, save_manifest,
@@ -230,12 +232,58 @@ def statistics_tables(data, tables, method, window, poly):
     return cache[key]
 
 
-def comparison_table(data, window, poly, *, compute):
+def method_tables(data, window, poly, *, compute):
+    """(per-sample table, method medians) for every preprocessing method, or (None, None)."""
     cache = st.session_state.setdefault("qc_cross_comparison_cache", {})
     key = (id(data), window, poly)
     if compute and key not in cache:
-        cache[key] = cross_method_comparison(data, window, poly)
-    return cache.get(key)
+        samples = cross_method_samples(data, window, poly)
+        cache[key] = samples, cross_method_comparison(samples)
+    return cache.get(key, (None, None))
+
+
+def show_method_samples(by_sample):
+    """Each sample's metrics under every preprocessing method, one table per setting pair."""
+    st.markdown("**Each sample across preprocessing methods**")
+    if by_sample.empty:
+        return
+    left, right = st.columns(2)
+    metric = remember_widget(left, "selectbox", "Metric", key="qc_method_samples_metric",
+                             options=SAMPLE_METHOD_METRICS)
+    samples = list(dict.fromkeys(by_sample["Sample ID"]))
+    highlight = remember_widget(right, "selectbox", "Sample to highlight on chart",
+                                key="qc_method_samples_sample", options=samples)
+    pairs = by_sample.groupby(["Setting A", "Setting B"], sort=False)
+    for (a, b), frame in pairs:
+        if pairs.ngroups > 1:
+            st.markdown(f"*{pair_label((a, b))}*")
+        matrix = sample_method_matrix(frame, metric)
+        ratios = list(dict.fromkeys(frame["Preprocessing"])) if metric == RATIO_COLUMN else []
+        config = {column: st.column_config.NumberColumn(
+            help=column_help(REPLICATE_R_COLUMN if column.endswith(REPLICATE_R_SHORT)
+                             else metric), format="%.3g")
+                  for column in matrix.columns[1:]}
+        shown = matrix
+        if ratios:
+            def paint(value):
+                fill = BAND_COLORS.get(ratio_band(value) if pd.notna(value) else None)
+                return f"background-color: {fill}" if fill else ""
+            shown = matrix.style.map(paint, subset=ratios)
+        st.dataframe(shown, hide_index=True, column_config=config,
+                     height=min(36 * (len(matrix) + 1) + 3, 600))
+        st.plotly_chart(method_samples_figure(frame, metric, highlight, REPLICATE_R_COLUMN),
+                        theme="streamlit", config=PLOTLY_CONFIG,
+                        key=f"qc_method_samples_{a}_{b}")
+    st.caption(
+        "Each row is one sample; the last row is the median across samples and matches the "
+        "table above. For the cross ÷ replicate ratio, the column next to each method is the "
+        "median Pearson r between that sample's repeat scans after that preprocessing. A low "
+        "ratio only means the settings agree if replicate r stays high."
+    )
+    st.download_button(
+        "Export sample metrics by method", by_sample.to_csv(index=False).encode("utf-8-sig"),
+        file_name="Cross_Setting_Methods_By_Sample.csv", mime="text/csv",
+    )
 
 
 def report_tables(data, tables):
@@ -248,10 +296,12 @@ def report_tables(data, tables):
     settings = pd.DataFrame([{
         "Field": "Cross-setting statistics preprocessing", "Value": setting,
     }])
+    by_sample, methods = method_tables(data, window, poly, compute=True)
     return {
         **tables,
         **statistics_tables(data, tables, method, window, poly),
-        "Cross-setting methods": comparison_table(data, window, poly, compute=True),
+        "Cross-setting methods": methods,
+        "Cross-setting methods by sample": by_sample,
         "Settings": pd.concat([tables["Settings"], settings], ignore_index=True),
     }
 
@@ -1175,7 +1225,7 @@ elif section == "Diagnostics":
                 metric_table(by_pair(cross_tables["Cross-setting QC"]), colour)
             st.subheader("Preprocessing method comparison")
             compare = st.button("Compare all preprocessing methods")
-            methods = comparison_table(data, window, poly, compute=compare)
+            by_sample, methods = method_tables(data, window, poly, compute=compare)
             if methods is not None:
                 methods = by_pair(methods)
                 sg = ["SG window", "SG polynomial order"]
@@ -1191,6 +1241,7 @@ elif section == "Diagnostics":
                     "both differences are mostly noise and the ratio moves toward 1 without the "
                     "settings agreeing better. A wider SG window reduces this noise."
                 )
+                show_method_samples(by_pair(by_sample))
             show_cross_setting_plots(data)
         st.subheader("Sample inspector")
         sample = remember_widget(st, "selectbox", "Sample ID", key="qc_sample",
@@ -1202,6 +1253,21 @@ elif section == "Diagnostics":
         st.write("**USDA-style:**", sample_row["USDA-style status"],
                  "| **All-pairwise Pearson:**", sample_row["All-pairwise Pearson status"])
         display_scores(comparison.loc[comparison["Sample ID"] == sample])
+        if data.cross_setting:
+            _, window, poly = statistics_settings()
+            by_sample, _ = method_tables(data, window, poly, compute=False)
+            if by_sample is not None:
+                # Inspector groups are per setting; cross-setting rows use the physical sample.
+                setting = group_setting(sample)
+                scans = data.groups.get(sample)
+                rows = by_sample.loc[
+                    (by_sample["Sample ID"] == (scans[0].sample if scans else sample))
+                    & ((setting is None) | by_sample["Setting A"].eq(setting)
+                       | by_sample["Setting B"].eq(setting))
+                ]
+                if not rows.empty:
+                    st.markdown("**Cross-setting metrics across preprocessing methods**")
+                    metric_table(rows, colour=True, height=36 * (len(rows) + 1) + 3)
         st.markdown("**Quick Compare scans and reference**")
         sample_scores(tables, sample)
         st.caption("The score status uses the unrounded Quick Compare value. Advanced status "
