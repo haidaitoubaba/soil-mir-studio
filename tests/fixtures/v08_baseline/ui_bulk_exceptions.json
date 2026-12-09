@@ -1,10 +1,1 @@
-[
-  "HTML multi-selection | table-panel | Select spectra | missing Select all",
-  "HTML multi-selection | table-panel | Select spectra | missing Unselect all",
-  "multiselect | _rc6_value_history_method_filter_<hash> | Validation method filter | missing Select all",
-  "multiselect | _rc6_value_history_method_filter_<hash> | Validation method filter | missing Unselect all",
-  "multiselect | _rc6_value_history_property_filter_<hash> | Property filter | missing Select all",
-  "multiselect | _rc6_value_history_property_filter_<hash> | Property filter | missing Unselect all",
-  "multiselect | _rc6_value_history_status_<hash> | Status filter | missing Select all",
-  "multiselect | _rc6_value_history_status_<hash> | Status filter | missing Unselect all"
-]
+[]

@@ -18,10 +18,12 @@ from soil_mir.preprocessing import LEGACY_PREPROCESSING_NAMES
 from soil_mir.reporting import read_run_manifest
 from soil_mir.services.calibration import load_calibration_dataset, preflight_validation_methods
 from soil_mir.services.history import load_run_config, pending_run_keys
+from soil_mir.services.projects import protect_spectra
 from soil_mir.services.qc_manifest import read_manifest
 from soil_mir.services.run_control import start_validation_job
 from soil_mir.ui_modeling_config import apply_configuration, validate_current_configuration
 from soil_mir.ui_modeling_errors import check_results_folder, show_modeling_error
+from soil_mir.ui_projects import known_spectra_folders, project_folder
 from soil_mir.ui_state import clear_run_preflight, request_section
 from soil_mir.ui_tables import show_table
 
@@ -445,7 +447,14 @@ def render_preflight(action):
         reference = reference_path.stat()
         if action:
             source = "results"
-            check_results_folder(Path(state.soil_mir_output_dir).expanduser())
+            output = Path(state.soil_mir_output_dir).expanduser()
+            if project_folder("results"):
+                sources = known_spectra_folders()
+                protect_spectra(output / ".soil_mir_cache", *sources)
+                protect_spectra(output, *sources)
+                if resume_dir:
+                    protect_spectra(resume_dir, *sources)
+            check_results_folder(output)
     except Exception as exc:
         show_modeling_error(exc, "Training inputs could not be checked. Review your paths and try again.",
                             source=source)
@@ -583,6 +592,8 @@ def queue_training(payload, qc, resume_dir):
         st.error("Preflight data are unavailable. Check again before training.")
         return
     try:
+        if project_folder("results"):
+            protect_spectra(resume_dir or payload["output_dir"], *known_spectra_folders())
         job = start_validation_job(
             datasets=datasets,
             properties=payload["properties"],

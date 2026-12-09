@@ -7,6 +7,8 @@ from zipfile import BadZipFile
 import streamlit as st
 
 from soil_mir.services.local_paths import choose_local_path, open_local_folder
+from soil_mir.services.projects import check_output_directory, protect_spectra
+from soil_mir.ui_projects import known_spectra_folders, project_folder, show_output_directory
 from soil_mir.ui_state import open_modeling
 
 from .auto_cleanup import prepare_batch, review_options, run_batch
@@ -47,6 +49,14 @@ def background_executor():
     return ThreadPoolExecutor(max_workers=1)
 
 
+def check_cleanup_output(path, *spectra, file_or_new_folder=False):
+    if project_folder("cleanup") and path and str(path).strip():
+        target = Path(str(path).strip()).expanduser()
+        sources = (*known_spectra_folders(), *spectra)
+        protect_spectra(target, *sources)
+        check_output_directory(target.parent if file_or_new_folder else target, *sources)
+
+
 def import_action(event):
     kind = event["kind"]
     if st.session_state.get("cleanup_auto_job") is not None:
@@ -79,6 +89,7 @@ def import_action(event):
     paths = tuple(event.get(field) for field in ("workbook", "spectra", "output"))
     if kind == "new-inspect":
         st.session_state.pop("cleanup_import_inputs", None)
+        check_cleanup_output(paths[2], paths[1])
         inputs = inspect_inputs(*paths)
         st.session_state.cleanup_import_inputs = (paths, inputs)
         st.session_state.cleanup_import_feedback = {"preview": inputs.preview()}
@@ -87,6 +98,7 @@ def import_action(event):
         checked_paths, inputs = st.session_state.get("cleanup_import_inputs", (None, None))
         if paths != checked_paths:
             raise ValueError("Run Check inputs after changing any path.")
+        check_cleanup_output(paths[2], paths[1])
         updates = SimpleQueue()
         st.session_state.cleanup_import_progress = "Verifying the reference workbook…"
         st.session_state.cleanup_import_poll = 0
@@ -148,6 +160,7 @@ def auto_action(desktop, event):
         return None
     if kind != "auto-start":
         raise ValueError("Unknown automatic cleanup action.")
+    check_cleanup_output(event.get("path"))
     parent, entries = prepare_batch(desktop, event.get("selected"), event.get("path"))
     updates, stop = SimpleQueue(), Event()
     future = background_executor().submit(
@@ -212,7 +225,9 @@ def execute_action(event):
         desktop.select(event.get("name"))
         return None
     if kind == "save-copy":
-        path = desktop.save_as(str(event.get("path", "")))
+        destination = str(event.get("path", ""))
+        check_cleanup_output(destination, file_or_new_folder=True)
+        path = desktop.save_as(destination)
         return f"Saved Cleanup review copy to {path}"
     if kind == "open-export-folder":
         folder = desktop.last_export
@@ -237,8 +252,10 @@ def execute_action(event):
         if not path:
             raise ValueError("Enter the local path first.")
         if kind == "export-cleaned":
+            check_cleanup_output(path)
             return f"Exported cleaned dataset to {export_cleaned(desktop, path)}"
         if kind == "export-review":
+            check_cleanup_output(path, file_or_new_folder=True)
             return f"Exported review Excel to {export_review_only(desktop, path)}"
         matching = source_workbook(desktop.state, path)
         if str(matching) != desktop.state["source"]:
@@ -292,6 +309,10 @@ def render_workbench() -> None:
 
     st.title("Cleanup")
     applied = state.get("rc6_data_applied_paths")
+    project_output = project_folder("cleanup")
+    if project_output:
+        show_output_directory(project_output, "Cleanup project output", *known_spectra_folders(),
+                              allow_missing=False)
     workbench = st.components.v2.component(
         "mir_cleanup_pca",
         html=(UI / "workbench.html").read_text(encoding="utf-8"),
@@ -322,9 +343,17 @@ def render_workbench() -> None:
             "parent": str(desktop.source.parent),
             "report": desktop.state.get("auto_cleanup"),
         }
+        if project_output:
+            folder = Path(project_output)
+            data["projectDialogs"] = {
+                "save-copy": str(folder / desktop.suggested_path.name),
+                "export-cleaned": project_output,
+                "export-review": str(folder / Path(export_overview["reviewPath"]).name),
+            }
     data["theme"] = st.context.theme.type
     if applied:
         data["currentProjectPaths"] = dict(zip(("spectra", "workbook", "output"), applied))
+    data["projectOutput"] = project_output
     data["pathDrafts"] = state.get("cleanup_path_drafts", {})
     data["openRevision"] = st.session_state.get("cleanup_open_revision", 0)
     if navigation := st.session_state.pop("cleanup_review_navigation", None):

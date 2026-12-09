@@ -6,6 +6,7 @@ from copy import deepcopy
 
 import streamlit as st
 from soil_mir.ui_modeling_errors import show_modeling_error
+from soil_mir.ui_projects import known_spectra_folders, project_folder
 from soil_mir.ui_tables import show_table
 
 from soil_mir.ui_state import clear_run_preflight, show_effective_windows
@@ -34,9 +35,11 @@ from soil_mir.services.profiles import (
     delete_profile,
     list_profiles,
     load_profile,
+    profile_directory,
     profile_widget_updates,
     save_profile,
 )
+from soil_mir.services.projects import check_output_directory, protect_spectra
 
 DEFAULTS = {
     "soil_mir_selected_properties": [],
@@ -594,6 +597,9 @@ def render_profiles():
                         use_container_width=True,
                     ):
                         try:
+                            if project_folder("results"):
+                                protect_spectra(profile_directory(output_dir),
+                                                *known_spectra_folders())
                             delete_profile(
                                 output_dir,
                                 pending_delete,
@@ -638,6 +644,9 @@ def render_profiles():
         ):
             try:
                 values = validate_current_configuration()
+                if project_folder("results"):
+                    check_output_directory(profile_directory(output_dir),
+                                           *known_spectra_folders(), allow_missing=True)
                 path = save_profile(
                     output_dir,
                     profile_name,

@@ -16,8 +16,12 @@ from soil_mir.services.profiles import profile_widget_updates
 from soil_mir.services.run_alias import alias_info, run_display_label, set_run_alias
 from soil_mir.ui_archive import archive_input
 from soil_mir.ui_models import render_model_preview, select_catalog_model, use_in_predict
+from soil_mir.ui_projects import (
+    current_results_button, keep_project_path, known_spectra_folders, show_output_directory,
+)
 from soil_mir.ui_state import (
-    open_modeling, remember_widget, request_section, reset_remembered, section_navigation,
+    open_modeling, qc_multiselect, remember_widget, request_section, reset_remembered,
+    section_navigation,
 )
 from soil_mir.methods import (
     format_analysis_key,
@@ -40,20 +44,18 @@ st.caption(
 
 
 section = section_navigation("history")
-project_results = st.session_state.get("soil_mir_output_dir", "")
-if st.button("Use current project results", key="history_use_project_results",
-             disabled=not project_results):
-    reset_remembered("history_root", project_results)
+current_results_button("history_root", "results", button_key="history_use_project_results")
 path_col, browse_col = st.columns([5, 1], vertical_alignment="bottom")
 if browse_col.button("Browse", key="history_root_browse"):
     try:
         chosen = choose_local_path("directory", prompt="Choose Results directory")
         if chosen:
             reset_remembered("history_root", str(chosen))
+            keep_project_path("history_root")
     except Exception as exc:
         st.error(str(exc))
-output_dir = remember_widget(path_col, "text_input", "Results directory",
-                             key="history_root")
+output_dir = remember_widget(path_col, "text_input", "Results directory", key="history_root",
+                             on_change=lambda: keep_project_path("history_root"))
 if section == "Run Library" or not output_dir.strip():
     archive_input()
 if not output_dir.strip():
@@ -61,6 +63,8 @@ if not output_dir.strip():
     st.stop()
 output_dir = str(Path(output_dir).expanduser().resolve())
 st.session_state.rc6_history_root = output_dir
+output_ready = show_output_directory(output_dir, "Run History results", *known_spectra_folders(),
+                                     allow_missing=False)
 history = list_run_history(output_dir)
 if not history:
     st.info("No saved run manifests were found in this directory.")
@@ -76,14 +80,13 @@ if section == "Run Library":
     query = remember_widget(st, "text_input", "Search run name, ID, property or method",
                             key=f"history_query_{root_key}").strip().casefold()
     states = list(dict.fromkeys(item.get("status", "") for item in history))
-    statuses = remember_widget(st, "multiselect", "Status filter",
-                               key=f"history_status_{root_key}", options=states)
+    statuses = qc_multiselect("Status filter", key=f"history_status_{root_key}", options=states)
     properties = sorted({prop for item in history for prop in item.get("properties", [])})
-    props = remember_widget(st, "multiselect", "Property filter",
-                            key=f"history_property_filter_{root_key}", options=properties)
+    props = qc_multiselect("Property filter", key=f"history_property_filter_{root_key}",
+                           options=properties)
     methods = sorted({method for item in history for method in item.get("methods", [])})
-    selected_methods = remember_widget(
-        st, "multiselect", "Validation method filter", key=f"history_method_filter_{root_key}",
+    selected_methods = qc_multiselect(
+        "Validation method filter", key=f"history_method_filter_{root_key}",
         options=methods, format_func=validation_method_label,
     )
     visible = []
@@ -168,7 +171,7 @@ if section == "Run Library":
     name = st.text_input("Custom run name", value=alias, key=f"history_alias_{run_key}",
                          max_chars=100,
                          help="Blank clears the display name; Run ID stays unchanged.")
-    if st.button("Save run name"):
+    if st.button("Save run name", disabled=not output_ready):
         try:
             set_run_alias(output_dir, run_dir, name)
         except (OSError, ValueError) as exc:
@@ -401,7 +404,7 @@ elif section == "Management":
                 "refits, plots, reports, display name and resume information."
             )
             confirm_col, cancel_col = st.columns(2)
-            if confirm_col.button("Delete permanently", type="primary",
+            if confirm_col.button("Delete permanently", type="primary", disabled=not output_ready,
                                   key=f"confirm_delete_history_{run_key}"):
                 try:
                     deleted = delete_saved_run(output_dir, run_dir)
