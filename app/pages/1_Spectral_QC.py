@@ -258,8 +258,10 @@ def show_method_samples(by_sample):
             shown = matrix.style.map(paint, subset=ratios)
         show_table(shown, hide_index=True, column_config=config,
                      height=min(36 * (len(matrix) + 1) + 3, 600))
-        st.plotly_chart(method_samples_figure(frame, metric, highlight, REPLICATE_R_COLUMN),
-                        theme="streamlit", config=PLOTLY_CONFIG,
+        figure = method_samples_figure(
+            frame, metric, highlight, REPLICATE_R_COLUMN, dark=st.context.theme.type == "dark",
+        )
+        st.plotly_chart(figure, theme="streamlit", config=PLOTLY_CONFIG,
                         key=f"qc_method_samples_{a}_{b}")
     st.caption(
         "Each row is one sample; the last row is the median across samples and matches the "
@@ -497,7 +499,8 @@ def show_sample_plots(data, sample, filenames, visible, selected, reference_mode
         show_range_stats(stats, message, bounds, method)
 
 
-SAMPLE_STATUSES = ["Pass", "Review", "Fail", "Incomplete"]
+SAMPLE_STATUS_COLORS = {"Pass": "green", "Review": "orange", "Fail": "red", "Incomplete": "gray"}
+SAMPLE_STATUSES = list(SAMPLE_STATUS_COLORS)
 
 
 def filter_pairs(frame, chosen, all_pairs):
@@ -657,9 +660,8 @@ def sample_scan_picker(data, sample, file_rows, filenames):
     return selected
 
 
-def sample_review(criteria, sample, file_rows, filenames, feedback):
+def sample_review(criteria, file_rows):
     st.markdown("**Review decisions**")
-    st.caption("Scope: scan. Save a decision and reason for each selected scan.")
     comparison_method = criteria.comparison_method
     concise = ["Replicate ID", "File Name", "File Diagnosis"]
     if comparison_method == "USDA-style":
@@ -670,6 +672,11 @@ def sample_review(criteria, sample, file_rows, filenames, feedback):
     concise += ["Recommended decision", "Manual decision", "Decision source",
                 "Recommendation reason"]
     review_editor(file_rows.reindex(columns=concise), "sample", file_rows)
+
+
+def sample_decision_form(criteria, sample, file_rows, filenames, feedback):
+    st.markdown("**Scan decision**")
+    st.caption("Scope: scan. Save a decision and reason for each selected scan.")
     name = remember_widget(st, "selectbox", "Exact file / scan ID", options=filenames,
                            key=f"qc_file_{sample}")
     previous = st.session_state.qc_reviews.get(name, {})
@@ -709,9 +716,9 @@ def sample_workbench(data, criteria, tables, queue_rows, counts):
     summary = tables["Sample QC"]
     file_table = tables["File QC"]
     active = st.session_state.get("rc6_value_qc_status_filter", SAMPLE_STATUSES)
-    for col, status in zip(st.columns(4), SAMPLE_STATUSES):
-        col.button(f"{status} · {counts.get(status, 0)}", key=f"qc_count_{status}",
-                   type="primary" if active == [status] else "secondary",
+    for col, (status, color) in zip(st.columns(4), SAMPLE_STATUS_COLORS.items()):
+        col.button(f":{color}[{status} · {counts.get(status, 0)}]", key=f"qc_count_{status}",
+                   icon=":material/check:" if active == [status] else None,
                    help=f"Show only {status} groups", width="stretch",
                    on_click=reset_remembered, args=("qc_status_filter", [status]))
     feedback = st.session_state.pop("qc_scan_feedback", None)
@@ -753,22 +760,30 @@ def sample_workbench(data, criteria, tables, queue_rows, counts):
                 st.success(feedback)
             return
         sample = remember_widget(picker, "selectbox", "Sample ID", key="qc_sample", options=options)
+        theme = "dark" if st.context.theme.type == "dark" else "light"
+        status_styles = {
+            status: f"color: {value}" for status, color in SAMPLE_STATUS_COLORS.items()
+            if (value := st.get_option(f"theme.{theme}.{color}TextColor"))
+        }
         show_table(
-            queued, hide_index=True, height=min(36 * (len(queued) + 1) + 3, 760), column_order=("Sample ID", "Sample QC"),
+            queued.style.map(status_styles.get, subset=["Sample QC"]),
+            hide_index=True, height=min(36 * (len(queued) + 1) + 3, 400),
+            column_order=("Sample ID", "Sample QC"),
             column_config={
                 "Sample ID": st.column_config.TextColumn(width=165),
                 "Sample QC": st.column_config.TextColumn("QC", width=72),
             },
         )
-    with detail:
         scans = data.groups[sample]
+        filenames = [scan.filename for scan in scans]
+        file_rows = file_table.loc[file_table["Sample ID"] == sample]
+        sample_decision_form(criteria, sample, file_rows, filenames, feedback)
+    with detail:
         physical = scans[0].sample
         setting = group_setting(sample) if sample != physical else None
         st.subheader(f"{sample} · {len(scans)} {'scan' if len(scans) == 1 else 'scans'}")
         st.caption(f"Physical sample: {physical}")
         st.caption(f"Scope: sample × setting · {setting}" if setting else "Scope: physical sample")
-        filenames = [scan.filename for scan in scans]
-        file_rows = file_table.loc[file_table["Sample ID"] == sample]
         sample_row = summary.loc[summary["Sample ID"] == sample].iloc[0]
         actionable = (
             file_rows["Recommended decision"].isin(["Keep", "Rescan required"])
@@ -787,8 +802,7 @@ def sample_workbench(data, criteria, tables, queue_rows, counts):
                       on_click=advance_sample, args=(next_sample,), wrap=True)
         selected = sample_scan_picker(data, sample, file_rows, filenames)
         sample_evidence(data, criteria, tables, sample, sample_row, filenames, selected)
-    # Decisions span the full width so the queue column does not leave a long empty strip.
-    sample_review(criteria, sample, file_rows, filenames, feedback)
+    sample_review(criteria, file_rows)
 
 
 def batch_review(data, criteria, tables):
@@ -1147,8 +1161,9 @@ elif section == "Compare":
             values = summary[metric].dropna()
             if not values.empty:
                 label = metric.replace("USDA ", "USDA-style ")
-                col.plotly_chart(histogram_chart(values, label), theme="streamlit",
-                                 config=PLOTLY_CONFIG, key=f"qc_histogram_{metric}")
+                figure = histogram_chart(values, label, dark=st.context.theme.type == "dark")
+                col.plotly_chart(figure, theme="streamlit", config=PLOTLY_CONFIG,
+                                 key=f"qc_histogram_{metric}")
         if cross_batch.cross_setting:
             st.subheader("Cross-setting comparison")
             st.caption(

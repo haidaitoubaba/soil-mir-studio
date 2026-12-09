@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from openpyxl import load_workbook
 from PIL import Image
+from streamlit import config
 from streamlit.testing.v1 import AppTest
 
 from soil_mir.services.metric_guide import BAND_COLORS, BAND_EXCEL_FILLS
@@ -25,6 +26,39 @@ def _luminance(rgb):
 def _contrast(a, b):
     low, high = sorted((_luminance(a), _luminance(b)))
     return (high + 0.05) / (low + 0.05)
+
+
+@pytest.mark.parametrize(
+    ("mode", "primary", "surface", "sidebar", "panel", "text", "muted", "border", "accent", "statuses"),
+    [
+        ("light", "#28654C", "#F3F6F4", "#EAF0EC", "#FFFFFF", "#20312B", "#52645B",
+         "#D6E2DA", "#28654C", ("#28654C", "#855410", "#A33F37", "#54665E")),
+        ("dark", "#3D785A", "#121A17", "#1C2824", "#17211D", "#E4ECE8", "#A9BDB1",
+         "#33473D", "#9BD2B2", ("#A2D8B4", "#F0C276", "#F2A79C", "#BBCBC2")),
+    ],
+)
+def test_config_uses_supported_design_palette(
+    mode, primary, surface, sidebar, panel, text, muted, border, accent, statuses,
+):
+    themes = tomllib.loads((ROOT / ".streamlit/config.toml").read_text())["theme"]
+    options = config.get_config_options()
+    assert "theme.font" in options
+    assert themes["font"] == '"Avenir Next", "Segoe UI", system-ui, sans-serif'
+    palette = {
+        "primaryColor": primary, "backgroundColor": surface, "secondaryBackgroundColor": sidebar,
+        "textColor": text, "linkColor": accent, "borderColor": border,
+        "dataframeBorderColor": border, "dataframeHeaderBackgroundColor": panel,
+        "dataframeHeaderTextColor": muted,
+    }
+    for name, value in zip(("green", "orange", "red", "gray"), statuses):
+        palette[f"{name}Color"] = value
+        palette[f"{name}TextColor"] = value
+        for background in (surface, sidebar, panel):
+            assert _contrast(_rgb(value), _rgb(background)) >= 4.5
+    assert themes[mode] == {**palette, "sidebar": {"backgroundColor": sidebar}}
+    assert all(f"theme.{mode}.{key}" in options for key in palette)
+    assert f"theme.{mode}.sidebar.backgroundColor" in options
+    assert _contrast(_rgb(accent), _rgb(surface)) >= 4.5
 
 
 @pytest.mark.parametrize("mode", ["light", "dark"])

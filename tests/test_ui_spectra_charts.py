@@ -145,6 +145,13 @@ def test_sample_figure_styles_files_average_and_pairwise_differences(dark, color
     fig = sample_figure(overlay, diff, "Raw Spectra", "AU", ["a", "b"], "b",
                         reference=SAMPLE_AVERAGE, dark=dark)
     assert_paired_axes(fig, "File")
+    panel, grid, ticks = ("#17211D", "#33473D", "#A9BDB1") if dark else (
+        "#FFFFFF", "#D6E2DA", "#52645B",
+    )
+    assert fig.layout.paper_bgcolor == fig.layout.plot_bgcolor == panel
+    for axis in (fig.layout.xaxis, fig.layout.yaxis, fig.layout.xaxis2, fig.layout.yaxis2):
+        assert axis.gridcolor == grid
+        assert axis.tickfont.color == ticks
     assert fig.layout.legend2.title.text == "Difference"
     assert fig.layout.legend2.orientation == "h" and fig.layout.legend2.y < fig.layout.legend.y
     b, a, average, pair = fig.data

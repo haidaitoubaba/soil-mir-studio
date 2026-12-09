@@ -117,7 +117,7 @@ def test_review_actions_preserve_scope_reasons_and_revision(workbench):
     revision = state["qc_review_revision"]
     assert [app.button(key=f"qc_count_{status}").label
             for status in ("Pass", "Review", "Fail", "Incomplete")] == [
-        "Pass · 2", "Review · 0", "Fail · 0", "Incomplete · 0",
+        ":green[Pass · 2]", ":orange[Review · 0]", ":red[Fail · 0]", ":gray[Incomplete · 0]",
     ]
     assert any(c.value == "Scope: physical sample" for c in app.caption)
     assert any(c.value.startswith("Scope: scan.") for c in app.caption)
@@ -188,7 +188,7 @@ def test_count_shortcuts_share_sample_status_filters_and_clear_defaults(workbenc
     assert app.multiselect(key=statuses).value == ["Pass"]
     assert app.selectbox(key=sample).options == ["S1", "S2"]
     app.multiselect(key=statuses).set_value(["Fail"]).run()
-    assert app.button(key="qc_count_Fail").proto.type == "primary"
+    assert app.button(key="qc_count_Fail").proto.icon == ":material/check:"
     assert not any(widget.key == sample for widget in app.selectbox)
     assert any("No sample groups match these filters" in item.value for item in app.info)
 
@@ -210,6 +210,27 @@ def test_count_shortcuts_share_sample_status_filters_and_clear_defaults(workbenc
     assert app.selectbox(key=review).value == "All samples"
     assert app.selectbox(key=sample).options == ["S1", "S2"]
     assert not app.exception and not app.error
+
+
+def test_samples_places_scan_decision_below_queue_and_batch_editor_below_columns(workbench):
+    app = workbench
+    run_qc(app)
+    columns = app.get("column")
+    queue, = [col for col in columns if "Sample queue" in [item.value for item in col.subheader]]
+    evidence, = [col for col in columns if "S1 · 3 scans" in [item.value for item in col.subheader]]
+    queue_table, = queue.dataframe
+    form, = queue.get("form")
+    assert queue.selectbox(key="_rc6_value_qc_file_S1").label == "Exact file / scan ID"
+    assert [radio.label for radio in form.radio] == ["Decision"]
+    assert [field.label for field in form.text_area] == ["Reason (optional)"]
+    assert [item.label for item in form.button] == ["Save review decision"]
+    assert list(queue).index(queue_table) < list(queue).index(form)
+    assert "#28654C" in queue_table.proto.arrow_data.styler.styles
+    assert scan_table(app) in evidence.dataframe and evidence.get("plotly_chart")
+    editor, = [node for node in app.data_editor if node.key.startswith("qc_table_sample_")]
+    assert all(editor not in column.dataframe for column in columns)
+    main = list(app.main)
+    assert main.index(queue) < main.index(evidence) < main.index(editor)
 
 
 def scan_table(app):

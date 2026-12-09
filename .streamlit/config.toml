@@ -1,11 +1,46 @@
+[theme]
+font = '"Avenir Next", "Segoe UI", system-ui, sans-serif'
+
 [theme.light]
 primaryColor = "#28654C"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F3F6F4"
-textColor = "#263238"
+backgroundColor = "#F3F6F4"
+secondaryBackgroundColor = "#EAF0EC"
+textColor = "#20312B"
+linkColor = "#28654C"
+borderColor = "#D6E2DA"
+dataframeBorderColor = "#D6E2DA"
+dataframeHeaderBackgroundColor = "#FFFFFF"
+dataframeHeaderTextColor = "#52645B"
+greenColor = "#28654C"
+greenTextColor = "#28654C"
+orangeColor = "#855410"
+orangeTextColor = "#855410"
+redColor = "#A33F37"
+redTextColor = "#A33F37"
+grayColor = "#54665E"
+grayTextColor = "#54665E"
+
+[theme.light.sidebar]
+backgroundColor = "#EAF0EC"
 
 [theme.dark]
 primaryColor = "#3D785A"
 backgroundColor = "#121A17"
 secondaryBackgroundColor = "#1C2824"
 textColor = "#E4ECE8"
+linkColor = "#9BD2B2"
+borderColor = "#33473D"
+dataframeBorderColor = "#33473D"
+dataframeHeaderBackgroundColor = "#17211D"
+dataframeHeaderTextColor = "#A9BDB1"
+greenColor = "#A2D8B4"
+greenTextColor = "#A2D8B4"
+orangeColor = "#F0C276"
+orangeTextColor = "#F0C276"
+redColor = "#F2A79C"
+redTextColor = "#F2A79C"
+grayColor = "#BBCBC2"
+grayTextColor = "#BBCBC2"
+
+[theme.dark.sidebar]
+backgroundColor = "#1C2824"
