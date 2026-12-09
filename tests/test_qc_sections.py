@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from soil_mir.services import spectral_qc
@@ -88,6 +89,15 @@ def test_qc_output_and_single_export_have_independent_destinations(tmp_path, mon
     assert Path(app.session_state["qc_export_folder"]).parent == custom
     assert app.session_state["rc6_value_qc_output"] == str(custom)
     assert app.session_state["qc_reviews"] == decisions
+    app.radio(key="_rc6_value_qc_export_format").set_value("CSV table").run()
+    app.radio(key="_rc6_value_qc_export_orientation").set_value("One row per wavenumber").run()
+    app.button(key="qc_default_export").click().run()
+    button(app, "Export selected spectra").click().run()
+    assert not app.exception
+    table, = Path(app.session_state["qc_export_folder"]).glob("Spectra_*.csv")
+    frame = pd.read_csv(table, header=None, index_col=0, encoding="utf-8-sig")
+    assert frame.loc["File Name"].tolist() == [name]
+    assert len(frame) == 5 + 341
 
 
 def test_qc_sections_keep_batch_review_and_filter(tmp_path, monkeypatch):

@@ -7,12 +7,14 @@ from soil_mir.io.scan_sources import match_scan_keys, source_hashes
 from soil_mir.io.spectra import source_path
 import hashlib
 import json
+import re
 import shutil
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
+import numpy as np
 import pandas as pd
 
 from soil_mir import __version__
@@ -22,7 +24,8 @@ from soil_mir.qc import (
     group_issues, pattern_has_setting, validate_expected,
 )
 from soil_mir.setting_tags import (
-    BRUKER, CSV_SOURCE, PERKINELMER, detect_tags, setting_label, setting_sort_key, split_setting,
+    BRUKER, CSV_SOURCE, PERKINELMER, SETTING_SEPARATOR, detect_tags, setting_label,
+    setting_sort_key, split_setting,
 )
 
 SCHEMA = 2
@@ -405,8 +408,69 @@ def decision_export_rows(file_table, decisions, choices):
     return rows
 
 
-def export_decision_spectra(batch, tables, decisions, choices, destination, criteria):
-    """Export individual reviewed scans to a new directory."""
+CSV_TABLE = "CSV table"
+ORIGINAL_FILES = "Original files"
+SCANS_AS_ROWS = "One row per scan"
+WAVENUMBERS_AS_ROWS = "One row per wavenumber"
+TABLE_ID_COLUMNS = ("Sample ID", "File Name", "Replicate ID", "Setting", "Decision")
+
+
+def _table_name(setting, part, parts):
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", setting.replace(SETTING_SEPARATOR, "-")).strip("_")
+    return f"Spectra_{stem or 'scans'}" + (f"_{part}" if parts > 1 else "") + ".csv"
+
+
+def _write_spectra_tables(target, rows, batch, identities, group_of, orientation):
+    """Raw absorbance in one CSV per setting and wavenumber grid; no interpolation."""
+    unreadable = [row["File Name"] for row in rows if row["File Name"] not in batch.raw]
+    if unreadable:
+        raise ValueError("Cannot export unreadable spectra as a table: "
+                         + ", ".join(unreadable[:5]) + (" …" if len(unreadable) > 5 else ""))
+    groups = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        name = row["File Name"]
+        values, axis = batch.raw[name]
+        order = np.argsort(axis)[::-1]  # High to low wavenumber, as OPUS shows it.
+        axis, values = np.asarray(axis, float)[order], np.asarray(values, float)[order]
+        scan = identities.get(name)  # Unmatched files have no sample identity.
+        setting = (group_setting(group_of[name]) if scan else None) or setting_label(
+            scan_instrument(name), scan.tag if scan else "")
+        identity = {"Sample ID": scan.sample if scan else row["Sample"], "File Name": name,
+                    "Replicate ID": scan.replicate if scan and scan.replicate > 0 else "",
+                    "Setting": setting, "Decision": row["Decision"]}
+        groups[setting][axis.tobytes()].append((row, identity, axis, values))
+    for setting in sorted(groups, key=setting_sort_key):
+        grids = list(groups[setting].values())
+        for part, scans in enumerate(grids, start=1):
+            path = target / _table_name(setting, part, len(grids))
+            axis = scans[0][2]
+            labels = [format(value, ".10g") for value in axis]
+            if orientation == WAVENUMBERS_AS_ROWS:
+                frame = pd.DataFrame(
+                    {index: values for index, (*_, values) in enumerate(scans)}, index=labels)
+                header = pd.DataFrame([[identity[c] for _, identity, *_ in scans]
+                                       for c in TABLE_ID_COLUMNS], index=TABLE_ID_COLUMNS)
+                frame = pd.concat([header, frame.astype(object)])
+                frame.to_csv(path, header=False, encoding="utf-8-sig", mode="x")
+            else:
+                frame = pd.DataFrame([values for *_, values in scans], columns=labels)
+                identity = pd.DataFrame([identity for _, identity, *_ in scans])
+                pd.concat([identity, frame], axis=1).to_csv(
+                    path, index=False, encoding="utf-8-sig", mode="x")
+            digest = digest_file(path)
+            for row, *_ in scans:
+                row.update({"Relative path": path.name, "SHA-256": digest,
+                            "Wavenumber points": len(axis),
+                            "Highest wavenumber": float(axis[0]),
+                            "Lowest wavenumber": float(axis[-1])})
+
+
+def export_decision_spectra(batch, tables, decisions, choices, destination, criteria,
+                            file_format=ORIGINAL_FILES, orientation=SCANS_AS_ROWS):
+    """Export reviewed scans to a new directory: original files or raw-absorbance CSV tables."""
+    if file_format not in (ORIGINAL_FILES, CSV_TABLE) or orientation not in (
+            SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS):
+        raise ValueError("Unknown export format.")
     rows = decision_export_rows(tables["File QC"], decisions, choices)
     if not rows:
         raise ValueError("No spectra match the selected decisions.")
@@ -440,7 +504,11 @@ def export_decision_spectra(batch, tables, decisions, choices, destination, crit
         matrix_weights = read_scan_weights(source, [row["File Name"] for row in rows
                                                     if "::" in row["File Name"]])
         reserved = {row["File Name"].casefold() for row in rows if "::" not in row["File Name"]}
-        for row in rows:
+        if file_format == CSV_TABLE:
+            for row in rows:
+                row["Source SHA-256"] = hashes[row["File Name"]]
+            _write_spectra_tables(target, rows, batch, identities, group_of, orientation)
+        for row in rows if file_format == ORIGINAL_FILES else ():
             name = row["File Name"]
             folder = target / EXPORT_FOLDERS[row["Decision"]]
             folder.mkdir(exist_ok=True)
@@ -493,6 +561,9 @@ def export_decision_spectra(batch, tables, decisions, choices, destination, crit
                 "created_utc": datetime.now(timezone.utc).isoformat(),
                 "input": input_settings(batch), "criteria": criteria_dict(criteria),
                 "selected_decisions": sorted(set(choices)), "files": len(rows),
+                "file_format": file_format,
+                **({"orientation": orientation, "values": "raw absorbance, native wavenumbers"}
+                   if file_format == CSV_TABLE else {}),
                 "note": "Decision-filtered copy, not a frozen calibration selection.",
             }, stream, ensure_ascii=False, indent=2, allow_nan=False)
     except Exception:
