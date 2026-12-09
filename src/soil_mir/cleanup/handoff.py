@@ -1,4 +1,4 @@
-"""Transfer a verified, current Cleanup export to the Modeling Data page."""
+"""Transfer a verified, current Cleanup export to Modeling."""
 
 from __future__ import annotations
 

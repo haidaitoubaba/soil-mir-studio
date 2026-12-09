@@ -136,6 +136,12 @@ def native_contract(app):
     violations = set()
     for identity, ancestors in lists:
         found = set()
+        if identity[:2] == ("checkbox column", "modeling_property_table_<hash>"):
+            # This shared table has two independent selection columns. Each
+            # column is paired with an explicitly keyed header above the table.
+            header = f"modeling_{identity[2].lower()}_header"
+            found = {button.label for button, parents in buttons
+                     if any(block.key == header for block in parents[1:])}
         for scope in reversed(ancestors[1:]):
             # Only one list may borrow an unqualified pair from this scope.
             if sum(any(block is scope for block in parents) for _, parents in lists) == 1:
@@ -157,6 +163,9 @@ class Contract:
         assert not app.exception, (page, [item.value for item in app.exception])
         assert not app.error, (page, [item.value for item in app.error])
         section = app.session_state["rc6_section_" + page] if page in SECTIONS else "Main"
+        if page == "modeling" and section == "Results":
+            page = "modeling_results"
+            section = app.session_state["rc6_section_modeling_results"]
         inputs, violations = native_contract(app)
         self.sections[f"{page}/{section}"].update(inputs)
         self.violations.update(violations)
@@ -244,48 +253,36 @@ def _modeling(contract, tmp_path, monkeypatch, results):
     monkeypatch.setattr("soil_mir.ui_archive.load_quant2", lambda path: saved)
     monkeypatch.setattr("soil_mir.services.quant2_archive.load_quant2", lambda path: saved)
     save_profile(output, "baseline", {"soil_mir_selected_properties": ["STC"]})
-    app = contract.open("home")
-    app.switch_page(FILES["data"]).run()
-    contract.collect("data", app)
+    app = contract.open("modeling")
     for field, path in (("spectra", spectra), ("reference", reference), ("output", output)):
-        contract.set("data", app, "text_input", f"_rc6_value_soil_mir_{field}_input", str(path))
-    contract.set("data", app, "text_input", "_rc6_value_archive_method_path", str(saved.path))
-    contract.click("data", app, "Build from archive")
-    contract.click("data", app, "Inspect data")
-    contract.set("data", app, "multiselect", "_rc6_value_data_properties", ["STC", "STN"])
-    contract.section("data", app, "Data Acceptance")
-    contract.section("data", app, "Input Data")
+        contract.set("modeling", app, "text_input", f"_rc6_value_soil_mir_{field}_input", str(path))
+    contract.set("modeling", app, "text_input", "_rc6_value_archive_method_path", str(saved.path))
+    contract.click("modeling", app, "Build from archive")
+    contract.click("modeling", app, "Check data")
+    contract.set("modeling", app, "multiselect", "_rc6_value_data_properties", ["STC", "STN"])
+    contract.set("modeling", app, "multiselect", "_rc6_cfg_cfg_selected_properties", ["STC", "STN"])
+    contract.section("modeling", app, "Data")
+    contract.section("modeling", app, "Validation")
+    contract.set("modeling", app, "multiselect", "_rc6_cfg_cfg_validation_methods",
+                 ["kfold", "monte_carlo", "kennard_stone"])
+    contract.set("modeling", app, "selectbox", "_rc6_cfg_cfg_ks_representation", "derivative_snv")
+    contract.section("modeling", app, "Train")
 
-    app.switch_page(FILES["configuration"]).run()
-    contract.collect("configuration", app)
-    contract.set("configuration", app, "multiselect", "_rc6_cfg_cfg_selected_properties",
-                 ["STC", "STN"])
-    for name in SECTIONS["configuration"][1:]:
-        contract.section("configuration", app, name)
-        if name == "Validation":
-            contract.set("configuration", app, "multiselect", "_rc6_cfg_cfg_validation_methods",
-                         ["kfold", "monte_carlo", "kennard_stone"])
-            contract.set("configuration", app, "selectbox", "_rc6_cfg_cfg_ks_representation",
-                         "derivative_snv")
-    contract.click("configuration", app, "Validate and save configuration")
-    app.switch_page(FILES["run"]).run()
-    contract.collect("run", app)
-    for name in SECTIONS["run"][1:]:
-        contract.section("run", app, name)
-
-    legacy_config = contract.open("configuration", {
+    contract.open("modeling", {
+        "rc6_requested_section_modeling": "Train",
         "soil_mir_properties": ["STC"], "soil_mir_sg_polyorder": 3,
     })
-    contract.section("configuration", legacy_config, "Preprocessing")
 
     workbook = Path(results["STC::kfold"]["artifacts"]["workbook"])
     run_dir = workbook.parents[2]
-    app = contract.open("results", {"soil_mir_results": results,
-                                    "soil_mir_last_run_dir": str(run_dir)})
-    for name in SECTIONS["results"][1:]:
-        contract.section("results", app, name)
-        if name == "Model Selection":
-            contract.click("results", app, "Fit and save final model")
+    app = contract.open("modeling", {
+        "rc6_requested_section_modeling": "Results",
+        "soil_mir_results": results, "soil_mir_last_run_dir": str(run_dir),
+    })
+    contract.click("modeling", app, "Fit and save final model")
+    for name in SECTIONS["modeling_results"][1:]:
+        app.button(key=section_key("modeling_results", name)).click().run()
+        contract.collect("modeling", app)
     return run_dir.parent, spectra, reference
 
 
@@ -366,10 +363,21 @@ def test_ui_parameters_survive_relayout(request, observed_contract):
     assert len({item for items in expected.values() for item in items}) == 212
     missing = {}
     for section, items in expected.items():
-        observed = set(actual.get(section, ())) if section.startswith("qc/") else available
+        observed = set(actual.get(section, ())) if section.startswith(("qc/", "modeling/", "modeling_results/")) else available
         if absent := set(items) - observed:
             missing[section] = sorted(absent)
     assert not missing, f"Missing configurable inputs from the v0.7.4 baseline: {missing}"
+    configuration_widgets = {"multiselect | _rc6_cfg_cfg_selected_properties | Properties",
+                             "text_input | (no key) | Profile name",
+                             "selectbox | configuration_profile_selector | Profile"}
+    def config_inputs(sections):
+        return {
+            item for name in ("modeling/Train", "modeling/Validation", "modeling/Properties")
+            for item in sections[name]
+            if " | _rc6_cfg_" in item or item in configuration_widgets
+        }
+
+    assert config_inputs(actual) == config_inputs(expected)
 
 
 def test_multiselect_lists_have_bulk_buttons(request, observed_contract):

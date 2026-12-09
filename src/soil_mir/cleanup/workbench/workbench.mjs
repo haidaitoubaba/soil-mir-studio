@@ -383,7 +383,7 @@ class Workbench {
         overview?.parent, "Export"],
       "use-in-plsr": ["Use in PLSR",
         "Enter the original spectra directory for this Cleanup session.",
-        overview?.handoff?.path, "Continue to Modeling Data"],
+        overview?.handoff?.path, "Continue to Modeling"],
       "export-review": ["Export review Excel",
         "Enter a new .xlsx path for a snapshot of the current review and saved diagnostics.",
         overview?.reviewPath, "Export review"],

@@ -835,8 +835,8 @@ else:
     stale = guard_source(state, current_directory)
     if source_mode(state) == "linked" and (
             not current_directory or not Path(current_directory).is_dir()):
-        invalidate_source(state, "The linked Modeling Data directory is unavailable.")
-        stale = "The linked Modeling Data directory is unavailable."
+        invalidate_source(state, "The linked Modeling spectra folder is unavailable.")
+        stale = "The linked Modeling spectra folder is unavailable."
     if stale:
         st.warning(f"{stale} Previous QC results are not current. Run QC again in Setup.")
         previous = state.get("qc_config")
@@ -1392,7 +1392,7 @@ elif section == "Calibration":
     st.subheader("Optional: use reviewed spectra for calibration")
     st.warning(
         "QC does not change PLSR inputs unless you explicitly freeze and select a manifest "
-        "on the Run page. All pending non-passing files must be resolved."
+        "in Modeling → Data. All pending non-passing files must be resolved."
     )
     st.caption(f"This selection uses {active_method} with threshold {operator} "
                f"{criteria.similarity:g}%. The manifest records the rule and review decisions.")
@@ -1473,4 +1473,4 @@ elif section == "Calibration":
             st.error(str(exc))
     if st.session_state.get("qc_frozen"):
         st.code(st.session_state.qc_frozen)
-        st.caption("Select this manifest explicitly on the Run page.")
+        st.caption("Select this manifest explicitly in Modeling → Data.")

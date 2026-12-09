@@ -4,6 +4,7 @@ import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from test_model_catalog import create_run
+from modeling_app import PAGE, section
 from soil_mir.services.model_catalog import list_model_catalog
 
 
@@ -51,13 +52,14 @@ def test_results_overview_metrics_follow_selected_property(tmp_path):
             "final_settings": {"Preprocessing": "Raw", "Region": "Full", "Rank": 2},
             "unique_validation_samples": 20, "elapsed_seconds": 1.,
         }
-    app = AppTest.from_file(PAGES / "4_Results.py", default_timeout=30)
+    app = AppTest.from_file(PAGE, default_timeout=30)
     app.session_state["soil_mir_results"] = {
         "TC::kfold": result("TC", .8), "TN::kfold": result("TN", .5)
     }
     app.session_state["soil_mir_last_run_dir"] = str(tmp_path)
     app.run()
     assert not app.exception
+    section(app, "Results")
     assert _widget(app.metric, "R²").value == "0.800"
     _widget(app.selectbox, "Soil property").set_value("TN").run()
     assert not app.exception

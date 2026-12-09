@@ -4,15 +4,13 @@ from copy import deepcopy
 import streamlit as st
 
 from soil_mir.services import local_paths
-from soil_mir.ui_navigation import ICONS, section_key, tile_button
+from soil_mir.ui_navigation import ICONS, MODELING_PAGE, section_key, tile_button
 
 
 SECTIONS = {
-    "data": ("Input Data", "Data Overview", "Data Acceptance"),
+    "modeling": ("Data", "Properties", "Validation", "Train", "Results"),
     "qc": ("Setup", "Samples", "Compare", "Export", "Calibration"),
-    "configuration": ("General", "Validation", "Preprocessing", "Advanced", "Profiles"),
-    "run": ("Preflight", "Execution", "Summary"),
-    "results": ("Overview", "Model Selection", "Diagnostics", "Detailed Results", "Export"),
+    "modeling_results": ("Overview", "Diagnostics", "Detailed Results", "Export"),
     "predict": ("Model", "Input Data", "Compatibility", "Prediction", "Results"),
     "history": ("Run Library", "Run Details", "Saved Models", "Management"),
 }
@@ -32,6 +30,13 @@ def request_section(page, section):
     if section not in SECTIONS[page]:
         raise ValueError(f"Unknown section {page}: {section}")
     st.session_state[f"rc6_requested_section_{page}"] = section
+
+
+def open_modeling(section):
+    request_section("modeling", section)
+    if section == "Results":
+        request_section("modeling_results", "Overview")
+    st.switch_page(MODELING_PAGE)
 
 
 def section_navigation(page):
@@ -151,5 +156,6 @@ def qc_multiselect(label, *, key, options, **kwargs):
 
 
 def clear_run_preflight(state):
-    for key in ("table", "datasets", "passed", "signature"):
+    state.pop("modeling_continue_signature", None)
+    for key in ("table", "datasets", "passed", "signature", "review", "notices"):
         state.pop(f"soil_mir_preflight_{key}", None)

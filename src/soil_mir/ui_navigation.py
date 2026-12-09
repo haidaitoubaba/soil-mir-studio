@@ -7,23 +7,30 @@ from urllib.parse import quote
 import streamlit as st
 
 
+MODELING_PAGE = "pages/2_Modeling.py"
+LEGACY_MODELING_PAGES = (
+    "pages/1_Data.py",
+    "pages/2_Configuration.py",
+    "pages/3_Run.py",
+    "pages/4_Results.py",
+)
+
+
 # Material Symbols are shipped by Streamlit, not fetched from an external CDN.
 PAGES = (
     ("home", "Home", None, "home"),
     ("qc", "Spectral QC", "pages/1_Spectral_QC.py", "document_scanner"),
     ("cleanup", "Cleanup", "pages/1_Cleanup.py", "cleaning_services"),
-    ("data", "Modeling Data", "pages/1_Data.py", "database"),
-    ("configuration", "Configuration", "pages/2_Configuration.py", "tune"),
-    ("run", "Run", "pages/3_Run.py", "play_circle"),
-    ("results", "Results", "pages/4_Results.py", "monitoring"),
+    ("modeling", "Modeling", MODELING_PAGE, "database"),
     ("predict", "Predict", "pages/5_Predict.py", "my_location"),
     ("history", "Run History", "pages/6_Run_History.py", "history"),
 )
 
 ICONS = {
     "Input Data": "folder_open",
-    "Data Overview": "dashboard",
-    "Data Acceptance": "verified_user",
+    "Data": "folder_open",
+    "Properties": "table_chart",
+    "Train": "play_arrow",
     "Setup": "settings",
     "Overview": "dashboard",
     "Diagnostics": "monitoring",
@@ -31,15 +38,7 @@ ICONS = {
     "Compare": "compare_arrows",
     "Export": "download",
     "Calibration": "science",
-    "General": "settings",
     "Validation": "verified_user",
-    "Preprocessing": "waves",
-    "Advanced": "tune",
-    "Profiles": "bookmark",
-    "Preflight": "checklist",
-    "Execution": "play_arrow",
-    "Summary": "task",
-    "Model Selection": "my_location",
     "Detailed Results": "table_chart",
     "Model": "layers",
     "Compatibility": "verified_user",
@@ -175,13 +174,14 @@ def _toggle_compact():
 
 
 def render_sidebar(home):
-    """Register the original page paths; render a single native page-link menu."""
+    """Register routes and show a single sidebar link for Modeling."""
     pages = [
         (identifier, title, st.Page(home if path is None else path, title=title,
                                     default=path is None), icon)
         for identifier, title, path, icon in PAGES
     ]
-    active = st.navigation([page for _, _, page, _ in pages], position="hidden")
+    legacy = [st.Page(path) for path in LEGACY_MODELING_PAGES]
+    active = st.navigation([page for _, _, page, _ in pages] + legacy, position="hidden")
     compact = _sync_compact()
     st.html(running_icon_css())
     with st.sidebar:
