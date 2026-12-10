@@ -15,7 +15,9 @@ from soil_mir.services.model_catalog import list_model_catalog
 from soil_mir.services.profiles import profile_widget_updates
 from soil_mir.services.run_alias import alias_info, run_display_label, set_run_alias
 from soil_mir.ui_archive import archive_input
-from soil_mir.ui_models import render_model_preview, select_catalog_model, use_in_predict
+from soil_mir.ui_models import (
+    render_model_preview, render_model_preview_details, select_catalog_model, use_in_predict,
+)
 from soil_mir.ui_projects import (
     current_results_button, keep_project_path, known_spectra_folders, show_output_directory,
 )
@@ -75,20 +77,25 @@ aliases = {}
 for item in history:
     aliases[item["run_id"]] = alias_info(item)
 by_id = {item["run_id"]: item for item in history}
-visible = history
+selected_key = f"history_selected_{root_key}"
+run_id = st.session_state.get(f"rc6_value_{selected_key}", "")
+if run_id and run_id not in by_id:
+    reset_remembered(selected_key, "")
+    run_id = ""
 if section == "Run Library":
     query = remember_widget(st, "text_input", "Search run name, ID, property or method",
                             key=f"history_query_{root_key}").strip().casefold()
-    states = list(dict.fromkeys(item.get("status", "") for item in history))
-    statuses = qc_multiselect("Status filter", key=f"history_status_{root_key}", options=states)
-    properties = sorted({prop for item in history for prop in item.get("properties", [])})
-    props = qc_multiselect("Property filter", key=f"history_property_filter_{root_key}",
-                           options=properties)
-    methods = sorted({method for item in history for method in item.get("methods", [])})
-    selected_methods = qc_multiselect(
-        "Validation method filter", key=f"history_method_filter_{root_key}",
-        options=methods, format_func=validation_method_label,
-    )
+    with st.expander("Filters"):
+        states = list(dict.fromkeys(item.get("status", "") for item in history))
+        statuses = qc_multiselect("Status filter", key=f"history_status_{root_key}", options=states)
+        properties = sorted({prop for item in history for prop in item.get("properties", [])})
+        props = qc_multiselect("Property filter", key=f"history_property_filter_{root_key}",
+                               options=properties)
+        methods = sorted({method for item in history for method in item.get("methods", [])})
+        selected_methods = qc_multiselect(
+            "Validation method filter", key=f"history_method_filter_{root_key}",
+            options=methods, format_func=validation_method_label,
+        )
     visible = []
     for item in history:
         alias = aliases[item["run_id"]][0]
@@ -141,20 +148,29 @@ if section == "Run Library":
             }
         )
 
-    show_table(
-        pd.DataFrame(rows),
-        use_container_width=True,
-        hide_index=True,
+    st.caption(f"{len(visible):,} of {len(history):,} runs match.")
+    if rows:
+        run_ids = [row["Run ID"] for row in rows]
+        # Row positions only apply to this ordered set. Filtering never clears
+        # the shared Run ID just because it is temporarily hidden.
+        table_key = hashlib.sha256(repr((output_dir, run_ids)).encode()).hexdigest()[:16]
+        selected_rows = [run_ids.index(run_id)] if run_id in run_ids else []
+        selection = show_table(
+            pd.DataFrame(rows), use_container_width=True, hide_index=True,
+            key=f"history_run_table_{table_key}", on_select="rerun", selection_mode="single-row",
+            selection_default={"selection": {"rows": selected_rows}},
+        ).selection.rows
+        if selection != selected_rows:
+            run_id = run_ids[selection[0]] if selection else ""
+            reset_remembered(selected_key, run_id)
+else:
+    run_id = remember_widget(
+        st, "selectbox", "Select run", key=selected_key,
+        options=["", *by_id],
+        format_func=lambda value: (
+            run_display_label(value, aliases[value][0]) if value else "Choose a run"
+        ),
     )
-
-options = [""] + [item["run_id"] for item in visible]
-run_id = remember_widget(
-    st, "selectbox", "Select run", key=f"history_selected_{root_key}",
-    options=options,
-    format_func=lambda value: (
-        run_display_label(value, aliases[value][0]) if value else "Choose a run"
-    ),
-)
 if not run_id:
     st.info("Select a run in the library to inspect or manage it.")
     st.stop()
@@ -294,8 +310,10 @@ elif section == "Saved Models":
     if selected is not None:
         path = Path(selected["path"])
         preview = render_model_preview(path, selected, "rc6_history_preview")
-        if preview is not None and st.button("Use selected model in Predict"):
-            use_in_predict(selected)
+        if preview is not None:
+            if st.button("Use selected model in Predict"):
+                use_in_predict(selected)
+            render_model_preview_details(preview)
         st.code(str(path))
         if path.is_file():
             st.download_button("Download selected model", data=path.read_bytes(),
@@ -385,12 +403,8 @@ elif section == "Management":
                 open_modeling("Train")
     failures = manifest.get("failures", [])
     if failures:
-        st.subheader("Failed analyses")
-        show_table(
-            pd.DataFrame(failures),
-            use_container_width=True,
-            hide_index=True,
-        )
+        with st.expander("Failed analyses"):
+            show_table(pd.DataFrame(failures), use_container_width=True, hide_index=True)
 
     delete_state_key = f"soil_mir_confirm_delete_run_{run_key}"
     if run_status in DELETABLE_RUN_STATUSES:
@@ -436,7 +450,7 @@ elif section == "Management":
                                     "rc6_predict_model_identity", "rc6_predict_confirmation"):
                             st.session_state.pop(key, None)
                         st.session_state.rc6_predict_selection_removed = True
-                    reset_remembered(f"history_selected_{root_key}", "")
+                    reset_remembered(selected_key, "")
                     request_section("history", "Run Library")
                     st.rerun()
             if cancel_col.button("Cancel", key=f"cancel_delete_history_{run_key}"):

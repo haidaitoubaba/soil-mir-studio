@@ -21,6 +21,7 @@ from soil_mir.ui_state import SECTIONS
 from test_csv_workflow import long_table
 from test_prediction_helpers import _bundle
 from test_quant2_archive_service import archive
+from test_run_history import select_history_run
 from test_v08_baseline_outputs import _qc_inputs, calibration_run  # noqa: F401
 from v08_baseline_data import ROOT, paired_inputs
 from v08_snapshot import FIXTURES, load, record
@@ -111,6 +112,8 @@ def native_contract(app):
                 identity = ("table selection", stable_key(node.key), "Table selection")
                 inputs.add(identity)
                 lists.append((identity, ancestors))
+            elif selection_modes == {"SINGLE_ROW"} and (node.key or "").startswith("history_run_table_"):
+                inputs.add(("table selection", stable_key(node.key), "Table selection"))
             if node.editing_mode != "read_only" and not node.proto.disabled:
                 for identity in _editor_inputs(node):
                     inputs.add(identity)
@@ -146,7 +149,7 @@ def native_contract(app):
         found = set()
         if identity[:2] == ("checkbox column", "modeling_property_table_<hash>"):
             # This shared table has two independent selection columns. Each
-            # column is paired with an explicitly keyed header above the table.
+            # column is paired with an explicitly keyed selection control.
             header = f"modeling_{identity[2].lower()}_header"
             found = {button.label for button, parents in buttons
                      if any(block.key == header for block in parents[1:])}
@@ -354,8 +357,8 @@ def _predict_and_history(contract, tmp_path, library, spectra, reference, monkey
     assert app.multiselect(key=prep.key).value == []
     app.text_input(key="_rc6_value_archive_method_path").set_value("").run()
     contract.set("history", app, "text_input", "_rc6_value_history_root", str(library))
-    selected, = [widget for widget in app.selectbox if widget.label == "Select run"]
-    contract.set("history", app, "selectbox", selected.key, entry["run_id"])
+    select_history_run(app, entry["run_id"])
+    contract.collect("history", app)
     for name in SECTIONS["history"][1:]:
         contract.section("history", app, name)
         if name == "Saved Models":
@@ -394,7 +397,7 @@ def test_ui_parameters_survive_relayout(request, observed_contract):
         return
     expected = load("ui_parameters.json")
     available = {item for items in actual.values() for item in items}
-    assert len({item for items in expected.values() for item in items}) == 215 + len(RESULT_SWITCHES)
+    assert len({item for items in expected.values() for item in items}) == 216 + len(RESULT_SWITCHES)
     missing = {}
     for section, items in expected.items():
         observed = (set(actual.get(section, ())) if section.startswith(

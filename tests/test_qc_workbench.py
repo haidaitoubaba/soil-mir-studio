@@ -93,9 +93,11 @@ def test_review_and_calibration_counts_distinguish_suggested_and_saved(workbench
     assert not app.session_state["qc_reviews"]
 
     section(app, "Calibration")
-    assert "Scans to retain: 6 · Scans to exclude: 0 · Scans to resolve before freezing: 0" in {
-        line.value for line in app.markdown
+    details, = [block for block in app.expander if block.label == "Calibration details"]
+    assert "Scans to retain: 6 · Scans to exclude: 0" in {
+        line.value for line in details.markdown
     }
+    assert any(line.value == "Ready to freeze · 0 unresolved scans." for line in app.success)
     assert not app.session_state["qc_reviews"]
 
 

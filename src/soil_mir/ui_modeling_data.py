@@ -427,22 +427,6 @@ def render_properties():
         return
     applied = st.session_state.rc6_data_applied_paths
     transfer = st.session_state.get("cleanup_handoff")
-    if (
-        transfer is not None
-        and applied[:2] == (str(transfer.spectra), str(transfer.workbook))
-    ):
-        st.markdown("**Properties reviewed in Cleanup**")
-        show_table(
-            [
-                {
-                    "Property": item.name,
-                    "Retained samples": item.samples,
-                    "Retained spectra": item.spectra,
-                }
-                for item in transfer.properties
-            ],
-            hide_index=True,
-        )
     properties = st.session_state.get(
         "soil_mir_properties",
         [],
@@ -457,24 +441,7 @@ def render_properties():
         and spectra_summary
         and reference_path_text
     ):
-        a, b, c = st.columns(3)
-        a.metric(
-            "Spectra",
-            f"{spectra_summary['file_count']:,}",
-        )
-        b.metric(
-            "Property sheets",
-            len(properties),
-        )
-        c.metric(
-            "Spectra size",
-            (
-                f"{spectra_summary['total_bytes'] / (1024**2):.1f} MB"
-            ),
-        )
-
-
-        st.caption("View shows data quality for a worksheet. Train includes that property in the run.")
+        editor = st.container()
         _, view, train = st.columns([2, 3, 3])
         with view, st.container(key="modeling_view_header"):
             with st.popover("View"):
@@ -498,17 +465,34 @@ def render_properties():
              **by_property.get(name, {})}
             for name in properties
         ])
-        render_property_editor(table, selected, training)
-        for sheet, (zero_samples, missing_files) in details.items():
-            if zero_samples:
-                st.warning(f"{sheet} has zero reference values for {', '.join(zero_samples)}. "
-                           "Zeros stay in the data. Use a reference-value filter in Train "
-                           "if they are placeholders or invalid measurements.")
-            if missing_files:
-                with st.expander(f"{sheet} · Missing spectra ({len(missing_files)})"):
-                    st.code("\n".join(missing_files[:200]))
-            else:
-                st.success(f"{sheet} · Every referenced spectrum was found.")
+        with editor:
+            render_property_editor(table, selected, training)
+        if details:
+            issue_count = sum(bool(zeros or missing) for zeros, missing in details.values())
+            st.caption(f"{issue_count} {'sheet has' if issue_count == 1 else 'sheets have'} issues.")
+            with st.expander("Sheet details"):
+                for sheet, (zero_samples, missing_files) in details.items():
+                    if zero_samples:
+                        st.warning(
+                            f"{sheet} has zero reference values for {', '.join(zero_samples)}. "
+                            "Zeros stay in the data. Use a reference-value filter in Train "
+                            "if they are placeholders or invalid measurements."
+                        )
+                    if missing_files:
+                        st.markdown(f"**{sheet} · Missing spectra ({len(missing_files)})**")
+                        st.code("\n".join(missing_files[:200]))
+                    else:
+                        st.success(f"{sheet} · Every referenced spectrum was found.")
+        st.caption(f"{spectra_summary['file_count']:,} spectra · {len(properties)} property sheets"
+                   f" · {spectra_summary['total_bytes'] / (1024**2):.1f} MB")
+
+    if transfer is not None and applied[:2] == (str(transfer.spectra), str(transfer.workbook)):
+        with st.expander("Properties reviewed in Cleanup"):
+            show_table([
+                {"Property": item.name, "Retained samples": item.samples,
+                 "Retained spectra": item.spectra}
+                for item in transfer.properties
+            ], hide_index=True)
 
 
 def render_property_editor(table, selected, training):
@@ -538,8 +522,10 @@ def render_property_editor(table, selected, training):
         table, key=key, hide_index=True, num_rows="fixed", on_change=update_selections,
         disabled=[name for name in table.columns if name not in ("View", "Train")],
         column_config={"Property": st.column_config.TextColumn(pinned=True),
-                       "View": st.column_config.CheckboxColumn(pinned=True),
-                       "Train": st.column_config.CheckboxColumn(pinned=True)},
+                       "View": st.column_config.CheckboxColumn(
+                           pinned=True, help="Show data quality for this worksheet."),
+                       "Train": st.column_config.CheckboxColumn(
+                           pinned=True, help="Include this property in the run.")},
     )
 
 

@@ -19,6 +19,7 @@ from test_v08_baseline_outputs import (
     calibration_run,  # noqa: F401
     modeling_snapshot,
 )
+from test_run_history import select_history_run
 from v08_baseline_data import ROOT, paired_inputs
 from v08_snapshot import _compare, load
 
@@ -34,6 +35,11 @@ def test_view_and_train_table_columns_are_independent(tmp_path, monkeypatch):
     assert table["View"].tolist() == [True, False]
     assert table["Train"].tolist() == [False, True]
     assert table.loc[0, "Unique samples"] > 0
+    summary, = [item for item in app.caption if item.value == "0 sheets have issues."]
+    details, = [item for item in app.expander if item.label == "Sheet details"]
+    page = list(app.main)
+    assert page.index(property_table(app)) < page.index(summary) < page.index(details)
+    assert not details.proto.expanded
 
     for key, view, train in (
         ("data_properties_select_all", [True, True], [False, True]),
@@ -104,6 +110,13 @@ def test_clean_preflight_starts_only_for_train(action, tmp_path, monkeypatch, qu
         assert queued_jobs[0][1]["properties"] == ["STC"]
     else:
         assert not list((tmp_path / "results").glob("*/Run_Config.json"))
+        verdict, = [item for item in app.success if item.value.startswith("Preflight passed")]
+        details, = [item for item in app.expander if item.label == "Check details"]
+        table, = details.dataframe
+        assert table.value["Status"].tolist() == ["Pass"]
+        assert not details.proto.expanded
+        page = list(app.main)
+        assert page.index(verdict) < page.index(button(app, "Check and train")) < page.index(table)
 
 
 @pytest.mark.parametrize("reason", ["filter", "warning"])
@@ -128,7 +141,10 @@ def test_train_waits_for_exclusions_or_warnings(reason, tmp_path, monkeypatch, q
     assert app.session_state["soil_mir_preflight_passed"]
     assert not queued_jobs
     assert app.session_state["rc6_section_modeling"] == "Train"
-    assert any(expected in row.value for row in app.warning)
+    warning = next(row for row in app.warning if expected in row.value)
+    details, = [item for item in app.expander if item.label == "Check details"]
+    page = list(app.main)
+    assert page.index(warning) < page.index(button(app, "Continue training")) < page.index(details)
     button(app, "Go back").click().run()
     assert app.session_state["rc6_section_modeling"] == "Data"
     assert not queued_jobs
@@ -174,8 +190,10 @@ def test_profiles_save_load_legacy_and_confirm_delete(tmp_path, monkeypatch):
     assert app.multiselect(key="_rc6_cfg_cfg_preprocessing_methods").value != ["Raw Spectra", "SNV"]
     assert any("Profile legacy-main" in item.value for item in app.markdown)
     section(app, "Validation")
-    assert "More options (1 changed)" in {item.label for item in app.expander}
-    assert app.number_input(key="_rc6_cfg_cfg_random_seed").value == 91
+    options, = [item for item in app.expander if item.label == "More options"]
+    seed = app.number_input(key="_rc6_cfg_cfg_random_seed")
+    assert seed.value == 91
+    assert list(app.main).index(seed) < list(app.main).index(options)
     section(app, "Train")
     assert "Change settings (3 changed)" in {item.label for item in app.expander}
     app.number_input(key="_rc6_cfg_cfg_max_rank").set_value(3).run()
@@ -242,7 +260,7 @@ def test_cleanup_and_frozen_qc_are_only_used_by_explicit_action(tmp_path, monkey
 def open_history(app, section_name, run_dir):
     app.switch_page("pages/6_Run_History.py").run()
     button(app, "Use current project results").click().run()
-    next(item for item in app.selectbox if item.label == "Select run").set_value(run_dir.name).run()
+    select_history_run(app, run_dir.name)
     section(app, section_name, "history")
 
 

@@ -209,6 +209,7 @@ def render_outcome():
         "soil_mir_last_run_outcome"
     )
     if last_outcome:
+        st.caption("Prior run outcome")
         status = last_outcome.get(
             "status",
             "",
@@ -401,6 +402,48 @@ def load_training_source(resume_dir):
 
 def render_preflight(action):
     state = st.session_state
+    readiness = st.container()
+    left, right = st.columns(2)
+    train = left.button("Check and train", type="primary")
+    check = right.button("Check only")
+    if train:
+        action = "train"
+    elif check and not action:
+        action = "check"
+
+    with readiness:
+        checked = _check_preflight(action)
+        if checked is None:
+            return
+        payload, qc, signature, resume_dir = checked
+        if not state.soil_mir_preflight_passed:
+            st.error("Preflight failed. All selected properties and methods must pass.")
+        elif state.get("modeling_continue_signature") == signature:
+            st.success("Preflight passed. Review the warnings before continuing.")
+        else:
+            st.success("Preflight passed. Choose Check and train when ready.")
+        for detail in state.soil_mir_preflight_review:
+            st.warning(detail)
+
+        if state.get("modeling_continue_signature") == signature:
+            left, right = st.columns(2)
+            if left.button("Continue training", type="primary"):
+                queue_training(payload, qc, resume_dir)
+            if right.button("Go back"):
+                state.pop("modeling_continue_signature", None)
+                request_section("modeling", "Data")
+                st.rerun()
+
+    with st.expander("Check details"):
+        table = state.soil_mir_preflight_table.copy()
+        table["Method"] = table["Method"].map(validation_method_label)
+        show_table(table, hide_index=True)
+        for notice in state.soil_mir_preflight_notices:
+            st.caption(notice)
+
+
+def _check_preflight(action):
+    state = st.session_state
     resume_dir = state.get("soil_mir_resume_run_dir", "")
     if action:
         state.pop("modeling_continue_signature", None)
@@ -489,28 +532,8 @@ def render_preflight(action):
                 return
             state.modeling_continue_signature = signature
 
-    if state.get("soil_mir_preflight_signature") != signature:
-        return
-    table = state.soil_mir_preflight_table.copy()
-    table["Method"] = table["Method"].map(validation_method_label)
-    show_table(table, hide_index=True)
-    for notice in state.soil_mir_preflight_notices:
-        st.caption(notice)
-    for detail in state.soil_mir_preflight_review:
-        st.warning(detail)
-
-    if not state.soil_mir_preflight_passed:
-        st.error("Preflight failed. All selected properties and methods must pass.")
-    elif state.get("modeling_continue_signature") == signature:
-        left, right = st.columns(2)
-        if left.button("Continue training", type="primary"):
-            queue_training(payload, qc, resume_dir)
-        if right.button("Go back"):
-            state.pop("modeling_continue_signature", None)
-            request_section("modeling", "Data")
-            st.rerun()
-    else:
-        st.success("Preflight passed. Choose Check and train when ready.")
+    if state.get("soil_mir_preflight_signature") == signature:
+        return payload, qc, signature, resume_dir
 
 
 def run_preflight(payload, qc, signature):
@@ -524,8 +547,9 @@ def run_preflight(payload, qc, signature):
                       "for exclusion.")
     datasets = {}
     frames = []
+    progress = st.empty()
     try:
-        with st.status("Running preflight") as status:
+        with progress.status("Running preflight"):
             with warnings.catch_warnings(record=True) as caught:
                 for sheet in payload["properties"]:
                     bounds = payload["reference_ranges"].get(sheet, {})
@@ -575,13 +599,13 @@ def run_preflight(payload, qc, signature):
             state.soil_mir_preflight_signature = signature
             state.soil_mir_preflight_review = review
             state.soil_mir_preflight_notices = notices
-            status.update(label="Preflight passed" if passed else "Preflight failed",
-                          state="complete" if passed else "error")
     except Exception as exc:
         clear_run_preflight(state)
         show_modeling_error(exc, "Preflight could not be completed. Check your inputs and try again.",
                             source="preflight")
         return False
+    finally:
+        progress.empty()
     return bool(passed)
 
 

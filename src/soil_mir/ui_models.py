@@ -102,20 +102,27 @@ def render_model_preview(path, entry, key, *, automatic=False):
         st.caption("Confirm the model preview to read its saved parameters.")
         return None
     preview = previous[1]
-    st.subheader("Model metadata")
-    show_table(pd.DataFrame({
-        "Field": list(preview["fields"]), "Value": [str(x) for x in preview["fields"].values()]
-    }), hide_index=True)
-    st.subheader("Historical validation performance")
+    fields = preview["fields"]
     if preview["source_only"]:
         st.info("Source outer-validation metrics only; this final-only refit was not revalidated.")
+    st.write(f"**{fields['Property']}** · {fields['Validation method']} · "
+             f"Rank {fields['PLS rank']} · {fields['Preprocessing']}")
+    return preview
+
+
+def render_model_preview_details(preview):
+    with st.expander("Model metadata"):
+        show_table(pd.DataFrame({
+            "Field": list(preview["fields"]),
+            "Value": [str(x) for x in preview["fields"].values()],
+        }), hide_index=True)
     if preview["note"]:
         st.warning(preview["note"])
-    metrics = {**preview["metrics"], "Validation samples": preview["validation_samples"]}
-    show_table(pd.DataFrame({
-        "Metric": list(metrics), "Value": [str(x) for x in metrics.values()]
-    }), hide_index=True)
-    return preview
+    with st.expander("Historical validation performance"):
+        metrics = {**preview["metrics"], "Validation samples": preview["validation_samples"]}
+        show_table(pd.DataFrame({
+            "Metric": list(metrics), "Value": [str(x) for x in metrics.values()]
+        }), hide_index=True)
 
 
 def use_in_predict(entry):

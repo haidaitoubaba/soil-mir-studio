@@ -17,7 +17,7 @@ from soil_mir.io.spectra import list_spectrum_names, source_path
 from soil_mir.methods import validation_method_label
 from soil_mir.services.model_catalog import NOT_RECORDED, list_model_catalog, model_file_identity
 from soil_mir.services.projects import protect_spectra
-from soil_mir.ui_models import render_model_preview
+from soil_mir.ui_models import render_model_preview, render_model_preview_details
 from soil_mir.ui_projects import (
     current_results_button, keep_project_path, known_spectra_folders, project_folder,
     show_output_directory,
@@ -268,6 +268,8 @@ if section == "Model":
             elif already_applied:
                 # Alias updates are display-only and do not change the selected artifact.
                 state.soil_mir_predict_selected_history_model = dict(candidate)
+            if preview is not None:
+                render_model_preview_details(preview)
     else:
         state.setdefault("rc6_predict_manual_path", old_path if not old_record else "")
         path = path_widget(
@@ -290,13 +292,13 @@ if section == "Model":
                 "rc6_predict_model_identity", (None, None))[1] is None
             preview = render_model_preview(path, None, "rc6_predict_preview",
                                            automatic=already_applied)
-            if preview is not None and st.button("Use selected model file"):
-                if apply_model(path, preview):
+            if preview is not None:
+                if st.button("Use selected model file") and apply_model(path, preview):
                     request_section("predict", "Input and run")
                     st.rerun()
+                render_model_preview_details(preview)
     if active_model_available():
-        st.success(f"Active model · rank {state.get('predict_saved_rank', '—')} · "
-                   f"{state.soil_mir_predict_model_input}")
+        st.success("Active model")
     else:
         st.info("Preview and confirm an available model before prediction.")
     st.stop()
@@ -315,17 +317,17 @@ if model_path and section == "Input and run":
                f"{history_model.get('property', '')} {history_model.get('variant', '')}")
 
 if section == "Input and run":
-    spectra_dir = path_widget(
-        "External spectra source folder (OPUS / CSV / PerkinElmer .sp)",
-        "soil_mir_predict_spectra_input",
-        kind="directory", prompt="Choose external spectra folder",
-        placeholder="/path/to/external/spectra",
-    )
     mode = remember_widget(
         st, "radio", "Prediction mode", key="predict_mode",
         options=["External validation", "Prediction only"], horizontal=True,
         help="External validation uses exact File Name → Sample mapping and measured values. "
              "Prediction only treats each scan as its own sample.",
+    )
+    spectra_dir = path_widget(
+        "External spectra source folder (OPUS / CSV / PerkinElmer .sp)",
+        "soil_mir_predict_spectra_input",
+        kind="directory", prompt="Choose external spectra folder",
+        placeholder="/path/to/external/spectra",
     )
     reference_excel, reference_sheet = "", ""
     if mode == "External validation":
@@ -546,12 +548,6 @@ if section == "Input and run":
                     state.pop("rc6_predict_confirmation", None)
         else:
             st.error(report["reason"] + " Review ranges or retrain on shared coverage.")
-        with st.expander("Spectral coverage details"):
-            show_table(pd.DataFrame(
-                [(key, str(value)) for key, value in report["metadata"].items()],
-                columns=["Check", "Value"],
-            ), hide_index=True)
-            show_table(pd.DataFrame(report["files"]), hide_index=True)
     blocked = bool(report and (
         not report["compatible"] or (report["requires_confirmation"] and not confirmed_signature)
     ))
@@ -559,6 +555,13 @@ if section == "Input and run":
     run = run_col.button("Run prediction", type="primary",
                          disabled=not config_id or not output_ready or blocked)
     check = check_col.button("Check only", disabled=not config_id)
+    if report:
+        with st.expander("Spectral coverage details"):
+            show_table(pd.DataFrame(
+                [(key, str(value)) for key, value in report["metadata"].items()],
+                columns=["Check", "Value"],
+            ), hide_index=True)
+            show_table(pd.DataFrame(report["files"]), hide_index=True)
 
 if check or run:
     # Recheck source identities immediately before execution.

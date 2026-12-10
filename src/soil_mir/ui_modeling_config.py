@@ -97,7 +97,7 @@ VALIDATION_DESCRIPTIONS = {
 VALIDATION_MORE_OPTIONS = (
     "soil_mir_use_group_stratification", "soil_mir_ks_representation",
     "soil_mir_ks_pca_variance", "soil_mir_ks_sg_window", "soil_mir_ks_axis_mode",
-    "soil_mir_ks_sg_polyorder", "soil_mir_random_seed",
+    "soil_mir_ks_sg_polyorder",
 )
 TRAIN_OPTIONS = (
     "soil_mir_exclude_co2", "soil_mir_max_rank", "soil_mir_preprocessing_methods",
@@ -209,117 +209,58 @@ def render_validation():
             "saved method keys remain unchanged for compatibility."
         ),
     )
-    for method, description in VALIDATION_DESCRIPTIONS.items():
-        st.caption(f"**{validation_method_label(method)}** · {description}")
     st.subheader("Validation settings")
-    validation_left, validation_right = st.columns(2)
+    folds, seed = st.columns(2)
+    cfg_widget(folds, "number_input", "Internal CV folds", step=1,
+               key=PROFILE_WIDGET_KEYS["soil_mir_internal_cv_folds"])
+    cfg_widget(seed, "number_input", "Random seed", step=1,
+               key=PROFILE_WIDGET_KEYS["soil_mir_random_seed"])
 
-    with validation_left:
-        cfg_widget(st, "number_input",
-            "Internal CV folds",
-            step=1,
-            key=PROFILE_WIDGET_KEYS[
-                "soil_mir_internal_cv_folds"
-            ],
-        )
-        cfg_widget(st, "number_input",
-            "Outer K-fold folds",
-            step=1,
-            key=PROFILE_WIDGET_KEYS[
-                "soil_mir_outer_cv_folds"
-            ],
-            disabled=(
-                "kfold"
-                not in validation_methods
-            ),
-        )
-        cfg_widget(st, "number_input",
-            "Monte Carlo repeats",
-            step=1,
-            key=PROFILE_WIDGET_KEYS[
-                "soil_mir_n_repeats"
-            ],
-            disabled=(
-                "monte_carlo"
-                not in validation_methods
-            ),
-        )
+    kfold = "kfold" in validation_methods
+    monte_carlo = "monte_carlo" in validation_methods
+    kennard_stone = "kennard_stone" in validation_methods
+    if kfold or monte_carlo or kennard_stone:
+        left, right = st.columns(2)
+        if monte_carlo or kennard_stone:
+            cfg_widget(left, "number_input", "Holdout fraction", step=0.05,
+                       key=PROFILE_WIDGET_KEYS["soil_mir_validation_fraction"])
+        if kfold:
+            cfg_widget(right, "number_input", "Outer K-fold folds", step=1,
+                       key=PROFILE_WIDGET_KEYS["soil_mir_outer_cv_folds"])
+        if monte_carlo:
+            cfg_widget(right, "number_input", "Monte Carlo repeats", step=1,
+                       key=PROFILE_WIDGET_KEYS["soil_mir_n_repeats"])
 
-    with validation_right:
-        cfg_widget(st, "number_input",
-            "Holdout fraction",
-            step=0.05,
-            key=PROFILE_WIDGET_KEYS[
-                "soil_mir_validation_fraction"
-            ],
-            disabled=(
-                not any(
-                    method in validation_methods
-                    for method in (
-                        "monte_carlo",
-                        "kennard_stone",
-                    )
+        with st.expander(changed_title("More options", validation_changes()),
+                         key="modeling_validation_options"):
+            if kfold or monte_carlo:
+                cfg_widget(st, "checkbox", "Use Group for stratification when available",
+                           key=PROFILE_WIDGET_KEYS["soil_mir_use_group_stratification"],
+                           help=(
+                               "K-fold and Monte Carlo stratify on complete Group metadata "
+                               "when feasible. Otherwise, they split at the sample level."
+                           ))
+            if kennard_stone:
+                ks_representation = cfg_widget(
+                    st, "selectbox", "Kennard–Stone representation", KS_REPRESENTATIONS,
+                    key=PROFILE_WIDGET_KEYS["soil_mir_ks_representation"],
                 )
-            ),
-        )
-    with st.expander(changed_title("More options", validation_changes()),
-                     key="modeling_validation_options"):
-        cfg_widget(st, "checkbox",
-            "Use Group for stratification when available",
-            key=PROFILE_WIDGET_KEYS[
-                "soil_mir_use_group_stratification"
-            ],
-            help=(
-                "When enabled, K-fold and Monte Carlo use complete Group metadata "
-                "for stratification when feasible. When disabled, they ignore Group "
-                "and split at the sample level. LOSO and Kennard–Stone are unaffected; "
-                "LOGO always requires and uses Group."
-            ),
-        )
-        ks_representation = cfg_widget(st, "selectbox",
-            "Kennard–Stone representation",
-            KS_REPRESENTATIONS,
-            key=PROFILE_WIDGET_KEYS[
-                "soil_mir_ks_representation"
-            ],
-            disabled=(
-                "kennard_stone"
-                not in validation_methods
-            ),
-        )
-        if "kennard_stone" in validation_methods:
-            cfg_widget(st, "selectbox", "OPUS axis for Kennard–Stone sampling",
-                       tuple(KS_AXIS_LABELS),
-                       key=PROFILE_WIDGET_KEYS["soil_mir_ks_axis_mode"],
-                       format_func=KS_AXIS_LABELS.get,
-                       help="This grid is used only to select the Kennard–Stone soils.")
-        if "kennard_stone" in validation_methods and ks_representation == "derivative_snv":
-            cfg_widget(st, "number_input", "KS sampling derivative window", step=2,
-                       key=PROFILE_WIDGET_KEYS["soil_mir_ks_sg_window"])
-            cfg_widget(st, "number_input", "KS sampling polynomial order", step=1,
-                       key=PROFILE_WIDGET_KEYS["soil_mir_ks_sg_polyorder"])
-        cfg_widget(st, "number_input",
-            "KS PCA retained variance",
-            step=0.01,
-            key=PROFILE_WIDGET_KEYS[
-                "soil_mir_ks_pca_variance"
-            ],
-            disabled=(
-                "kennard_stone"
-                not in validation_methods
-                or ks_representation != "pca"
-            ),
-        )
+                cfg_widget(st, "selectbox", "OPUS axis for Kennard–Stone sampling",
+                           tuple(KS_AXIS_LABELS), key=PROFILE_WIDGET_KEYS["soil_mir_ks_axis_mode"],
+                           format_func=KS_AXIS_LABELS.get,
+                           help="This grid is used only to select the Kennard–Stone soils.")
+                if ks_representation == "derivative_snv":
+                    cfg_widget(st, "number_input", "KS sampling derivative window", step=2,
+                               key=PROFILE_WIDGET_KEYS["soil_mir_ks_sg_window"])
+                    cfg_widget(st, "number_input", "KS sampling polynomial order", step=1,
+                               key=PROFILE_WIDGET_KEYS["soil_mir_ks_sg_polyorder"])
+                cfg_widget(st, "number_input", "KS PCA retained variance", step=0.01,
+                           key=PROFILE_WIDGET_KEYS["soil_mir_ks_pca_variance"],
+                           disabled=ks_representation != "pca")
 
-
-        cfg_widget(
-            st,
-            "number_input",
-            "Random seed",
-            step=1,
-            key=PROFILE_WIDGET_KEYS["soil_mir_random_seed"],
-        )
-
+    with st.expander("Choosing a validation method"):
+        for method, description in VALIDATION_DESCRIPTIONS.items():
+            st.caption(f"**{validation_method_label(method)}** · {description}")
 
 
 def render_settings():
@@ -909,7 +850,8 @@ def render_training_summary():
     profile = state.get("modeling_profile_source") or "None"
     changes = [
         changed_title("Change settings", training_changes()),
-        changed_title("Validation options", validation_changes()),
+        changed_title("Validation options", validation_changes()
+                      + (draft("soil_mir_random_seed") != DEFAULTS["soil_mir_random_seed"])),
         changed_title("Data options", int(bool(state.get("rc6_value_data_properties")))),
     ]
     changed = [name for name in changes if " changed)" in name]
