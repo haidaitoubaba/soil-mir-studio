@@ -278,8 +278,10 @@ def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
     assert all(key[1:] != (13, 2) for key in app.session_state["qc_cross_comparison_cache"])
     _click(app, "Compare all preprocessing methods")
     assert len(app.dataframe) == 1 and len(app.get("plotly_chart")) == 1
-    by_sample, _ = app.session_state["qc_cross_comparison_cache"][next(iter(
-        app.session_state["qc_cross_comparison_cache"]))]
+    # The report uses the SG settings shown on the Preprocessing methods page.
+    by_sample, methods = next(value for key, value
+                              in app.session_state["qc_cross_comparison_cache"].items()
+                              if key[1:] == (13, 2))
     # Switch panels to exercise the remembered selection and the report's on-demand comparison.
     app.session_state["qc_cross_comparison_cache"].clear()
     app.button(key=section_key("qc", "Export")).click().run()
@@ -296,6 +298,8 @@ def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
                                    by_sample[RATIO_COLUMN].astype(float), equal_nan=True)
         settings = pd.read_excel(book, sheet_name="Settings").set_index("Field")
         assert settings.loc[SETTING, "Value"] == "SNV"
+        assert (settings.loc["Preprocessing method comparison SG", "Value"]
+                == "SG window 13, polynomial order 2")
         assert "RMSE" + PREPROCESSED in pd.read_excel(book, sheet_name=PAIRS)
         assert "Mean difference" + PREPROCESSED in pd.read_excel(book, sheet_name=DIFFERENCES)
         exported = pd.read_excel(book, sheet_name="Cross-setting methods", keep_default_na=False)

@@ -283,12 +283,19 @@ def show_method_matrix(by_pair, metric, show_replicate_r):
                height=min(36 * (len(matrix) + 1) + 3, 600))
 
 
+def method_settings() -> tuple[int, int]:
+    """SG settings of the preprocessing method comparison; they start from the statistics ones."""
+    _, default_window, default_poly = statistics_settings()
+    state = st.session_state
+    return (state.get("rc6_value_qc_method_window", default_window),
+            state.get("rc6_value_qc_method_poly", default_poly))
+
+
 def show_method_comparison(data, chosen, pairs):
     compute = st.button("Compare all preprocessing methods")
     _, default_window, default_poly = statistics_settings()
     state = st.session_state
-    window = state.get("rc6_value_qc_method_window", default_window)
-    poly = state.get("rc6_value_qc_method_poly", default_poly)
+    window, poly = method_settings()
     by_sample, methods = method_tables(data, window, poly, compute=compute)
     cache = state.qc_cross_comparison_cache
     available = by_sample if by_sample is not None else next(
@@ -329,7 +336,7 @@ def show_method_comparison(data, chosen, pairs):
                  REPLICATE_R_COLUMN, "Samples")
         display = {
             column: st.column_config.NumberColumn(
-                format="%.2f",
+                format="%d" if pd.api.types.is_integer_dtype(frame[column]) else "%.2f",
                 help=ratio_help(column) if column == MEDIAN_RATIO_COLUMN else column_help(column),
             )
             for column in frame.columns if column not in (*first[:3], "Status")
@@ -367,7 +374,13 @@ def report_tables(data, tables):
     settings = pd.DataFrame([{
         "Field": "Cross-setting statistics preprocessing", "Value": setting,
     }])
-    by_sample, methods = method_tables(data, window, poly, compute=True)
+    method_window, method_poly = method_settings()
+    if (method_window, method_poly) != (window, poly):
+        settings = pd.concat([settings, pd.DataFrame([{
+            "Field": "Preprocessing method comparison SG",
+            "Value": f"SG window {method_window}, polynomial order {method_poly}",
+        }])], ignore_index=True)
+    by_sample, methods = method_tables(data, method_window, method_poly, compute=True)
     return {
         **tables,
         **statistics_tables(data, tables, method, window, poly),
@@ -584,7 +597,6 @@ def filter_pairs(frame, chosen, all_pairs):
 
 
 def show_repeat_scan_comparison(data, criteria, tables):
-    st.subheader("Repeat-scan QC")
     sensitivity = tables["Threshold Sensitivity"]
     selected = sensitivity["Threshold (%)"].eq(criteria.similarity)
     current = sensitivity.loc[selected].iloc[0]
@@ -1325,17 +1337,18 @@ elif section == "Compare":
         reason = ("the batch has only one setting." if len(batch_settings(cross_batch)) < 2
                   else "no sample was measured in more than one setting.")
         st.caption(f"Cross-setting is unavailable because {reason}")
-    st.caption(f"Reference: {criteria.reference_mode} · Similarity cutoff: "
-               f"{criteria.similarity:g}% · USDA-style ≥ cutoff · Pearson > cutoff")
+    if part == "Repeat-scan QC":
+        st.caption(f"Reference: {criteria.reference_mode} · Similarity cutoff: "
+                   f"{criteria.similarity:g}% · USDA-style ≥ cutoff · Pearson > cutoff")
+    else:
+        st.caption("Diagnostic only, no pass/fail. A setting is an instrument or a file-name "
+                   "tag such as noCO2.")
     metric_guide(criteria, cross=has_cross)
 
     if part == "Repeat-scan QC":
         show_repeat_scan_comparison(data, criteria, comparison_tables)
     else:
         view = section_navigation("qc_cross", compact=True)
-        st.subheader("Cross-setting")
-        st.caption("Diagnostic only, no pass/fail. A setting is an instrument or a file-name "
-                   "tag such as noCO2.")
         pairs = cross_setting_pairs(cross_batch)
         if view == "By sample":
             show_cross_setting_comparison(cross_batch, comparison_tables, pairs)
