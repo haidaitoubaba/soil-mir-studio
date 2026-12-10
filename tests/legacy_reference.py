@@ -26,11 +26,15 @@ def first_deriv(X, window, poly):
 
 
 def straight_line_subtraction(X):
-    n = X.shape[1]
-    x = np.arange(n, dtype=float)
-    slopes = (X[:, -1] - X[:, 0]) / (n - 1)
-    baselines = X[:, 0:1] + slopes[:, None] * x[None, :]
-    return X - baselines
+    """Least-squares line removal (OPUS QUANT SLS).
+
+    The original script subtracted the line through the two end points. The app
+    deliberately departed from it; test_sls.py keeps that rule for old models.
+    """
+    x = np.arange(X.shape[1], dtype=float)
+    x -= x.mean()
+    centered = X - X.mean(axis=1, keepdims=True)
+    return centered - np.outer(centered @ x / (x @ x), x)
 
 
 def snv(X):

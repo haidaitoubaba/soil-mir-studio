@@ -10,18 +10,13 @@ from scipy.signal import savgol_filter
 from sklearn.cross_decomposition import PLSRegression
 from threadpoolctl import threadpool_limits
 
+from soil_mir.preprocessing import straight_line_subtraction  # least-squares SLS, as in Modeling
+
 
 def first_deriv(X, window, poly):
     return savgol_filter(X, window_length=window, polyorder=poly, deriv=1, axis=1)
 
 
-def straight_line_subtraction(X):
-    """Remove linear baseline from each spectrum"""
-    n = X.shape[1]
-    x = np.arange(n, dtype=float)
-    slopes = (X[:, -1] - X[:, 0]) / (n - 1)
-    baselines = X[:, 0:1] + slopes[:, None] * x[None, :]
-    return X - baselines
 
 
 def snv(X):
