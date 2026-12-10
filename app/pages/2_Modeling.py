@@ -47,13 +47,8 @@ elif section == "Train":
         render_legacy_settings()
         render_settings()
         track_configuration_edits()
+        render_preflight("train" if state.pop("modeling_train_requested", False) else None)
         render_outcome()
-        left, right = st.columns(2)
-        train = left.button("Check and train", type="primary")
-        check = right.button("Check only")
-        requested = state.pop("modeling_train_requested", False)
-        action = "train" if train or requested else "check" if check else None
-        render_preflight(action)
 else:
     if active:
         render_active_validation()

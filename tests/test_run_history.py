@@ -1,6 +1,8 @@
+import json
 from pathlib import Path
 
 import pandas as pd
+from streamlit.testing.v1 import AppTest
 
 from soil_mir.reporting import (
     finalize_run_manifest,
@@ -11,6 +13,63 @@ from soil_mir.reporting import (
     record_run_result,
     resume_run_manifest,
 )
+from modeling_app import section
+from test_model_catalog import create_run
+
+
+def history_run_table(app):
+    table, = [item for item in app.dataframe if (item.key or "").startswith("history_run_table_")]
+    return table
+
+
+def select_history_run(app, run_id):
+    table = history_run_table(app)
+    row = table.value["Run ID"].tolist().index(run_id)
+    states = app._tree.get_widget_states()
+    event = states.widgets.add(id=table.proto.id)
+    event.string_value = json.dumps({"selection": {"rows": [row], "columns": [], "cells": []}})
+    app._run(states)
+    assert not app.exception
+
+
+def test_library_filters_and_row_selection_share_run_across_sections(tmp_path):
+    first, _ = create_run(tmp_path, "first", "TC")
+    second, _ = create_run(tmp_path, "second", "TN")
+    page = Path(__file__).resolve().parents[1] / "app/pages/6_Run_History.py"
+    app = AppTest.from_file(page, default_timeout=30).run()
+    app.text_input(key="_rc6_value_history_root").set_value(str(tmp_path)).run()
+
+    filters, = [item for item in app.expander if item.label == "Filters"]
+    assert not filters.proto.expanded
+    assert [item.label for item in filters.multiselect] == [
+        "Status filter", "Property filter", "Validation method filter",
+    ]
+    assert [item.label for item in filters.button] == ["Select all", "Unselect all"] * 3
+    assert not any(item.label == "Select run" for item in app.selectbox)
+    assert any(item.value == "2 of 2 runs match." for item in app.caption)
+    table = history_run_table(app)
+    assert list(table.proto.selection_mode) == [table.proto.SelectionMode.SINGLE_ROW]
+
+    select_history_run(app, second.name)
+    assert any("Run: second" in item.value for item in app.caption)
+    query = next(item for item in app.text_input if item.label.startswith("Search run"))
+    query.set_value(first.name).run()
+    assert history_run_table(app).value["Run ID"].tolist() == [first.name]
+    assert any(item.value == "1 of 2 runs match." for item in app.caption)
+
+    for name in ("Run Details", "Saved Models", "Management"):
+        section(app, name, "history")
+        picker, = [item for item in app.selectbox if item.label == "Select run"]
+        assert picker.value == second.name
+        assert any("Run: second" in item.value for item in app.caption)
+        if name == "Run Details":
+            assert any(str(second) in item.value for item in app.markdown)
+
+    picker.set_value(first.name).run()
+    section(app, "Run Library", "history")
+    table = history_run_table(app)
+    assert json.loads(table.proto.selection_default)["selection"]["rows"] == [0]
+    assert any("Run: first" in item.value for item in app.caption)
 
 
 def _result():

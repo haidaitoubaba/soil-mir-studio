@@ -7,6 +7,7 @@ import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from test_model_catalog import create_run
+from test_run_history import select_history_run
 from modeling_app import PAGE, section
 from soil_mir.services.model_catalog import list_model_catalog
 from v08_baseline_data import legacy_prediction_model
@@ -56,6 +57,15 @@ def test_predict_catalog_never_applies_implicit_model(tmp_path, monkeypatch):
     assert not app.session_state["soil_mir_predict_model_input"]
     _widget(app.button, "Preview selected model").click().run()
     assert len(previews) == 1
+    confirm = _widget(app.button, "Use selected saved model")
+    identity, = [item for item in app.markdown if item.value.startswith("**TC** ·")]
+    assert "Rank 4" in identity.value and "Raw Spectra" in identity.value
+    page = list(app.main)
+    assert page.index(identity) < page.index(confirm)
+    for title in ("Model metadata", "Historical validation performance"):
+        details, = [item for item in app.expander if item.label == title]
+        assert not details.proto.expanded and len(details.dataframe) == 1
+        assert page.index(confirm) < page.index(details)
     _widget(app.button, "Use selected saved model").click().run()
     assert not app.exception
     assert app.session_state["soil_mir_predict_model_input"] == entry["path"]
@@ -128,7 +138,7 @@ def test_history_handoff_only_reuses_an_explicit_model_preview(tmp_path, monkeyp
     app.session_state["soil_mir_reference_excel"] = "/training/reference.xlsx"
     app.switch_page("pages/6_Run_History.py").run()
     app.text_input(key="_rc6_value_history_root").set_value(str(root)).run()
-    _widget(app.selectbox, "Select run").set_value(run.name).run()
+    select_history_run(app, run.name)
     section(app, "Saved Models", "history")
     _widget(app.selectbox, "Soil property").set_value("TC").run()
     _widget(app.selectbox, "Validation method").set_value("kfold").run()

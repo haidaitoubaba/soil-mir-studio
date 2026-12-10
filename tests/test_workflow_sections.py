@@ -8,11 +8,33 @@ from soil_mir.services import local_paths
 from soil_mir.services.model_catalog import model_file_identity
 from soil_mir.services.profiles import save_profile
 from soil_mir.ui_navigation import section_key
+from soil_mir.ui_modeling_config import VALIDATION_DESCRIPTIONS
 
 from test_model_catalog import create_run
 from modeling_app import PAGE, button, checked_app, section
 
 PAGES = Path(__file__).resolve().parents[1] / "app" / "pages"
+
+
+def test_validation_help_is_collapsed_and_settings_follow_method_selection():
+    app = AppTest.from_file(PAGE, default_timeout=60).run()
+    section(app, "Validation")
+    help_panel, = [item for item in app.expander if item.label == "Choosing a validation method"]
+    descriptions = [
+        f"**{VALIDATION_METHOD_LABELS[method]}** · {description}"
+        for method, description in VALIDATION_DESCRIPTIONS.items()
+    ]
+    assert not help_panel.proto.expanded
+    assert [item.value for item in help_panel.caption] == descriptions
+    assert [item.value for item in app.caption if item.value in descriptions] == descriptions
+    shared = ["Internal CV folds", "Random seed"]
+    assert [item.label for item in app.number_input] == shared
+    methods = app.multiselect(key="_rc6_cfg_cfg_validation_methods")
+    methods.set_value(["monte_carlo"]).run()
+    assert [item.label for item in app.number_input] == [
+        *shared, "Holdout fraction", "Monte Carlo repeats",
+    ]
+    assert not any(item.label == "Kennard–Stone representation" for item in app.selectbox)
 
 
 def test_configuration_sections_preserve_drafts(tmp_path, monkeypatch):

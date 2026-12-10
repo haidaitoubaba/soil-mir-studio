@@ -284,6 +284,11 @@ def test_predict_page_outputs(request, tmp_path, calibration_run, monkeypatch, s
     assert app.session_state["rc6_section_predict"] == "Input and run"
     path("soil_mir_predict_spectra_input", spectra)
     path("soil_mir_predict_reference_input", reference)
+    page = list(app.main)
+    mode = app.radio(key="_rc6_value_predict_mode")
+    spectra_input = app.text_input(key="_rc6_predict_path_soil_mir_predict_spectra_input")
+    reference_input = app.text_input(key="_rc6_predict_path_soil_mir_predict_reference_input")
+    assert page.index(mode) < page.index(spectra_input) < page.index(reference_input)
     app.selectbox(key="_rc6_value_predict_reference_sheet").set_value("STC").run()
     path("soil_mir_predict_output_input", output)
     if scenario == "covered":
@@ -300,13 +305,21 @@ def test_predict_page_outputs(request, tmp_path, calibration_run, monkeypatch, s
         assert not list(output.glob("predictions/*"))
         report = app.session_state["soil_mir_prediction_compatibility"]["report"]
         run, = [button for button in app.button if button.label == "Run prediction"]
+        details, = [item for item in app.expander if item.label == "Spectral coverage details"]
+        page = [item for item in app.main if not hasattr(item, "children")]
+        verdict, = [item for item in (*app.success, *app.error)
+                    if item.value.startswith(report["reason"])]
         assert run.disabled
+        assert not details.proto.expanded
+        assert page.index(verdict) < page.index(run) < page.index(details.dataframe[0])
         if scenario == "rejected":
             assert not report["compatible"] and app.error
+            assert page[page.index(run) - 1] == verdict
             assert_snapshot(request, "predict_page_rejected.json", _compatibility(report))
             return
         assert report["compatible"] and report["requires_confirmation"]
         confirm, = [item for item in app.checkbox if item.label.startswith("Confirm calculated")]
+        assert page[page.index(run) - 1] == confirm
         assert not confirm.value
         confirm.check().run()
         action("Check only")

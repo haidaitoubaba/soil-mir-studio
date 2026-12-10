@@ -74,7 +74,7 @@
     "selectbox | (no key) | Inverse transform for prediction",
     "selectbox | (no key) | Rank for spectrum comparison",
     "selectbox | (no key) | Search smoothing points",
-    "selectbox | _rc6_value_history_selected_<hash> | Select run",
+    "table selection | history_run_table_<hash> | Table selection",
     "text_input | _rc6_value_archive_acquisition_folder | Original acquisition folder (optional)",
     "text_input | _rc6_value_archive_method_path | Method file (.q2)",
     "text_input | _rc6_value_history_query_<hash> | Search run name, ID, property or method",

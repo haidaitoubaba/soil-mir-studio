@@ -214,8 +214,21 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
     button(app, "Run QC").click().run()
     assert not app.exception
     section(app, "Calibration")
+    details, = [item for item in app.expander if item.label == "Calibration details"]
+    assert not details.proto.expanded
+    table, = details.dataframe
+    verdict, = [item for item in (*app.success, *app.warning) if "unresolved scans" in item.value]
+    page = list(app.main)
+    assert page.index(verdict) < page.index(button(app, FREEZE)) < page.index(table)
     if not mixed:
         assert all(widget.key != INSTRUMENT_RADIO for widget in app.radio)
+        assert verdict.value == "Ready to freeze · 0 unresolved scans."
+        app.number_input(key="_rc6_value_qc_min_retained").set_value(100).run()
+        assert any("0 unresolved scans. Insufficient retained spectra" in item.value
+                   for item in app.warning)
+        confirm = next(w for w in app.checkbox if w.label.startswith("Confirm suggested Keep"))
+        confirm.check().run()
+        assert button(app, FREEZE).disabled
         return
 
     def confirm():
@@ -223,9 +236,10 @@ def test_spectral_qc_calibration_instrument(tmp_path, monkeypatch, mixed):
 
     assert app.radio(key=INSTRUMENT_RADIO).options == INSTRUMENTS
     assert app.radio(key=INSTRUMENT_RADIO).value is None
-    assert any(item.value == "Choose the setting for calibration." for item in app.info)
-    assert "Scans to retain: 8 · Scans to exclude: 0 · Scans to resolve before freezing: 0" in {
-        item.value for item in app.markdown
+    assert verdict.value == ("Cannot freeze yet · 0 unresolved scans across all settings. "
+                             "Choose the setting for calibration.")
+    assert "Scans to retain: 8 · Scans to exclude: 0" in {
+        item.value for item in details.markdown
     }
     confirm().check().run()
     assert app.radio(key=INSTRUMENT_RADIO).value is None and button(app, FREEZE).disabled

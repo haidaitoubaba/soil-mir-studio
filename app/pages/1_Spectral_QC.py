@@ -1537,8 +1537,10 @@ source_name = batch_label or data.laboratory or Path(directory).name
 active_method = (f"USDA-style · {criteria.reference_mode}"
                  if comparison_method == "USDA-style" else "All-pairwise Pearson")
 operator = "≥" if comparison_method == "USDA-style" else ">"
-st.caption(f"{source_name} · {strategy} · {active_method} · {operator} {criteria.similarity:g}% "
-           f"· {plan_label}")
+batch_summary = (f"{source_name} · {strategy} · {active_method} · "
+                 f"{operator} {criteria.similarity:g}% · {plan_label}")
+if section != "Calibration":
+    st.caption(batch_summary)
 if st.session_state.get("qc_review_notice"):
     st.success(st.session_state.pop("qc_review_notice"))
 summary = tables["Sample QC"]
@@ -1619,14 +1621,7 @@ elif section == "Export":
             st.warning(str(exc))
 
 elif section == "Calibration":
-    st.subheader("Optional: use reviewed spectra for calibration")
-    st.warning(
-        "QC does not change PLSR inputs unless you explicitly freeze and select a manifest "
-        "in Modeling → Data. All pending non-passing files must be resolved."
-    )
-    st.caption(f"This selection uses {active_method} with threshold {operator} "
-               f"{criteria.similarity:g}%. The manifest records the rule and review decisions.")
-    st.divider()
+    readiness = st.empty()
     settings = batch_settings(data)
     setting = None
     if settings:
@@ -1637,8 +1632,6 @@ elif section == "Calibration":
         st.caption("This folder has scans measured with more than one setting. Pick the one "
                    "setting to use for calibration; scans of the other settings are not "
                    "included.")
-        if setting is None:
-            st.info("Choose the setting for calibration.")
     min_retained = remember_widget(st, "number_input", "Minimum retained scans per sample",
                                    key="qc_min_retained", min_value=2, value=2)
     allow_single = remember_widget(
@@ -1652,32 +1645,42 @@ elif section == "Calibration":
         st.session_state.pop("qc_frozen", None)
         changed = "Calibration options" if settings else "Calibration retention options"
         st.info(f"{changed} changed; freeze the selection again.")
+    selection_preview = None
+    can_freeze = False
     try:
         _, selection_preview = review_selection(
             data, tables, st.session_state.qc_reviews, min_retained=min_retained,
             setting=setting,
         )
-        omitted = len(selection_preview.get("not_included", []))
-        omitted_count = f" · Scans outside selected setting: {omitted}" if omitted else ""
-        st.write(
-            f"Scans to retain: {len(selection_preview['retained'])} · "
-            f"Scans to exclude: {len(selection_preview['excluded'])} · "
-            f"Scans to resolve before freezing: {len(selection_preview['pending'])}{omitted_count}"
-        )
-        st.caption("The preview includes saved Keep decisions and suggested Keep from passing "
-                   "groups awaiting confirmation.")
-        with st.expander("Retained scans by sample"):
-            show_table(pd.DataFrame(list(selection_preview["retained_counts"].items()),
-                                      columns=["Sample ID", "Retained scans"]), hide_index=True)
+        pending = len(selection_preview["pending"])
+        unresolved = f"{pending:,} unresolved {'scan' if pending == 1 else 'scans'}"
+        if settings and setting is None:
+            readiness.warning(f"Cannot freeze yet · {unresolved} across all settings. "
+                              "Choose the setting for calibration.")
+        elif pending:
+            readiness.warning(f"Cannot freeze yet · {unresolved}. Review or exclude them first.")
+        else:
+            review_selection(
+                data, tables, st.session_state.qc_reviews, freeze=True,
+                min_retained=min_retained, allow_single=allow_single, setting=setting,
+            )
+            can_freeze = output_ready
+            if st.session_state.get("qc_frozen"):
+                readiness.success(f"Selection frozen · {unresolved}.")
+            elif can_freeze:
+                readiness.success(f"Ready to freeze · {unresolved}.")
+            else:
+                readiness.warning(f"Cannot freeze yet · {unresolved}. Check the QC output folder.")
     except ValueError as exc:
-        st.warning(str(exc))
+        unresolved = " · 0 unresolved scans" if selection_preview is not None else ""
+        readiness.warning(f"Cannot freeze yet{unresolved}. {exc}")
     confirmed = st.checkbox(
         "Confirm suggested Keep for passing groups and all recorded manual decisions",
         key=f"qc_freeze_confirm_{st.session_state.get('qc_review_revision', 0)}"
             f"_{min_retained}_{allow_single}" + (f"_{setting}" if settings else ""),
     )
     if st.button("Freeze reviewed spectra for calibration",
-                 disabled=not output_ready or not confirmed or (bool(settings) and setting is None)):
+                 disabled=not can_freeze or not confirmed):
         try:
             cross_batch, full_tables = comparison_data(data, criteria, tables)
             payload = build_manifest(
@@ -1698,9 +1701,23 @@ elif section == "Calibration":
             st.session_state.qc_frozen = str(path)
             st.session_state.rc6_qc_frozen_options = frozen_options
             st.session_state.qc_saved_folder = str(folder)
-            st.success(f"Frozen manifest: {path}")
+            readiness.success("Selection frozen · 0 unresolved scans.")
         except Exception as exc:
             st.error(str(exc))
     if st.session_state.get("qc_frozen"):
         st.code(st.session_state.qc_frozen)
         st.caption("Select this manifest explicitly in Modeling → Data.")
+    else:
+        st.caption("Freeze here, then select the manifest in Modeling → Data.")
+    with st.expander("Calibration details"):
+        st.caption(batch_summary)
+        st.caption("The manifest records the rule and review decisions.")
+        if selection_preview is not None:
+            omitted = len(selection_preview.get("not_included", []))
+            omitted_count = f" · Scans outside selected setting: {omitted}" if omitted else ""
+            st.write(f"Scans to retain: {len(selection_preview['retained'])} · "
+                     f"Scans to exclude: {len(selection_preview['excluded'])}{omitted_count}")
+            st.caption("The preview includes saved Keep decisions and suggested Keep from passing "
+                       "groups awaiting confirmation.")
+            show_table(pd.DataFrame(list(selection_preview["retained_counts"].items()),
+                                    columns=["Sample ID", "Retained scans"]), hide_index=True)
