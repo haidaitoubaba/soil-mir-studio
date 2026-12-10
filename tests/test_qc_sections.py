@@ -135,6 +135,10 @@ def test_qc_sections_keep_batch_review_and_filter(tmp_path, monkeypatch):
     assert len(app.session_state["qc_reviews"]) == 3
     assert len(evaluations) == 2
     section(app, "Compare")
+    assert app.button(key=section_key("qc_compare", "Cross-setting")).proto.disabled
+    assert not app.button(key=section_key("qc_compare", "Repeat-scan QC")).proto.disabled
+    assert any("the batch has only one setting" in c.value for c in app.caption)
+    assert sum(e.label == "Metric definitions and thresholds" for e in app.expander) == 1
     app.radio(key="_rc6_value_qc_comparison_view").set_value("Disagreements").run()
     assert not app.exception
     assert app.session_state["rc6_section_qc"] == "Compare"
@@ -221,7 +225,9 @@ def test_quick_reference_changes_review_and_saved_snapshot(tmp_path, monkeypatch
     scores = app.session_state["rc6_qc_tables"]["USDA Scan Scores"]
     assert scores["Required comparison"].sum() == 3 and scores["Weight"].eq(1).all()
     assert scores["Weighting"].eq("Equal weights (default 1)").all()
-    assert "Only all-pairwise passed" in app.radio(key="_rc6_value_qc_comparison_view").options
+    view = app.radio(key="_rc6_value_qc_comparison_view")
+    assert view.options[0] == "All groups" and view.value == "Both"
+    assert any(label.startswith("Only all-pairwise passed · ") for label in view.options)
     section(app, "Export")
     # Historical snapshot fixture retains its recorded results and decisions.
     historical = dict(frozen, schema=1)

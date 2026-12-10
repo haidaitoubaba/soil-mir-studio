@@ -15,6 +15,7 @@ from soil_mir.ui_projects import (
     apply_project_default, keep_project_path, known_spectra_folders, project_folder,
     show_output_directory,
 )
+from soil_mir.ui_qc_compare import UNRELIABLE_RATIO_HELP, ratio_band_styles
 from soil_mir.ui_qc_setup import qc_output_default, render_setup
 from soil_mir.ui_qc_source import (
     canonical_directory, effective_directory, guard_source, invalidate_source, source_mode,
@@ -42,8 +43,8 @@ from soil_mir.services.spectral_qc import (
 )
 
 from soil_mir.services.metric_guide import (
-    BAND_COLORS, BAND_COLUMN, RATIO_COLUMN, REPLICATE_R_COLUMN, column_help, guide_markdown,
-    ratio_band,
+    BAND_COLUMN, MEDIAN_RATIO_COLUMN, RATIO_COLUMN, REPLICATE_R_COLUMN, column_help,
+    guide_markdown,
 )
 from soil_mir.services.qc_manifest import (
     CSV_TABLE, DECISION_ORDER, ORIGINAL_FILES, SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS,
@@ -162,25 +163,40 @@ def review_editor(frame, key, file_table, *, columns=None):
             save_review_edits(edited.to_dict("records"), file_table)
 
 
-def metric_guide(cross=False):
-    with st.expander("How to read these metrics"):
+def metric_guide(criteria, cross=False):
+    with st.expander("Metric definitions and thresholds"):
         guide = guide_markdown(criteria, cross=cross)
+        if cross:
+            guide += (
+                f"\n- {UNRELIABLE_RATIO_HELP}\n"
+                "- A high ratio alone cannot identify a baseline shift. Read it alongside "
+                "absolute NRMSE and repeat-scan agreement.\n\n"
+                "Statistics use the shared wavenumber range for each setting pair. "
+                "The viewer uses its own preprocessing and range. MSC uses the mean of "
+                "all aligned scans in the pair or plot. "
+                f"{ZOOM_CAPTION}"
+            )
         st.markdown(guide.replace("USDA Quick Compare", "USDA-style"))
 
 
-def metric_table(frame, colour=False, height="auto", *, columns=None, display=None):
+def ratio_help(column):
+    return f"{column_help(column)} {UNRELIABLE_RATIO_HELP}"
+
+
+def metric_table(
+    frame, colour=False, height="auto", *, columns=None, display=None,
+    ratio=RATIO_COLUMN, replicate_r=None, **kwargs,
+):
     """Metric tables with header help; optional ratio-band colouring."""
     config = {column: st.column_config.Column(help=text) for column in frame.columns
               if (text := column_help(column))}
     shown = frame
-    if colour and BAND_COLUMN in frame:
-        def paint(row):
-            fill = BAND_COLORS.get(row[BAND_COLUMN])
-            return [f"background-color: {fill}" if fill and name in (RATIO_COLUMN, BAND_COLUMN)
-                    else "" for name in row.index]
-        shown = frame.style.apply(paint, axis=1)
-    show_table(shown, hide_index=True, height=height, column_order=columns,
-               column_config={**config, **(display or {})})
+    if colour and ratio in frame:
+        styles = ratio_band_styles(frame[ratio], replicate_r, bands=frame.get(BAND_COLUMN))
+        styled = [column for column in (ratio, BAND_COLUMN) if column in frame]
+        shown = frame.style.apply(lambda _: styles, subset=styled)
+    show_table(shown, hide_index=True, width="stretch", height=height, column_order=columns,
+               column_config={**config, **(display or {})}, **kwargs)
 
 
 def display_controls(
@@ -229,46 +245,111 @@ def method_tables(data, window, poly, *, compute):
     return cache.get(key, (None, None))
 
 
-def show_method_samples(by_sample):
-    """Each sample's metrics under every preprocessing method, one table per setting pair."""
-    st.markdown("**Each sample across preprocessing methods**")
-    if by_sample.empty:
-        return
-    left, right = st.columns(2)
-    metric = remember_widget(left, "selectbox", "Metric", key="qc_method_samples_metric",
-                             options=SAMPLE_METHOD_METRICS)
-    samples = list(dict.fromkeys(by_sample["Sample ID"]))
-    highlight = remember_widget(right, "selectbox", "Sample to highlight on chart",
-                                key="qc_method_samples_sample", options=samples)
-    pairs = by_sample.groupby(["Setting A", "Setting B"], sort=False)
-    for (a, b), frame in pairs:
-        if pairs.ngroups > 1:
-            st.markdown(f"*{pair_label((a, b))}*")
+def show_method_matrix(by_pair, metric, show_replicate_r):
+    matrices = []
+    for (a, b), frame in by_pair:
         matrix = sample_method_matrix(frame, metric)
-        ratios = list(dict.fromkeys(frame["Preprocessing"])) if metric == RATIO_COLUMN else []
-        config = {column: st.column_config.NumberColumn(
-            help=column_help(REPLICATE_R_COLUMN if column.endswith(REPLICATE_R_SHORT)
-                             else metric), format="%.3g")
-                  for column in matrix.columns[1:]}
-        shown = matrix
-        if ratios:
-            def paint(value):
-                fill = BAND_COLORS.get(ratio_band(value) if pd.notna(value) else None)
-                return f"background-color: {fill}" if fill else ""
-            shown = matrix.style.map(paint, subset=ratios)
-        show_table(shown, hide_index=True, column_config=config,
-                     height=min(36 * (len(matrix) + 1) + 3, 600))
+        if show_replicate_r and metric != RATIO_COLUMN:
+            replicate = sample_method_matrix(frame, REPLICATE_R_COLUMN).set_index("Sample ID")
+            matrix = matrix.join(replicate.add_suffix(f" {REPLICATE_R_SHORT}"), on="Sample ID")
+        if by_pair.ngroups > 1:
+            matrix = matrix.assign(**{"Setting A": a, "Setting B": b})
+        matrices.append(matrix)
+    matrix = pd.concat(matrices, ignore_index=True)
+    methods = [column for column in DISPLAY_METHODS if column in matrix]
+    columns = ["Sample ID"]
+    if by_pair.ngroups > 1:
+        columns.extend(("Setting A", "Setting B"))
+    config = {}
+    for method in methods:
+        columns.append(method)
+        help_text = ratio_help(metric) if metric == RATIO_COLUMN else column_help(metric)
+        config[method] = st.column_config.NumberColumn(help=help_text, format="%.3g")
+        if show_replicate_r:
+            replicate = f"{method} {REPLICATE_R_SHORT}"
+            columns.append(replicate)
+            config[replicate] = st.column_config.NumberColumn(
+                help=column_help(REPLICATE_R_COLUMN), format="%.3g",
+            )
+    shown = matrix
+    if metric == RATIO_COLUMN:
+        shown = matrix.style.apply(
+            lambda ratios: ratio_band_styles(ratios, matrix[f"{ratios.name} {REPLICATE_R_SHORT}"]),
+            subset=methods,
+        )
+        # Hidden columns remain available to the styler, but stay out of the display.
+        config.update({column: None for column in matrix.columns if column not in columns})
+    show_table(shown, hide_index=True, width="stretch", column_order=columns, column_config=config,
+               height=min(36 * (len(matrix) + 1) + 3, 600))
+
+
+def method_settings() -> tuple[int, int]:
+    """SG settings of the preprocessing method comparison; they start from the statistics ones."""
+    _, default_window, default_poly = statistics_settings()
+    state = st.session_state
+    return (state.get("rc6_value_qc_method_window", default_window),
+            state.get("rc6_value_qc_method_poly", default_poly))
+
+
+def show_method_comparison(data, chosen, pairs):
+    compute = st.button("Compare all preprocessing methods")
+    _, default_window, default_poly = statistics_settings()
+    state = st.session_state
+    window, poly = method_settings()
+    by_sample, methods = method_tables(data, window, poly, compute=compute)
+    cache = state.qc_cross_comparison_cache
+    available = by_sample if by_sample is not None else next(
+        (samples for key, (samples, _) in cache.items() if key[0] == id(data)), None,
+    )
+    if available is None:
+        return
+
+    samples = list(dict.fromkeys(filter_pairs(available, chosen, pairs)["Sample ID"]))
+    metric_col, sample_col, window_col, poly_col = st.columns([3, 2, 1.4, 1.4])
+    metric = remember_widget(metric_col, "selectbox", "Metric", key="qc_method_samples_metric",
+                             options=SAMPLE_METHOD_METRICS)
+    highlight = remember_widget(sample_col, "selectbox", "Sample to highlight on chart",
+                                key="qc_method_samples_sample", options=samples)
+    remember_widget(window_col, "number_input", "SG window (points)",
+                    key="qc_method_window", min_value=3, value=default_window, step=2)
+    remember_widget(poly_col, "number_input", "SG polynomial order",
+                    key="qc_method_poly", min_value=1, value=default_poly)
+    if methods is None or not samples:
+        return
+
+    by_pair = filter_pairs(by_sample, chosen, pairs).groupby(["Setting A", "Setting B"],
+                                                            sort=False)
+    st.caption("Read the ratio together with replicate Pearson r.")
+    for (a, b), frame in by_pair:
+        if by_pair.ngroups > 1:
+            st.markdown(f"*{pair_label((a, b))}*")
         figure = method_samples_figure(
             frame, metric, highlight, REPLICATE_R_COLUMN, dark=st.context.theme.type == "dark",
         )
-        st.plotly_chart(figure, theme="streamlit", config=PLOTLY_CONFIG,
+        st.plotly_chart(figure, theme="streamlit", config=PLOTLY_CONFIG, width="stretch",
                         key=f"qc_method_samples_{a}_{b}")
-    st.caption(
-        "Each row is one sample; the last row is the median across samples and matches the "
-        "table above. For the cross ÷ replicate ratio, the column next to each method is the "
-        "median Pearson r between that sample's repeat scans after that preprocessing. A low "
-        "ratio only means the settings agree if replicate r stays high."
-    )
+
+    view = section_navigation("qc_method_values", compact=True)
+    if view == "Method summary":
+        frame = filter_pairs(methods, chosen, pairs)
+        first = ("Setting A", "Setting B", "Preprocessing", MEDIAN_RATIO_COLUMN,
+                 REPLICATE_R_COLUMN, "Samples")
+        display = {
+            column: st.column_config.NumberColumn(
+                format="%d" if pd.api.types.is_integer_dtype(frame[column]) else "%.2f",
+                help=ratio_help(column) if column == MEDIAN_RATIO_COLUMN else column_help(column),
+            )
+            for column in frame.columns if column not in (*first[:3], "Status")
+        }
+        metric_table(frame, colour=True, ratio=MEDIAN_RATIO_COLUMN,
+                     replicate_r=frame[REPLICATE_R_COLUMN],
+                     columns=(*first, *(column for column in frame if column not in first)),
+                     display=display, height=min(36 * (len(frame) + 1) + 3, 600))
+    else:
+        show_replicate_r = metric != REPLICATE_R_COLUMN and remember_widget(
+            st, "toggle", "Show replicate r", key="qc_method_show_replicate_r", value=False,
+        )
+        show_method_matrix(by_pair, metric, show_replicate_r)
 
 
 def comparison_data(data, criteria, tables):
@@ -293,7 +374,13 @@ def report_tables(data, tables):
     settings = pd.DataFrame([{
         "Field": "Cross-setting statistics preprocessing", "Value": setting,
     }])
-    by_sample, methods = method_tables(data, window, poly, compute=True)
+    method_window, method_poly = method_settings()
+    if (method_window, method_poly) != (window, poly):
+        settings = pd.concat([settings, pd.DataFrame([{
+            "Field": "Preprocessing method comparison SG",
+            "Value": f"SG window {method_window}, polynomial order {method_poly}",
+        }])], ignore_index=True)
+    by_sample, methods = method_tables(data, method_window, method_poly, compute=True)
     return {
         **tables,
         **statistics_tables(data, tables, method, window, poly),
@@ -420,10 +507,7 @@ def show_cross_setting_plots(data):
                   f"(shared by {first} and {second})." if pair_axis is not None else "")
         st.caption(
             f"Overlay range: {axis.min():.0f}–{axis.max():.0f} cm⁻¹ (shared by the settings "
-            f"shown).{shared} These plots and the range statistics below use Display "
-            "preprocessing; the tables above use Statistics preprocessing. The QC report lists "
-            "the mean difference by region for every sample and pair of settings in the sheet "
-            f"Cross-setting mean diff. MSC uses the mean of all scans in each plot. {ZOOM_CAPTION}"
+            f"shown).{shared}"
         )
     if pair_spectra is None:
         return
@@ -510,6 +594,176 @@ def filter_pairs(frame, chosen, all_pairs):
         return frame.loc[frame[PAIR_COLUMN].isin([pair_label(pair) for pair in chosen])]
     keys = pd.Series(list(zip(frame["Setting A"], frame["Setting B"])), index=frame.index)
     return frame.loc[keys.isin(chosen)]
+
+
+def show_repeat_scan_comparison(data, criteria, tables):
+    sensitivity = tables["Threshold Sensitivity"]
+    selected = sensitivity["Threshold (%)"].eq(criteria.similarity)
+    current = sensitivity.loc[selected].iloc[0]
+    unit = "sample × setting groups" if batch_settings(data) else "samples"
+    for col, (label, rate, count) in zip(st.columns(3), [
+        ("USDA-style pass rate", "USDA-style pass rate (%)", "USDA evaluable"),
+        ("Pearson pass rate", "All-pairwise pass rate (%)", "All-pairwise evaluable"),
+        ("Method agreement", "Agreement (%)", "Comparable samples"),
+    ]):
+        count_value = int(current[count])
+        col.metric(label, f"{current[rate]:.2f}%" if count_value else "N/A")
+        scope = " by both methods" if count == "Comparable samples" else ""
+        col.caption(f"{count_value} {unit} evaluable{scope}")
+
+    labels = {
+        "Both": "All groups",
+        "Disagreements": "Disagreements",
+        "Only USDA passed": (
+            f"Only USDA-style passed · {int(current['USDA pass / all-pair not pass'])}"
+        ),
+        "Only all-pairwise passed": (
+            f"Only all-pairwise passed · {int(current['All-pair pass / USDA not pass'])}"
+        ),
+        "Not comparable": f"Not comparable · {int(current['Not comparable'])}",
+    }
+    view = remember_widget(st, "radio", "Comparison view", options=list(labels),
+                           format_func=labels.__getitem__, horizontal=True,
+                           key="qc_comparison_view")
+    displayed = tables["Method Comparison"]
+    if view == "Disagreements":
+        displayed = displayed.loc[displayed["Method agreement"] == "Disagree"]
+    elif view in ("Only USDA passed", "Only all-pairwise passed"):
+        method = ("USDA-style status" if view == "Only USDA passed"
+                  else "All-pairwise Pearson status")
+        displayed = displayed.loc[(displayed["Method agreement"] == "Disagree")
+                                  & (displayed[method] == "Pass")]
+    elif view == "Not comparable":
+        displayed = displayed.loc[displayed["Method agreement"] == "Not comparable"]
+    display_scores(
+        displayed,
+        columns=("Sample ID", "USDA-style status", "All-pairwise Pearson status",
+                 "Method agreement", "USDA-style min similarity (%)",
+                 "All-pairwise Pearson min similarity (%)"),
+        config={
+            "USDA-style status": "USDA-style",
+            "All-pairwise Pearson status": "Pearson",
+            "Method agreement": "Agreement",
+            "USDA-style min similarity (%)": st.column_config.NumberColumn(
+                "USDA min (%)", format="%.2f"),
+            "All-pairwise Pearson min similarity (%)": st.column_config.NumberColumn(
+                "Pearson min (%)", format="%.2f"),
+        },
+    )
+    with st.expander("What if the similarity cutoff changes?"):
+        highlight = selected.map({True: "background-color: rgba(128, 128, 128, 0.24)", False: ""})
+        show_table(
+            sensitivity.style.apply(lambda _: highlight), hide_index=True, width="stretch",
+            column_order=(
+                "Threshold (%)", "Comparable samples", "Not comparable",
+                "USDA-style pass rate (%)", "All-pairwise pass rate (%)", "Agreement (%)",
+            ),
+            column_config={
+                "Comparable samples": "Comparable",
+                "USDA-style pass rate (%)": st.column_config.NumberColumn(
+                    "USDA pass (%)", format="%.2f"),
+                "All-pairwise pass rate (%)": st.column_config.NumberColumn(
+                    "Pearson pass (%)", format="%.2f"),
+                "Agreement (%)": st.column_config.NumberColumn(format="%.2f"),
+            },
+        )
+
+    with st.expander("Score distributions and exploratory limits"):
+        summary = tables["Sample QC"]
+        usda = criteria.comparison_method == "USDA-style"
+        similarity = "USDA min score (%)" if usda else "Min similarity (%)"
+        similarity_label = "USDA-style" if usda else "All-pairwise Pearson"
+        for col, (metric, title, label) in zip(st.columns(2), [
+            (similarity, "Lowest similarity by QC group", f"{similarity_label} similarity (%)"),
+            ("Max NRMSE (%)", "Highest repeat-scan NRMSE by QC group", "NRMSE (%)"),
+        ]):
+            values = summary[metric].dropna()
+            if values.empty:
+                continue
+            figure = histogram_chart(values, label, dark=st.context.theme.type == "dark")
+            figure.update_layout(title_text=title, yaxis_title="QC groups (count)")
+            figure.update_traces(hovertemplate=(
+                "%{customdata[0]:.5g}–%{customdata[1]:.5g}%: %{y} groups<extra></extra>"
+            ))
+            if metric == similarity:
+                figure.add_vline(x=criteria.similarity, line_dash="dash",
+                                 annotation_text=f"Cutoff {criteria.similarity:g}%")
+            col.plotly_chart(figure, theme="streamlit", config=PLOTLY_CONFIG,
+                             key=f"qc_histogram_{metric}")
+        st.caption("MAD is a batch-derived exploratory reference and never changes pass/fail.")
+        show_table(tables["Threshold diagnostics"], hide_index=True, width="stretch")
+
+
+def show_cross_setting_comparison(data, tables, pairs):
+    method, window, poly = display_controls(st, "qc_cross_stats", label="Statistics preprocessing")
+    cross_tables = statistics_tables(data, tables, method, window, poly)
+    chosen = pairs
+    if len(pairs) > 1:
+        labels = [pair_label(pair) for pair in pairs]
+        picked = qc_multiselect("Pairs of settings to show",
+                                key="qc_cross_pairs", options=labels, default=labels)
+        chosen = [pair for pair in pairs if pair_label(pair) in picked]
+        if not chosen:
+            st.info("Choose at least one pair of settings to show in the tables.")
+
+    colour = remember_widget(st, "toggle", "Colour ratio bands", key="qc_cross_colour", value=True)
+    st.caption("A ratio near 1 means the difference between settings is similar to repeat-scan "
+               "variation.")
+    frame = filter_pairs(cross_tables["Cross-setting summary"], chosen, pairs)
+    pair_rows = filter_pairs(cross_tables["Cross-setting QC"], chosen, pairs)
+    repeat = pair_rows.loc[pair_rows["Comparison"].ne("Cross-setting")].dropna(
+        subset=["Pearson r (%)"],
+    )
+    # The underlying repeat-scan scores already use the selected preprocessing and pair grid.
+    by_sample = repeat.groupby(["Sample ID", PAIR_COLUMN])["Pearson r (%)"].median()
+    names = frame["Setting A"] + " vs " + frame["Setting B"]
+    row_keys = pd.MultiIndex.from_arrays([frame["Sample ID"], names])
+    replicate_r = by_sample.reindex(row_keys).set_axis(frame.index)
+    row_samples = tuple(frame["Sample ID"])
+    identity = hashlib.sha256(json.dumps(row_keys.tolist()).encode()).hexdigest()[:16]
+    table_key = f"qc_cross_picker_{id(data)}_{identity}"
+    state = st.session_state
+
+    def select_row():
+        indices = state[table_key]["selection"]["rows"]
+        if len(indices) == 1 and 0 <= indices[0] < len(row_samples):
+            reset_remembered("qc_cross_sample", row_samples[indices[0]])
+
+    available = sorted({sample for sample, _, _ in data.cross_setting})
+    sample = valid_choice(state.get("rc6_value_qc_cross_sample"), available)
+    indices = state.get(table_key, {}).get("selection", {}).get("rows", [])
+    if not any(0 <= index < len(row_samples) and row_samples[index] == sample for index in indices):
+        indices = [row_samples.index(sample)] if sample in row_samples else []
+    selection = {"selection": {"rows": indices, "columns": [], "cells": []}}
+    if table_key in state and state[table_key]["selection"]["rows"] != indices:
+        state[table_key] = selection
+
+    shape = "Median cross-setting Pearson r (%)"
+    nrmse = "Median cross-setting NRMSE (%)"
+    metric_table(
+        frame, colour, replicate_r=replicate_r,
+        columns=("Sample ID", "Setting A", "Setting B", shape, nrmse, RATIO_COLUMN,
+                 BAND_COLUMN, "Replicate basis"),
+        display={
+            shape: st.column_config.NumberColumn(
+                "Shape match r (%)", format="%.2f", help=column_help(shape)),
+            nrmse: st.column_config.NumberColumn(
+                "NRMSE (%)", format="%.2f", help=column_help(nrmse)),
+            RATIO_COLUMN: st.column_config.NumberColumn(
+                "Cross ÷ repeat", format="%.2f", help=ratio_help(RATIO_COLUMN)),
+        },
+        key=table_key, on_select=select_row, selection_mode="single-row",
+        selection_default=selection,
+    )
+    st.subheader("Cross-setting spectra")
+    st.caption("Scope: physical sample.")
+    show_cross_setting_plots(data)
+    with st.expander("Settings and scan counts"):
+        show_table(setting_list(data), hide_index=True, width="stretch")
+    with st.expander("Cross-setting mean differences"):
+        metric_table(filter_pairs(cross_tables["Cross-setting mean diff"], chosen, pairs))
+    with st.expander("Cross-setting and replicate pairs"):
+        metric_table(pair_rows, colour)
 
 
 def comparison_downloads(data, criteria, tables):
@@ -1044,7 +1298,6 @@ st.caption(f"{source_name} · {strategy} · {active_method} · {operator} {crite
 if st.session_state.get("qc_review_notice"):
     st.success(st.session_state.pop("qc_review_notice"))
 summary = tables["Sample QC"]
-comparison = tables["Method Comparison"]
 timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
 
 if section == "Samples":
@@ -1078,172 +1331,31 @@ if section == "Samples":
 
 elif section == "Compare":
     cross_batch, comparison_tables = comparison_data(data, criteria, tables)
-    st.subheader("USDA-style and all-pairwise Pearson")
-    st.caption(f"USDA-style uses {criteria.reference_mode} as reference and accepts scores ≥ "
-               f"{criteria.similarity:g}%. Pearson requires every pair to score > "
-               f"{criteria.similarity:g}%. This comparison uses similarity alone.")
-    metric_guide()
-    sensitivity = comparison_tables["Threshold Sensitivity"]
-    current = sensitivity.loc[sensitivity["Threshold (%)"] == criteria.similarity].iloc[0]
-    n = int(current["Comparable samples"])
-    unit = "sample × setting groups" if batch_settings(data) else "physical samples"
-    a, b, c = st.columns(3)
-    for col, label, rate, count in [
-        (a, "USDA-style pass rate", "USDA-style pass rate (%)", "USDA evaluable"),
-        (b, "Pearson pass rate", "All-pairwise pass rate (%)", "All-pairwise evaluable"),
-    ]:
-        count_value = int(current[count])
-        col.metric(label, f"{current[rate]:.2f}%" if count_value else "N/A")
-        col.caption(f"Evaluable {unit}: {count_value}")
-    c.metric("Method agreement", f"{current['Agreement (%)']:.2f}%" if n else "N/A")
-    c.caption(f"{unit.capitalize()} evaluable by both methods: {n}")
-    a, b, c = st.columns(3)
-    a.metric("Only USDA-style passed", int(current["USDA pass / all-pair not pass"]))
-    b.metric("Only all-pairwise passed", int(current["All-pair pass / USDA not pass"]))
-    c.metric("Not comparable", int(current["Not comparable"]))
+    has_cross = bool(cross_batch.cross_setting)
+    part = section_navigation("qc_compare", disabled=() if has_cross else ("Cross-setting",))
+    if not has_cross:
+        reason = ("the batch has only one setting." if len(batch_settings(cross_batch)) < 2
+                  else "no sample was measured in more than one setting.")
+        st.caption(f"Cross-setting is unavailable because {reason}")
+    if part == "Repeat-scan QC":
+        st.caption(f"Reference: {criteria.reference_mode} · Similarity cutoff: "
+                   f"{criteria.similarity:g}% · USDA-style ≥ cutoff · Pearson > cutoff")
+    else:
+        st.caption("Diagnostic only, no pass/fail. A setting is an instrument or a file-name "
+                   "tag such as noCO2.")
+    metric_guide(criteria, cross=has_cross)
 
-    @st.fragment
-    def method_comparison():
-        st.subheader("Method comparison and threshold sensitivity")
-        view = remember_widget(st, "radio", "Comparison view",
-                               options=["Both", "Disagreements", "Only USDA passed",
-                                        "Only all-pairwise passed", "Not comparable"],
-                               format_func=lambda choice: choice.replace("USDA ", "USDA-style "),
-                               horizontal=True, key="qc_comparison_view")
-        displayed = comparison
-        if view == "Disagreements":
-            displayed = comparison.loc[comparison["Method agreement"] == "Disagree"]
-        elif view in ("Only USDA passed", "Only all-pairwise passed"):
-            method = ("USDA-style status" if view == "Only USDA passed"
-                      else "All-pairwise Pearson status")
-            displayed = comparison.loc[(comparison["Method agreement"] == "Disagree")
-                                       & (comparison[method] == "Pass")]
-        elif view == "Not comparable":
-            displayed = comparison.loc[comparison["Method agreement"] == "Not comparable"]
-        display_scores(
-            displayed,
-            columns=("Sample ID", "USDA-style status", "All-pairwise Pearson status",
-                     "Method agreement", "USDA-style min similarity (%)",
-                     "All-pairwise Pearson min similarity (%)"),
-            config={
-                "Sample ID": st.column_config.TextColumn(width=172),
-                "USDA-style status": st.column_config.TextColumn("USDA-style", width=100),
-                "All-pairwise Pearson status": st.column_config.TextColumn("Pearson", width=92),
-                "Method agreement": st.column_config.TextColumn("Agreement", width=113),
-                "USDA-style min similarity (%)": st.column_config.NumberColumn(
-                    "USDA min (%)", width=100, format="%.2f"),
-                "All-pairwise Pearson min similarity (%)": st.column_config.NumberColumn(
-                    "Pearson min (%)", width=108, format="%.2f"),
-            },
-        )
-        show_table(
-            sensitivity, hide_index=True,
-            column_order=(
-                "Threshold (%)", "Comparable samples", "Not comparable",
-                "USDA-style pass rate (%)", "All-pairwise pass rate (%)", "Agreement (%)",
-            ),
-            column_config={
-                "Comparable samples": st.column_config.NumberColumn("Comparable", width=108),
-                "USDA-style pass rate (%)": st.column_config.NumberColumn(
-                    "USDA pass (%)", format="%.2f", width=112),
-                "All-pairwise pass rate (%)": st.column_config.NumberColumn(
-                    "Pearson pass (%)", format="%.2f", width=125),
-                "Agreement (%)": st.column_config.NumberColumn(format="%.2f"),
-            },
-        )
-    method_comparison()
-
-    if not summary.empty:
-        a, b = st.columns(2)
-        min_score = ("USDA min score (%)" if comparison_method == "USDA-style"
-                     else "Min similarity (%)")
-        for col, metric in [(a, min_score), (b, "Max NRMSE (%)")]:
-            values = summary[metric].dropna()
-            if not values.empty:
-                label = metric.replace("USDA ", "USDA-style ")
-                figure = histogram_chart(values, label, dark=st.context.theme.type == "dark")
-                col.plotly_chart(figure, theme="streamlit", config=PLOTLY_CONFIG,
-                                 key=f"qc_histogram_{metric}")
-        if cross_batch.cross_setting:
-            st.subheader("Cross-setting comparison")
-            st.caption(
-                "Compares scans of the same sample measured with different settings (another "
-                "instrument, or a file-name tag such as noCO2). Each pair of settings is compared "
-                "on the wavenumber range its scans share. The cross ÷ replicate ratio divides the "
-                "difference between settings by the difference between repeat scans. For "
-                "diagnostics only: these values do not affect pass/fail results."
-            )
-            show_table(setting_list(cross_batch), hide_index=True)
-            metric_guide(cross=True)
-            method, window, poly = display_controls(
-                st, "qc_cross_stats", label="Statistics preprocessing",
-            )
-            st.caption(
-                f"The tables use {method}. "
-                "MSC uses the mean of all aligned scans of each sample from both settings of a "
-                f"pair. RMSE and mean difference for this method are in {cross_unit(method)}, so "
-                "use NRMSE, Pearson r, SAM and the cross ÷ replicate ratio to compare "
-                "preprocessing methods."
-            )
-            cross_tables = statistics_tables(
-                cross_batch, comparison_tables, method, window, poly,
-            )
-            pairs = cross_setting_pairs(cross_batch)
-            chosen = pairs
-            if len(pairs) > 1:
-                labels = [pair_label(pair) for pair in pairs]
-                picked = qc_multiselect("Pairs of settings to show",
-                                         key="qc_cross_pairs", options=labels, default=labels)
-                chosen = [pair for pair in pairs if pair_label(pair) in picked]
-                if not chosen:
-                    st.info("Choose at least one pair of settings to show in the tables.")
-
-            colour = remember_widget(st, "toggle", "Colour ratio bands", key="qc_cross_colour",
-                                     value=True)
-            metric_table(
-                filter_pairs(cross_tables["Cross-setting summary"], chosen, pairs), colour,
-                columns=("Sample ID", "Setting A", "Setting B",
-                         "Median cross-setting Pearson r (%)", "Median cross-setting NRMSE (%)",
-                         RATIO_COLUMN, BAND_COLUMN),
-                display={
-                    "Median cross-setting Pearson r (%)": st.column_config.NumberColumn(
-                        "Pearson r (%)", width=105, format="%.2f"),
-                    "Median cross-setting NRMSE (%)": st.column_config.NumberColumn(
-                        "NRMSE (%)", width=99, format="%.2f"),
-                    RATIO_COLUMN: st.column_config.NumberColumn(
-                        "Cross ÷ repeat", width=118, format="%.2f", help=column_help(RATIO_COLUMN)),
-                },
-            )
-            if method != "Raw Spectra":
-                with st.expander("Cross-setting mean differences"):
-                    frame = cross_tables["Cross-setting mean diff"]
-                    metric_table(filter_pairs(frame, chosen, pairs))
-            with st.expander("Cross-setting and replicate pairs"):
-                metric_table(filter_pairs(cross_tables["Cross-setting QC"], chosen, pairs), colour)
-            st.subheader("Preprocessing method comparison")
-            compare = st.button("Compare all preprocessing methods")
-            by_sample, methods = method_tables(cross_batch, window, poly, compute=compare)
-            if methods is not None:
-                methods = filter_pairs(methods, chosen, pairs)
-                sg = ["SG window", "SG polynomial order"]
-                # Text cells keep the dash and the integers in one Arrow-compatible column.
-                metric_table(methods.assign(**{
-                    c: methods[c].map(lambda v: "—" if pd.isna(v) else str(int(v))) for c in sg
-                }),
-                             height=36 * (len(methods) + 1) + 3)  # every method visible
-                st.caption(
-                    f"SG window {window} points and polynomial order {poly} where applicable. "
-                    "Read the ratio together with the replicate Pearson r: when "
-                    "repeat scans no longer agree, as with derivatives over a short SG window, "
-                    "both differences are mostly noise and the ratio moves toward 1 without the "
-                    "settings agreeing better. A wider SG window reduces this noise."
-                )
-                show_method_samples(filter_pairs(by_sample, chosen, pairs))
-            with st.expander("Cross-setting spectra"):
-                st.caption("Scope: physical sample. Browse spectra across settings.")
-                show_cross_setting_plots(cross_batch)
-    with st.expander("Exploratory MAD thresholds"):
-        show_table(comparison_tables["Threshold diagnostics"], hide_index=True)
+    if part == "Repeat-scan QC":
+        show_repeat_scan_comparison(data, criteria, comparison_tables)
+    else:
+        view = section_navigation("qc_cross", compact=True)
+        pairs = cross_setting_pairs(cross_batch)
+        if view == "By sample":
+            show_cross_setting_comparison(cross_batch, comparison_tables, pairs)
+        else:
+            labels = state.get("rc6_value_qc_cross_pairs", [pair_label(p) for p in pairs])
+            chosen = [pair for pair in pairs if len(pairs) == 1 or pair_label(pair) in labels]
+            show_method_comparison(cross_batch, chosen, pairs)
 
 elif section == "Export":
     st.subheader("Export QC results")

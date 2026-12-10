@@ -10,6 +10,9 @@ from soil_mir.ui_navigation import ICONS, MODELING_PAGE, section_key, tile_butto
 SECTIONS = {
     "modeling": ("Data", "Properties", "Validation", "Train", "Results"),
     "qc": ("Setup", "Samples", "Compare", "Export", "Calibration"),
+    "qc_compare": ("Repeat-scan QC", "Cross-setting"),
+    "qc_cross": ("By sample", "Preprocessing methods"),
+    "qc_method_values": ("Method summary", "Per-sample values"),
     "modeling_results": ("Overview", "Diagnostics", "Detailed Results", "Export"),
     "predict": ("Model", "Input and run", "Results"),
     "history": ("Run Library", "Run Details", "Saved Models", "Management"),
@@ -39,7 +42,7 @@ def open_modeling(section):
     st.switch_page(MODELING_PAGE)
 
 
-def section_navigation(page):
+def section_navigation(page, *, disabled=(), compact=False):
     """Only callers' selected section should be rendered; preserve on return."""
     options = SECTIONS[page]
     saved = f"rc6_section_{page}"
@@ -53,14 +56,19 @@ def section_navigation(page):
         previous = "Input and run"
     current = valid_choice(previous, options)
     st.session_state[saved] = current
-
-    def select(value):
-        st.session_state[saved] = value
-
-    for col, value in zip(st.columns(len(options)), options):
-        tile_button(col, value, ICONS[value], key=section_key(page, value),
-                    selected=value == current, on_click=select, args=(value,))
-    st.divider()
+    current = valid_choice(current, [option for option in options if option not in disabled])
+    if compact:
+        row = st.container(horizontal=True, gap="small")
+        for value in options:
+            row.button(value, key=section_key(page, value), disabled=value in disabled,
+                       type="primary" if value == current else "secondary",
+                       on_click=request_section, args=(page, value))
+    else:
+        for col, value in zip(st.columns(len(options)), options):
+            tile_button(col, value, ICONS[value], key=section_key(page, value),
+                        selected=value == current, disabled=value in disabled,
+                        on_click=request_section, args=(page, value))
+        st.divider()
     return current
 
 

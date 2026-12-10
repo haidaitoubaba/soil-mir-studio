@@ -228,11 +228,14 @@ def _qc(contract, tmp_path, monkeypatch):
     for name in SECTIONS[page][2:]:
         contract.section(page, app, name)
         if name == "Compare":
-            contract.click(page, app, "Compare all preprocessing methods")
+            app.button(key=section_key("qc_compare", "Cross-setting")).click().run()
             for key in ("_rc6_value_qc_cross_method", "_rc6_value_qc_cross_stats_method"):
                 contract.set(page, app, "selectbox", key, "SG Smoothing")
             contract.set(page, app, "selectbox", "_rc6_value_qc_cross_range", "Custom")
+            app.button(key=section_key("qc_cross", "Preprocessing methods")).click().run()
             contract.click(page, app, "Compare all preprocessing methods")
+            app.button(key=section_key("qc_method_values", "Per-sample values")).click().run()
+            contract.collect(page, app)
         if name == "Export":
             contract.set(page, app, "radio", "_rc6_value_qc_export_format", "CSV table")
             for choice in ("Review decisions", "Rescan list", "USDA scan scores"):
@@ -376,7 +379,7 @@ def test_ui_parameters_survive_relayout(request, observed_contract):
         return
     expected = load("ui_parameters.json")
     available = {item for items in actual.values() for item in items}
-    assert len({item for items in expected.values() for item in items}) == 212
+    assert len({item for items in expected.values() for item in items}) == 215
     missing = {}
     for section, items in expected.items():
         observed = (set(actual.get(section, ())) if section.startswith(

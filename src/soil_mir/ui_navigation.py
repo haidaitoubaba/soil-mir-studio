@@ -35,6 +35,8 @@ ICONS = {
     "Diagnostics": "monitoring",
     "Samples": "fact_check",
     "Compare": "compare_arrows",
+    "Repeat-scan QC": "fact_check",
+    "Cross-setting": "compare_arrows",
     "Export": "download",
     "Calibration": "science",
     "Validation": "verified_user",
@@ -62,10 +64,10 @@ def tile_label(label, icon, selected=False):
     return f"{material(icon)}  \n" + (f"**{label}**" if selected else label)
 
 
-def tile_button(container, label, icon, *, key, selected, on_click=None, args=()):
+def tile_button(container, label, icon, *, key, selected, on_click=None, args=(), disabled=False):
     kwargs = {
         "key": key, "help": label, "type": "primary" if selected else "secondary",
-        "use_container_width": True, "on_click": on_click, "args": args,
+        "use_container_width": True, "on_click": on_click, "args": args, "disabled": disabled,
     }
     # Older supported Streamlit versions wrap labels by default.
     if "wrap" in inspect.signature(st.button).parameters:
