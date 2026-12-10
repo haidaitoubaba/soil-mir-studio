@@ -417,7 +417,10 @@ def render_preflight(action):
             return
         payload, qc, signature, resume_dir = checked
         if not state.soil_mir_preflight_passed:
-            st.error("Preflight failed. All selected properties and methods must pass.")
+            table = state.soil_mir_preflight_table
+            failed = int((table["Status"] != "Pass").sum()) if "Status" in table else 0
+            st.error(f"Preflight failed · {failed} of {len(table)} checks did not pass. "
+                     "All selected properties and methods must pass; see Check details.")
         elif state.get("modeling_continue_signature") == signature:
             st.success("Preflight passed. Review the warnings before continuing.")
         else:
@@ -434,7 +437,7 @@ def render_preflight(action):
                 request_section("modeling", "Data")
                 st.rerun()
 
-    with st.expander("Check details"):
+    with st.expander("Check details", expanded=not state.soil_mir_preflight_passed):
         table = state.soil_mir_preflight_table.copy()
         table["Method"] = table["Method"].map(validation_method_label)
         show_table(table, hide_index=True)
