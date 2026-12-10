@@ -42,6 +42,8 @@ def show_measured_vs_predicted(measured, predicted, *, title, predicted_label, k
     ])
     chart.update_xaxes(range=bounds, constrain="domain")
     chart.update_yaxes(range=bounds, scaleanchor="x", scaleratio=1, constrain="domain")
+    # The equal-axis square shrinks to the default height; give it room.
+    chart.update_layout(height=620)
     _render(chart, figure, key)
 
 

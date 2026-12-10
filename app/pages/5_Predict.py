@@ -309,7 +309,8 @@ if not active_model_available() and section != "Results":
 
 model_path = state.get("soil_mir_predict_model_input", "")
 history_model = state.get("soil_mir_predict_selected_history_model") or {}
-if model_path:
+# Results already names the source model of the shown run.
+if model_path and section == "Input and run":
     st.caption(f"Model: {model_path} · rank {state.get('predict_saved_rank', '—')} · "
                f"{history_model.get('property', '')} {history_model.get('variant', '')}")
 
