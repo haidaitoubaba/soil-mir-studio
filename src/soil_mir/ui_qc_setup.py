@@ -42,11 +42,13 @@ ACCEPTANCE_DEFAULTS = {
     "qc_strategy": "Routine QC", "qc_method": "USDA-style",
     "qc_reference_mode": "Replicate 1",
 }
-RULE_DEFAULTS = {
-    **ACCEPTANCE_DEFAULTS, "qc_pattern": "Auto", "qc_custom_syntax": "Field template",
+GROUPING_DEFAULTS = {
+    "qc_pattern": "Auto", "qc_custom_syntax": "Field template",
     "qc_filename_template": "{sample}-{well}-{rep}",
     "qc_custom_pattern": r"(?P<sample>.+)_(?P<replicate>[0-9]+)\.[0-9]+",
-    "qc_range_mode": "auto", "qc_lower": 600., "qc_upper": 4000.,
+}
+SCORING_DEFAULTS = {
+    **ACCEPTANCE_DEFAULTS, "qc_range_mode": "auto", "qc_lower": 600., "qc_upper": 4000.,
     "qc_exclude_co2": False, "qc_region_input": ", ".join(f"{a}-{b}" for a, b in REGIONS),
 }
 
@@ -60,22 +62,27 @@ def reset_acceptance_defaults():
 
 
 def count_advanced_changes(state):
-    defaults = RULE_DEFAULTS.copy()
+    grouping = GROUPING_DEFAULTS.copy()
+    scoring = SCORING_DEFAULTS.copy()
     if state.get("rc6_qc_mapping") is not None and "qc_mapping_sheet_default" in state:
-        defaults["qc_mapping_sheet"] = state.qc_mapping_sheet_default
+        grouping["qc_mapping_sheet"] = state.qc_mapping_sheet_default
     if "qc_source_lab_default" in state:
-        defaults["qc_source_lab"] = state.qc_source_lab_default
+        grouping["qc_source_lab"] = state.qc_source_lab_default
     prefix = "rc6_value_"
     for key in state:
-        for kind, default in (
-            ("qc_reg_on_", False), ("qc_reg_p_", .01), ("qc_reg_f_", .03),
-            ("qc_setting_tag_", True),
+        for kind, default, rules in (
+            ("qc_reg_on_", False, scoring), ("qc_reg_p_", .01, scoring),
+            ("qc_reg_f_", .03, scoring), ("qc_setting_tag_", True, grouping),
         ):
             if key.startswith(prefix + kind):
-                defaults[key.removeprefix(prefix)] = default
+                rules[key.removeprefix(prefix)] = default
                 break
-    return (sum(state.get(prefix + key, value) != value for key, value in defaults.items())
-            + bool(state.get("rc6_qc_mapping")) + bool(state.get("qc_sample_overrides")))
+    grouping_changes = sum(state.get(prefix + key, value) != value
+                           for key, value in grouping.items())
+    grouping_changes += bool(state.get("rc6_qc_mapping")) + bool(state.get("qc_sample_overrides"))
+    scoring_changes = sum(state.get(prefix + key, value) != value
+                          for key, value in scoring.items())
+    return grouping_changes, scoring_changes
 
 
 def remember_mapping(key):
@@ -198,14 +205,14 @@ def render_setup():
     batch_label = remember_widget(st, "text_input", "Lab / instrument / batch label (optional)",
                                   key="qc_batch_label")
     grouping = st.container()
-    changes = count_advanced_changes(state)
-    label = "Rules and advanced settings"
-    if changes:
-        label += f" ({changes} changed)"
-    advanced = st.expander(label, key="qc_advanced_settings")
+    grouping_changes, scoring_changes = count_advanced_changes(state)
+    grouping_label = "File grouping" + (f" ({grouping_changes} changed)" if grouping_changes else "")
+    scoring_label = "Scoring rules" + (f" ({scoring_changes} changed)" if scoring_changes else "")
+    file_grouping = st.expander(grouping_label, key="qc_file_grouping")
+    scoring_rules = st.expander(scoring_label, key="qc_advanced_settings")
     if not directory.strip():
         grouping.info("Choose a spectra folder to preview sample grouping.")
-    with advanced:
+    with file_grouping:
         mapping = None
         with st.container():
             st.markdown("**Identity mapping (CSV / Excel)**")
@@ -260,6 +267,7 @@ def render_setup():
                     help="An optional group such as (?P<setting>[A-Za-z][A-Za-z0-9]*)? "
                          "identifies a setting tag such as noCO2.",
                 )
+    with scoring_rules:
         range_mode = remember_widget(
             st, "radio", "Pearson and diagnostic spectral range", key="qc_range_mode",
             options=["auto", "manual"],
@@ -388,7 +396,7 @@ def render_setup():
         laboratory = None
         if len(labs) > 1:
             laboratory = remember_widget(
-                advanced, "selectbox", "Source laboratory", key="qc_source_lab",
+                file_grouping, "selectbox", "Source laboratory", key="qc_source_lab",
                 options=labs, format_func=lambda lab: lab or "Unlabelled scans",
                 help="Each QC run compares scans from one laboratory.",
             )
@@ -397,7 +405,7 @@ def render_setup():
             names = [row[0] for row in inventory]
             embedded = {name: embedded[name] for name in names if name in embedded}
         tags = tag_candidates(names, pattern, mapping, embedded=embedded)
-        with advanced:
+        with file_grouping:
             disabled_tags = setting_tag_choices(tags, pattern)
         groups, unmatched, detected = resolve_groups(names, pattern, mapping, embedded=embedded,
                                                      disabled_tags=disabled_tags)
@@ -438,25 +446,6 @@ def render_setup():
                     grouping, "number_input", label, key=key, min_value=2, step=1,
                 )
                 chosen_targets[setting] = target
-            with grouping.expander("Replicate plan details"):
-                for setting, guess in ordered:
-                    if guess.consistent:
-                        prefix = f"For {setting}, most" if setting else "Most"
-                        st.caption(f"{prefix} samples have {guess.count} scans.")
-                        continue
-                    counts = "; ".join(
-                        f"{count} {'scan' if count == 1 else 'scans'}: "
-                        f"{frequency} {'sample' if frequency == 1 else 'samples'}"
-                        for count, frequency in sorted(guess.counts.items())
-                    )
-                    samples = f"With {setting}, samples" if setting else "Samples"
-                    observations = ("have different numbers of scans" if len(guess.counts) > 1
-                                    else "have fewer than two scans each")
-                    st.info(
-                        f"{samples} {observations} ({counts}). "
-                        f"The target is set to {chosen_targets[setting]}. "
-                        "If no target applies, set Replicate plan to Planned count unknown."
-                    )
             state.qc_expected_scope = scope
             if None in chosen_targets:
                 expected = chosen_targets[None]
@@ -469,7 +458,7 @@ def render_setup():
         defaults = resolve_expected(
             groups, expected, mapping, instrument_expected=instrument_expected,
         )
-        with advanced:
+        with file_grouping:
             st.markdown("**Expected replicates by sample**")
             st.caption("Blank override uses the mapping or the applicable replicate target. "
                        "The identity table can also include an Expected replicates column.")
@@ -511,28 +500,18 @@ def render_setup():
     except Exception as exc:
         st.error(f"Unable to preview naming pattern: {exc}")
         st.stop()
-    with grouping:
-        mismatches = [row for row in preview
-                      if row["Plan completeness"] not in {"Complete", "Unknown"}]
-        if mismatches:
-            mismatch_count = len(mismatches)
-            affected = "group differs" if mismatch_count == 1 else "groups differ"
-            st.warning(f"{mismatch_count} {affected} from the replicate plan.")
-            with st.expander("Groups that need a check"):
-                show_table(pd.DataFrame(mismatches), hide_index=True)
-        with st.expander("Grouping preview"):
-            st.caption(f"Filename rule: {detected} · {len(groups)} QC groups")
-            show_table(pd.DataFrame(preview), hide_index=True)
-        if details:
-            with st.expander("Scan identities and matched rules"):
-                show_table(pd.DataFrame(details), hide_index=True)
-        if unmatched:
-            st.warning(f"{len(unmatched)} unmatched files need a filename or mapping check.")
-            with st.expander("Unmatched files"):
-                reasons = (["Absent from mapping"] * len(unmatched) if mapping is not None
-                           else [match_filename(n, pattern)[1] for n in unmatched])
-                show_table(pd.DataFrame({"File / scan ID": unmatched, "Reason": reasons}),
-                           hide_index=True)
+    mismatches = [row for row in preview
+                  if row["Plan completeness"] not in {"Complete", "Unknown"}]
+    group_label = "group" if len(groups) == 1 else "groups"
+    check_label = "group" if len(mismatches) == 1 else "groups"
+    file_label = "file" if len(unmatched) == 1 else "files"
+    readiness = (f"{len(groups)} {group_label} found · "
+                 f"{len(mismatches)} {check_label} needing a check · "
+                 f"{len(unmatched)} unmatched {file_label}")
+    if mismatches or unmatched:
+        grouping.warning(readiness)
+    else:
+        grouping.caption(readiness)
     previous_config = st.session_state.get("qc_config")
     if previous_config and previous_config[1] != inventory:
         invalidate_source(st.session_state, "Input files have changed.")
@@ -540,8 +519,8 @@ def render_setup():
               exclude_co2, regions, mapping, range_mode, overrides, laboratory,
               criteria.usda_algorithm, instrument_expected, disabled_tags)
     st.session_state.rc6_qc_setup = (config, criteria, output)
-    if st.button("Run QC", type="primary", disabled=not groups):
-        progress = st.progress(0., text="Reading spectra")
+    if grouping.button("Run QC", type="primary", disabled=not groups):
+        progress = grouping.progress(0., text="Reading spectra")
         try:
             cache_root = Path.home() / ".soil_mir_app" / "qc_cache"
             if project:
@@ -575,6 +554,43 @@ def render_setup():
         except Exception as exc:
             invalidate_source(st.session_state, "QC did not complete successfully.")
             st.session_state.pop("qc_data", None)
-            st.error(f"QC failed: {exc}")
+            grouping.error(f"QC failed: {exc}")
+
+    with grouping:
+        with st.expander("Grouping preview"):
+            st.caption(f"Filename rule: {detected}")
+            show_table(pd.DataFrame(preview), hide_index=True)
+        if details:
+            with st.expander("Scan identities and matched rules"):
+                show_table(pd.DataFrame(details), hide_index=True)
+        if unmatched:
+            with st.expander("Unmatched files"):
+                reasons = (["Absent from mapping"] * len(unmatched) if mapping is not None
+                           else [match_filename(n, pattern)[1] for n in unmatched])
+                show_table(pd.DataFrame({"File / scan ID": unmatched, "Reason": reasons}),
+                           hide_index=True)
+        if mismatches:
+            with st.expander("Groups that need a check"):
+                show_table(pd.DataFrame(mismatches), hide_index=True)
+        if count_mode != "Planned count unknown":
+            with st.expander("Replicate plan details"):
+                for setting, guess in ordered:
+                    if guess.consistent:
+                        prefix = f"For {setting}, most" if setting else "Most"
+                        st.caption(f"{prefix} samples have {guess.count} scans.")
+                        continue
+                    counts = "; ".join(
+                        f"{count} {'scan' if count == 1 else 'scans'}: "
+                        f"{frequency} {'sample' if frequency == 1 else 'samples'}"
+                        for count, frequency in sorted(guess.counts.items())
+                    )
+                    samples = f"With {setting}, samples" if setting else "Samples"
+                    observations = ("have different numbers of scans" if len(guess.counts) > 1
+                                    else "have fewer than two scans each")
+                    st.info(
+                        f"{samples} {observations} ({counts}). "
+                        f"The target is set to {chosen_targets[setting]}. "
+                        "If no target applies, set Replicate plan to Planned count unknown."
+                    )
 
     return config, criteria, output

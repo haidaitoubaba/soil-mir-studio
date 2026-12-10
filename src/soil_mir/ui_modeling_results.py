@@ -15,17 +15,17 @@ from soil_mir.methods import (
     validation_method_label,
 )
 
-from soil_mir.plotting import (
-    measured_vs_predicted_figure,
-    residual_distribution_figure,
-    residual_figure,
-    selected_rank_path,
-)
+from soil_mir.plotting import selected_rank_path
 from soil_mir.general_a_settings import GENERAL_A_METHODS, is_general_a_version, method_option_label
 from soil_mir.reporting import read_run_manifest
 from soil_mir.services.model_catalog import catalog_options, list_model_catalog
 from soil_mir.services.projects import protect_spectra
 from soil_mir.ui_models import use_in_predict
+from soil_mir.ui_validation_charts import (
+    show_measured_vs_predicted,
+    show_residual_distribution,
+    show_residuals,
+)
 from soil_mir.ui_projects import known_spectra_folders, project_folder, show_output_directory
 from soil_mir.regions import (
     build_tolerance_comparison,
@@ -39,6 +39,74 @@ from soil_mir.services.local_paths import (
 from soil_mir.services.refit import (
     refit_saved_run_rank,
 )
+
+def _show_validation_comparison(results):
+    summary_rows = []
+    for result in results.values():
+        summary = result["summary"].set_index(
+            "Metric"
+        )
+        final_settings = result[
+            "final_settings"
+        ]
+        summary_rows.append(
+            {
+                "Property": result["property"],
+                "Method": validation_method_label(
+                    result["method"]
+                ),
+                "R²": float(
+                    summary.loc["R2", "Value"]
+                ),
+                "RMSE": float(
+                    summary.loc["RMSE", "Value"]
+                ),
+                "RPIQ": float(
+                    summary.loc["RPIQ", "Value"]
+                ),
+                "Bias": float(
+                    summary.loc["Bias", "Value"]
+                ),
+                "RPD": float(
+                    summary["Value"].get("RPD", float("nan"))
+                ),
+                "MAE": float(
+                    summary["Value"].get("MAE", float("nan"))
+                ),
+                "CCC": float(
+                    summary["Value"].get("CCC", float("nan"))
+                ),
+                "Final preprocessing": (
+                    final_settings[
+                        "Preprocessing"
+                    ]
+                ),
+                "Final region": (
+                    final_settings["Region"]
+                ),
+                "Final rank": int(
+                    final_settings["Rank"]
+                ),
+                "Validation samples": int(
+                    result[
+                        "unique_validation_samples"
+                    ]
+                ),
+                "Elapsed (s)": round(
+                    float(
+                        result["elapsed_seconds"]
+                    ),
+                    1,
+                ),
+            }
+        )
+
+    show_table(
+        pd.DataFrame(summary_rows),
+        use_container_width=True,
+        hide_index=True,
+    )
+
 
 def render_results():
     section = section_navigation("modeling_results")
@@ -65,7 +133,6 @@ def render_results():
         st.caption(f"Run: {run_display_label(Path(last_run).name, alias)}")
         if alias_error:
             st.warning(f"Run display name unavailable: {alias_error}")
-        st.success(f"Saved locally: {last_run}")
         refit_ready = show_output_directory(last_run, "Run artifacts", *known_spectra_folders(),
                                             allow_missing=False)
 
@@ -86,86 +153,12 @@ def render_results():
                   if item["property"] == selected_property and item["method"] == selected_method)
     method_label = validation_method_label(result["method"])
     final_settings = result["final_settings"]
-    st.caption(f"Selected analysis: {selected_property} / {method_label}")
-
     if section == "Overview":
-        selected_result = result
-        summary_rows = []
-        for result in results.values():
-            summary = result["summary"].set_index(
-                "Metric"
-            )
-            final_settings = result[
-                "final_settings"
-            ]
-            summary_rows.append(
-                {
-                    "Property": result["property"],
-                    "Method": validation_method_label(
-                        result["method"]
-                    ),
-                    "R²": float(
-                        summary.loc["R2", "Value"]
-                    ),
-                    "RMSE": float(
-                        summary.loc["RMSE", "Value"]
-                    ),
-                    "RPIQ": float(
-                        summary.loc["RPIQ", "Value"]
-                    ),
-                    "Bias": float(
-                        summary.loc["Bias", "Value"]
-                    ),
-                    "RPD": float(
-                        summary["Value"].get("RPD", float("nan"))
-                    ),
-                    "MAE": float(
-                        summary["Value"].get("MAE", float("nan"))
-                    ),
-                    "CCC": float(
-                        summary["Value"].get("CCC", float("nan"))
-                    ),
-                    "Final preprocessing": (
-                        final_settings[
-                            "Preprocessing"
-                        ]
-                    ),
-                    "Final region": (
-                        final_settings["Region"]
-                    ),
-                    "Final rank": int(
-                        final_settings["Rank"]
-                    ),
-                    "Validation samples": int(
-                        result[
-                            "unique_validation_samples"
-                        ]
-                    ),
-                    "Elapsed (s)": round(
-                        float(
-                            result["elapsed_seconds"]
-                        ),
-                        1,
-                    ),
-                }
-            )
-
-        st.subheader("Validation comparison")
-        show_table(
-            pd.DataFrame(summary_rows),
-            use_container_width=True,
-            hide_index=True,
+        st.markdown(
+            f"**{selected_property} · {method_label}** was evaluated on "
+            f"{result['unique_validation_samples']} held-out samples."
         )
-
-        st.info(
-            "Validation metrics come from outer predictions. "
-            "Final model settings are selected separately on "
-            "all eligible data and are not themselves a held-out score."
-        )
-        result = selected_result
-        summary = result["summary"].set_index(
-            "Metric"
-        )
+        summary = result["summary"].set_index("Metric")
         a, b, c, d = st.columns(4)
         a.metric(
             "R²",
@@ -198,6 +191,15 @@ def render_results():
                 metric,
                 f"{value:{precision}}" if pd.notna(value) else "N/A",
             )
+
+        st.info(
+            "Validation metrics come from outer predictions. "
+            "Final model settings are selected separately on "
+            "all eligible data and are not themselves a held-out score."
+        )
+
+        with st.expander("Validation comparison"):
+            _show_validation_comparison(results)
 
         final_settings = result[
             "final_settings"
@@ -252,60 +254,61 @@ def render_results():
 
         if "final_search" not in result:
             return
-        if is_general_a_version(result.get("config", {}).get("algorithm_version")):
-            model = result.get("final_model") or {}
-            settings = result["final_settings"]
-            trials = model.get("general_a_trials", result.get("general_a_trials", pd.DataFrame()))
-            windows = model.get("window_comparison", result.get("window_comparison", pd.DataFrame()))
-            roster = model.get(
-                "inner_fold_assignments", result.get("inner_fold_assignments", pd.DataFrame())
-            )
-            metadata = model or result.get("model_metadata", {})
-            step = metadata.get("grid_step_cm1")
-            window = metadata.get("selected_sg_window")
-            requested_window = metadata.get("selected_requested_sg_window")
-            if window and requested_window and requested_window != window:
-                st.caption(f"The selected recipe uses {window} points for the "
-                           f"global request of {requested_window} points.")
-            if metadata.get("smoothing_applicable", True) and step and window and window > 1:
-                st.caption(
-                    f"Final grid spacing {step:.4f} cm⁻¹ · {window} points span "
-                    f"{(window - 1) * step:.3f} cm⁻¹ on the method grid."
+        with st.expander("Final calibration details"):
+            if is_general_a_version(result.get("config", {}).get("algorithm_version")):
+                model = result.get("final_model") or {}
+                settings = result["final_settings"]
+                trials = model.get("general_a_trials", result.get("general_a_trials", pd.DataFrame()))
+                windows = model.get("window_comparison", result.get("window_comparison", pd.DataFrame()))
+                roster = model.get(
+                    "inner_fold_assignments", result.get("inner_fold_assignments", pd.DataFrame())
                 )
-            elif metadata.get("smoothing_applicable") is False:
-                st.caption("Smoothing is inapplicable to the selected preprocessing.")
-            if "requested_max_rank" in metadata:
-                st.caption(f"Requested maximum rank {metadata['requested_max_rank']} · "
-                           f"evaluated up to {metadata.get('effective_max_rank', '—')} "
-                           "for the selected candidate.")
-            cols = st.columns(3)
-            for col, (label, field) in zip(
-                cols,
-                (
-                    ("Optimization rank", "optimization_rank"),
-                    ("Validation recommended rank", "recommended_rank"),
-                    ("Saved rank", "selected_rank"),
-                ),
-            ):
-                col.metric(label, metadata.get(field, settings.get("Rank", "—")))
-            scoring = metadata.get("scoring_unit", "spectrum")
-            st.caption(
-                "App extension · inverse-transformed, soil-level PRESS in original units."
-                if scoring == "soil"
-                else "General A · method-scale PRESS per validation spectrum."
-            )
-            if model.get("contains_app_extensions") or metadata.get("contains_app_extensions"):
-                st.caption("The General A search included App extension preprocessing.")
-            st.subheader("General A candidate sequence")
-            show_table(trials, use_container_width=True, hide_index=True)
-            if len(windows) > 1:
-                st.subheader("Smoothing window comparison")
-                show_table(windows, use_container_width=True, hide_index=True)
-            with st.expander("Rank curves and calibration roster"):
+                metadata = model or result.get("model_metadata", {})
+                step = metadata.get("grid_step_cm1")
+                window = metadata.get("selected_sg_window")
+                requested_window = metadata.get("selected_requested_sg_window")
+                if window and requested_window and requested_window != window:
+                    st.caption(f"The selected recipe uses {window} points for the "
+                               f"global request of {requested_window} points.")
+                if metadata.get("smoothing_applicable", True) and step and window and window > 1:
+                    st.caption(
+                        f"Final grid spacing {step:.4f} cm⁻¹ · {window} points span "
+                        f"{(window - 1) * step:.3f} cm⁻¹ on the method grid."
+                    )
+                elif metadata.get("smoothing_applicable") is False:
+                    st.caption("Smoothing is inapplicable to the selected preprocessing.")
+                if "requested_max_rank" in metadata:
+                    st.caption(f"Requested maximum rank {metadata['requested_max_rank']} · "
+                               f"evaluated up to {metadata.get('effective_max_rank', '—')} "
+                               "for the selected candidate.")
+                cols = st.columns(3)
+                for col, (label, field) in zip(
+                    cols,
+                    (
+                        ("Optimization rank", "optimization_rank"),
+                        ("Validation recommended rank", "recommended_rank"),
+                        ("Saved rank", "selected_rank"),
+                    ),
+                ):
+                    col.metric(label, metadata.get(field, settings.get("Rank", "—")))
+                scoring = metadata.get("scoring_unit", "spectrum")
+                st.caption(
+                    "App extension · inverse-transformed, soil-level PRESS in original units."
+                    if scoring == "soil"
+                    else "General A · method-scale PRESS per validation spectrum."
+                )
+                if model.get("contains_app_extensions") or metadata.get("contains_app_extensions"):
+                    st.caption("The General A search included App extension preprocessing.")
+                st.subheader("General A candidate sequence")
+                show_table(trials, use_container_width=True, hide_index=True)
+                if len(windows) > 1:
+                    st.subheader("Smoothing window comparison")
+                    show_table(windows, use_container_width=True, hide_index=True)
+                st.subheader("Rank curves and calibration roster")
                 show_table(result["final_search"], use_container_width=True, hide_index=True)
                 show_table(roster, use_container_width=True, hide_index=True)
-            if last_run:
-                with st.expander("Refit and save a final model"):
+                if last_run:
+                    st.subheader("Refit and save a final model")
                     selection_key = f"saved_refit_{run_key}_{selected_property}_{selected_method}"
                     with st.form(f"refit_{run_key}_{selected_property}_{result['method']}"):
                         save_rank = st.number_input(
@@ -383,138 +386,54 @@ def render_results():
                         st.caption("Outer-validation metrics belong to the original run.")
                         if st.button("Use this refit in Predict"):
                             use_in_predict(item)
-        else:
-            table = result.get("tolerance_comparison")
-            if table is None:
-                table = build_tolerance_comparison(
-                    result["final_search"],
-                    float(result.get("config", {}).get("rmsecv_tolerance_pct", 0.0)),
-                )
-            st.subheader("Historical tolerance comparison")
-            show_table(table, use_container_width=True, hide_index=True)
-            st.caption("Use this run’s settings from Run History to start a new General A calibration.")
+            else:
+                table = result.get("tolerance_comparison")
+                if table is None:
+                    table = build_tolerance_comparison(
+                        result["final_search"],
+                        float(result.get("config", {}).get("rmsecv_tolerance_pct", 0.0)),
+                    )
+                st.subheader("Historical tolerance comparison")
+                show_table(table, use_container_width=True, hide_index=True)
+                st.caption("Use this run’s settings from Run History to start a new General A calibration.")
 
     elif section == "Diagnostics":
-        metrics = result["summary"].set_index("Metric")["Value"]
-        st.markdown(
-            f"Validation for **{selected_property}** reached R² {metrics['R2']:.3f} and "
-            f"RMSE {metrics['RMSE']:.4g}. The saved model uses rank {final_settings['Rank']}."
-        )
-        predictions = result["predictions"][
-            [
-                "Measured",
-                "Predicted",
-            ]
-        ]
-        st.subheader("Measured vs predicted")
-        measured_plot = measured_vs_predicted_figure(
-            predictions["Measured"],
-            predictions["Predicted"],
-            title=(f"{result['property']} — {method_label}"),
-            predicted_label=("Validation predicted"),
-        )
-        st.pyplot(
-            measured_plot,
-            clear_figure=True,
-            use_container_width=False,
-        )
-
-        residuals = result["predictions"][
-            ["Predicted", "Residual"]
-        ]
-        st.subheader("Residuals")
-        residual_plot = residual_figure(
-            residuals["Predicted"],
-            residuals["Residual"],
-            title=(
-                f"{result['property']} — "
-                f"{method_label} residuals"
-            ),
-            predicted_label=(
-                "Validation predicted"
-            ),
-        )
-        st.pyplot(
-            residual_plot,
-            clear_figure=True,
-            use_container_width=False,
-        )
-
-        st.subheader(
-            "Residual distribution"
-        )
-        residual_histogram = (
-            residual_distribution_figure(
-                residuals["Residual"],
-                title=(
-                    f"{result['property']} — "
-                    f"{method_label} residual distribution"
-                ),
+        view = section_navigation("modeling_diagnostics", compact=True)
+        predictions = result["predictions"]
+        title = f"{result['property']} — {method_label}"
+        if view == "Fit":
+            show_measured_vs_predicted(
+                predictions["Measured"], predictions["Predicted"], title=title,
+                predicted_label="Validation predicted", key="modeling_fit",
             )
-        )
-        st.pyplot(
-            residual_histogram,
-            clear_figure=True,
-            use_container_width=False,
-        )
-
-        selected_path = selected_rank_path(result["final_search"], final_settings)
-        if not selected_path.empty:
-            st.subheader("Selected model rank path")
-            st.line_chart(
-                selected_path,
-                x="Rank",
-                y="RMSECV",
+        elif view == "Residuals":
+            show_residuals(
+                predictions["Predicted"], predictions["Residual"], title=f"{title} residuals",
+                predicted_label="Validation predicted", key="modeling_residuals",
             )
-
-        folds = result["folds"]
-        if (
-            "Validation RMSE" in folds.columns
-            and folds["Validation RMSE"].notna().any()
-        ):
-            st.subheader("Outer-split RMSE")
-            st.bar_chart(
-                folds,
-                x="Outer Split",
-                y="Validation RMSE",
+            show_residual_distribution(
+                predictions["Residual"], title=f"{title} residual distribution",
+                key="modeling_residual_distribution",
             )
+        else:
+            selected_path = selected_rank_path(result["final_search"], final_settings)
+            if not selected_path.empty:
+                st.subheader("Selected model rank path")
+                st.line_chart(selected_path, x="Rank", y="RMSECV")
+
+            folds = result["folds"]
+            if "Validation RMSE" in folds.columns and folds["Validation RMSE"].notna().any():
+                st.subheader("Outer-split RMSE")
+                st.bar_chart(folds, x="Outer Split", y="Validation RMSE")
 
     elif section == "Detailed Results":
-        st.subheader(
-            "Validation summary"
-        )
-        show_table(
-            result["summary"],
-            use_container_width=True,
-            hide_index=True,
-        )
-
-        st.subheader(
-            "Outer split details"
-        )
-        show_table(
-            result["folds"],
-            use_container_width=True,
-            hide_index=True,
-        )
-
-        st.subheader(
-            "Validation predictions"
-        )
-        show_table(
-            result["predictions"],
-            use_container_width=True,
-            hide_index=True,
-        )
-
-        with st.expander(
-            "Final calibration search"
-        ):
-            show_table(
-                result["final_search"],
-                use_container_width=True,
-                hide_index=True,
-            )
+        view = section_navigation("modeling_detailed_results", compact=True)
+        table_key = {
+            "Validation predictions": "predictions",
+            "Outer split details": "folds",
+            "Final calibration search": "final_search",
+        }[view]
+        show_table(result[table_key], use_container_width=True, hide_index=True)
 
     elif section == "Export":
         if last_run:
@@ -554,9 +473,8 @@ def render_results():
             {},
         )
         if artifacts:
-            st.code(
-                artifacts["directory"]
-            )
+            if not last_run or Path(artifacts["directory"]).resolve() != Path(last_run).resolve():
+                st.code(artifacts["directory"])
             workbook = Path(
                 artifacts["workbook"]
             )

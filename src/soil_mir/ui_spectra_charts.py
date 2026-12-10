@@ -152,7 +152,7 @@ def region_ranges(
     return options
 
 
-def _style_plot(fig: go.Figure, *, dark: bool) -> go.Figure:
+def style_plot(fig: go.Figure, *, dark: bool) -> go.Figure:
     background, text, muted, grid = (
         ("#17211D", "#E4ECE8", "#A9BDB1", "#33473D") if dark
         else ("#FFFFFF", "#20312B", "#52645B", "#D6E2DA")
@@ -187,7 +187,7 @@ def _spectra_figure(
         fig.update_yaxes(title_text=f"Difference: {unit}", row=2, col=1)
         fig.add_hline(y=0, line_dash="dash", line_color="#808080", row=2, col=1,
                       exclude_empty_subplots=False)
-    return _style_plot(fig, dark=dark)
+    return style_plot(fig, dark=dark)
 
 
 def _spectrum(
@@ -290,7 +290,7 @@ def histogram_chart(values: pd.Series, metric: str, *, dark: bool = False) -> go
     ))
     fig.update_layout(dragmode="zoom", hovermode="x unified", xaxis_title=metric,
                       yaxis=dict(title_text="Samples", dtick=1 if counts.max() < 10 else None))
-    return _style_plot(fig, dark=dark)
+    return style_plot(fig, dark=dark)
 
 
 def method_samples_figure(
@@ -321,4 +321,4 @@ def method_samples_figure(
                       xaxis=dict(categoryorder="array", categoryarray=methods),
                       legend=dict(orientation="h", y=1.02, yanchor="bottom"),
                       margin=dict(t=40))
-    return _style_plot(fig, dark=dark)
+    return style_plot(fig, dark=dark)

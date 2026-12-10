@@ -133,10 +133,16 @@
     "selectbox | _rc6_cfg_cfg_ks_representation | Kennard–Stone representation"
   ],
   "modeling_results/Detailed Results": [
+    "button | rc7_nav_modeling_detailed_results_Final calibration search | Final calibration search",
+    "button | rc7_nav_modeling_detailed_results_Outer split details | Outer split details",
+    "button | rc7_nav_modeling_detailed_results_Validation predictions | Validation predictions",
     "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
     "selectbox | _rc6_value_result_property_<hash> | Soil property"
   ],
   "modeling_results/Diagnostics": [
+    "button | rc7_nav_modeling_diagnostics_Fit | Fit",
+    "button | rc7_nav_modeling_diagnostics_Rank & splits | Rank & splits",
+    "button | rc7_nav_modeling_diagnostics_Residuals | Residuals",
     "selectbox | _rc6_value_result_method_<hash>_STN | Validation method",
     "selectbox | _rc6_value_result_property_<hash> | Soil property"
   ],
@@ -179,7 +185,11 @@
     "text_input | _rc6_predict_path_rc6_predict_manual_path | Model bundle (.joblib)",
     "text_input | _rc6_predict_path_rc6_predict_root_input | Model library / Results directory"
   ],
-  "predict/Results": [],
+  "predict/Results": [
+    "button | rc7_nav_predict_results_Model & coverage | Model & coverage",
+    "button | rc7_nav_predict_results_Predictions | Predictions",
+    "button | rc7_nav_predict_results_Validation | Validation"
+  ],
   "qc/Calibration": [
     "checkbox | _rc6_value_qc_allow_single | Allow explicitly reviewed single-scan exceptions",
     "checkbox | qc_freeze_confirm_<selection> | Confirm suggested Keep for passing groups and all recorded manual decisions",
@@ -209,6 +219,9 @@
     "toggle | _rc6_value_qc_method_show_replicate_r | Show replicate r"
   ],
   "qc/Export": [
+    "button | rc7_nav_qc_export_Reports | Reports",
+    "button | rc7_nav_qc_export_Review snapshots | Review snapshots",
+    "button | rc7_nav_qc_export_Spectral files | Spectral files",
     "editable column | qc_table_agreed_<revision>_<hash> | Reason (optional)",
     "editable column | qc_table_agreed_<revision>_<hash> | Saved decision",
     "editable column | qc_table_export_review_<revision>_<hash> | Reason (optional)",

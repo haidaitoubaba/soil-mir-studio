@@ -25,10 +25,10 @@ from soil_mir.ui_projects import (
 from soil_mir.general_a_settings import is_general_a_version
 from soil_mir.ui_state import remember_widget, request_section, reset_remembered, section_navigation
 
-from soil_mir.plotting import (
-    measured_vs_predicted_figure,
-    residual_distribution_figure,
-    residual_figure,
+from soil_mir.ui_validation_charts import (
+    show_measured_vs_predicted,
+    show_residual_distribution,
+    show_residuals,
 )
 from soil_mir.services.local_paths import (
     choose_local_path,
@@ -309,7 +309,8 @@ if not active_model_available() and section != "Results":
 
 model_path = state.get("soil_mir_predict_model_input", "")
 history_model = state.get("soil_mir_predict_selected_history_model") or {}
-if model_path:
+# Results already names the source model of the shown run.
+if model_path and section == "Input and run":
     st.caption(f"Model: {model_path} · rank {state.get('predict_saved_rank', '—')} · "
                f"{history_model.get('property', '')} {history_model.get('variant', '')}")
 
@@ -664,89 +665,85 @@ if section == "Results":
                    f"Reference sheet: {result.get('reference_sheet') or 'Not used'}")
         st.caption(f"Prediction run: {result.get('rc6_created', 'Not recorded')}")
 
-        workbook_path = Path(
-            result.get(
-                "workbook_path",
-                "",
-            )
-        ).expanduser()
-        if (
-            workbook_path
-            and workbook_path.parent.is_dir()
-        ):
-            if st.button(
-                "Open results folder",
-                key="open_prediction_results_folder",
-                type="secondary",
-            ):
-                try:
-                    open_local_folder(
-                        workbook_path.parent
-                    )
-                except Exception as exc:
-                    st.error(
-                        f"Could not open results folder: {exc}"
-                    )
-
-        st.subheader("Model")
-        model_a, model_b, model_c, model_d = st.columns(4)
-        model_a.metric(
-            "Property",
-            bundle.get("property_name", ""),
-        )
-        model_b.metric(
-            "PLS rank",
-            bundle.get("selected_rank", ""),
-        )
-        model_c.metric(
-            "Preprocessing",
-            bundle.get(
-                "selected_preprocessing",
-                "",
-            ),
-        )
-        model_d.metric(
-            "Transform",
-            bundle.get(
-                "response_transform",
-                "",
-            ),
-        )
-        st.caption(
-            "Maximum endpoint extrapolation: "
-            f"{result.get('max_extrapolation_cm1', 0.25):.2f} cm⁻¹"
-        )
-
-        input_metadata = result.get("input_metadata", {})
-        if input_metadata:
-            st.caption(
-                f"OPUS axis: {input_metadata['Prediction OPUS axis mode']} · "
-                f"Aligned range: {input_metadata['Aligned minimum (cm⁻¹)']:.4f}–"
-                f"{input_metadata['Aligned maximum (cm⁻¹)']:.4f} cm⁻¹"
-            )
-            if (input_metadata.get("Prediction OPUS axis mode")
-                    != input_metadata.get("Model OPUS axis mode")):
-                st.info("Prediction used a different OPUS axis method from model calibration.")
-        compatibility = result.get("compatibility")
-        if compatibility:
-            with st.expander("Saved compatibility and extrapolation details"):
-                show_table(pd.DataFrame(
-                    [(key, str(value)) for key, value in compatibility["metadata"].items()],
-                    columns=["Check", "Value"],
-                ), hide_index=True)
-        metrics = result.get("metrics", {})
-        sample_predictions = result[
-            "sample_predictions"
-        ]
-        file_predictions = result[
-            "file_predictions"
-        ]
-
-        if (
-            result.get("mode")
-            == "External validation"
+        sample_predictions = result["sample_predictions"]
+        has_validation = (
+            result.get("mode") == "External validation"
             and "Measured" in sample_predictions.columns
-        ):
+        )
+        view = section_navigation(
+            "predict_results", compact=True, disabled=() if has_validation else ("Validation",),
+        )
+        if view == "Predictions":
+            st.subheader("Sample predictions")
+            show_table(
+                sample_predictions,
+                use_container_width=True,
+                hide_index=True,
+            )
+
+            with st.expander(
+                "Individual spectrum predictions"
+            ):
+                show_table(
+                    result["file_predictions"],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+            workbook_path = Path(
+                result.get(
+                    "workbook_path",
+                    "",
+                )
+            ).expanduser()
+            if (
+                workbook_path
+                and workbook_path.parent.is_dir()
+            ):
+                if st.button(
+                    "Open results folder",
+                    key="open_prediction_results_folder",
+                    type="secondary",
+                ):
+                    try:
+                        open_local_folder(
+                            workbook_path.parent
+                        )
+                    except Exception as exc:
+                        st.error(
+                            f"Could not open results folder: {exc}"
+                        )
+
+            workbook_path = result.get(
+                "workbook_path"
+            )
+            if workbook_path:
+                workbook_path = Path(workbook_path)
+                if workbook_path.is_file():
+                    st.write(
+                        "Saved workbook: "
+                        f"{workbook_path}"
+                    )
+                    st.download_button(
+                        "Download prediction results Excel",
+                        data=workbook_path.read_bytes(),
+                        file_name=workbook_path.name,
+                        mime=(
+                            "application/vnd.openxmlformats-"
+                            "officedocument.spreadsheetml.sheet"
+                        ),
+                    )
+
+            st.download_button(
+                "Download sample predictions CSV",
+                data=sample_predictions.to_csv(
+                    index=False
+                ).encode("utf-8"),
+                file_name="sample_predictions.csv",
+                mime="text/csv",
+            )
+        elif view == "Validation":
+            metrics = result.get("metrics", {})
             st.subheader("External validation")
             metric_rows = (
                 ("R2", "RMSE", "RPIQ", "Bias"),
@@ -767,113 +764,68 @@ if section == "Results":
                     else:
                         column.metric(label, value)
 
-            chart_frame = sample_predictions[
-                ["Measured", "Predicted"]
-            ].copy()
-            st.subheader(
-                "Measured vs predicted"
+            measured = sample_predictions["Measured"]
+            predicted = sample_predictions["Predicted"]
+            residual = measured - predicted
+            title = f"{bundle.get('property_name', '')} — external validation"
+            show_measured_vs_predicted(
+                measured, predicted, title=title, predicted_label="Predicted", key="predict_fit",
             )
-            prediction_plot = (
-                measured_vs_predicted_figure(
-                    chart_frame["Measured"],
-                    chart_frame["Predicted"],
-                    title=(
-                        f"{bundle.get('property_name', '')} "
-                        "— external validation"
-                    ),
-                    predicted_label="Predicted",
-                )
+            show_residuals(
+                predicted, residual, title=f"{title} residuals",
+                predicted_label="Predicted", key="predict_residuals",
             )
-            st.pyplot(
-                prediction_plot,
-                clear_figure=True,
-                use_container_width=False,
+            show_residual_distribution(
+                residual, title=f"{title} residual distribution",
+                key="predict_residual_distribution",
             )
 
-
-            external_residual = (
-                chart_frame["Measured"]
-                - chart_frame["Predicted"]
+        else:
+            st.subheader("Model")
+            model_a, model_b, model_c, model_d = st.columns(4)
+            model_a.metric(
+                "Property",
+                bundle.get("property_name", ""),
             )
-            st.subheader(
-                "Residuals"
+            model_b.metric(
+                "PLS rank",
+                bundle.get("selected_rank", ""),
             )
-            external_residual_plot = residual_figure(
-                chart_frame["Predicted"],
-                external_residual,
-                title=(
-                    f"{bundle.get('property_name', '')} "
-                    "— external validation residuals"
+            model_c.metric(
+                "Preprocessing",
+                bundle.get(
+                    "selected_preprocessing",
+                    "",
                 ),
-                predicted_label="Predicted",
             )
-            st.pyplot(
-                external_residual_plot,
-                clear_figure=True,
-                use_container_width=False,
+            model_d.metric(
+                "Transform",
+                bundle.get(
+                    "response_transform",
+                    "",
+                ),
+            )
+            st.caption(
+                "Maximum endpoint extrapolation: "
+                f"{result.get('max_extrapolation_cm1', 0.25):.2f} cm⁻¹"
             )
 
-            st.subheader(
-                "Residual distribution"
-            )
-            external_residual_histogram = (
-                residual_distribution_figure(
-                    external_residual,
-                    title=(
-                        f"{bundle.get('property_name', '')} "
-                        "— external validation residual distribution"
-                    ),
+            input_metadata = result.get("input_metadata", {})
+            if input_metadata:
+                st.caption(
+                    f"OPUS axis: {input_metadata['Prediction OPUS axis mode']} · "
+                    f"Aligned range: {input_metadata['Aligned minimum (cm⁻¹)']:.4f}–"
+                    f"{input_metadata['Aligned maximum (cm⁻¹)']:.4f} cm⁻¹"
                 )
-            )
-            st.pyplot(
-                external_residual_histogram,
-                clear_figure=True,
-                use_container_width=False,
-            )
-
-        st.subheader("Sample predictions")
-        show_table(
-            sample_predictions,
-            use_container_width=True,
-            hide_index=True,
-        )
-
-        with st.expander(
-            "Individual spectrum predictions"
-        ):
-            show_table(
-                file_predictions,
-                use_container_width=True,
-                hide_index=True,
-            )
-
-        workbook_path = result.get(
-            "workbook_path"
-        )
-        if workbook_path:
-            workbook_path = Path(workbook_path)
-            if workbook_path.is_file():
-                st.write(
-                    "Saved workbook: "
-                    f"{workbook_path}"
-                )
-                st.download_button(
-                    "Download prediction results Excel",
-                    data=workbook_path.read_bytes(),
-                    file_name=workbook_path.name,
-                    mime=(
-                        "application/vnd.openxmlformats-"
-                        "officedocument.spreadsheetml.sheet"
-                    ),
-                )
-
-        st.download_button(
-            "Download sample predictions CSV",
-            data=sample_predictions.to_csv(
-                index=False
-            ).encode("utf-8"),
-            file_name="sample_predictions.csv",
-            mime="text/csv",
-        )
+                if (input_metadata.get("Prediction OPUS axis mode")
+                        != input_metadata.get("Model OPUS axis mode")):
+                    st.info("Prediction used a different OPUS axis method from model calibration.")
+            compatibility = result.get("compatibility")
+            if compatibility:
+                with st.expander("Saved compatibility and extrapolation details"):
+                    show_table(pd.DataFrame(
+                        [(key, str(value)) for key, value in compatibility["metadata"].items()],
+                        columns=["Check", "Value"],
+                    ), hide_index=True)
     else:
         st.info("No completed prediction is available in this session.")

@@ -13,8 +13,14 @@ SECTIONS = {
     "qc_compare": ("Repeat-scan QC", "Cross-setting"),
     "qc_cross": ("By sample", "Preprocessing methods"),
     "qc_method_values": ("Method summary", "Per-sample values"),
+    "qc_export": ("Reports", "Review snapshots", "Spectral files"),
     "modeling_results": ("Overview", "Diagnostics", "Detailed Results", "Export"),
+    "modeling_diagnostics": ("Fit", "Residuals", "Rank & splits"),
+    "modeling_detailed_results": (
+        "Validation predictions", "Outer split details", "Final calibration search",
+    ),
     "predict": ("Model", "Input and run", "Results"),
+    "predict_results": ("Predictions", "Validation", "Model & coverage"),
     "history": ("Run Library", "Run Details", "Saved Models", "Management"),
 }
 
@@ -56,11 +62,12 @@ def section_navigation(page, *, disabled=(), compact=False):
         previous = "Input and run"
     current = valid_choice(previous, options)
     st.session_state[saved] = current
-    current = valid_choice(current, [option for option in options if option not in disabled])
+    available = [option for option in options if option not in disabled]
+    current = valid_choice(current, available)
     if compact:
         row = st.container(horizontal=True, gap="small")
-        for value in options:
-            row.button(value, key=section_key(page, value), disabled=value in disabled,
+        for value in available:
+            row.button(value, key=section_key(page, value),
                        type="primary" if value == current else "secondary",
                        on_click=request_section, args=(page, value))
     else:
