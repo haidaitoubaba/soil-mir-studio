@@ -1163,6 +1163,250 @@ def batch_review(data, criteria, tables):
 
 
 
+def show_export_reports(data, criteria, tables, output, output_ready, timestamp):
+    export_view = remember_widget(st, "radio", "Export view", key="qc_export_view",
+                                  options=["Agreed spectra", "Review decisions", "Rescan list",
+                                           "USDA scan scores", "Comparison tables"],
+                                  format_func=lambda choice: (
+                                      "USDA-style scan scores" if choice == "USDA scan scores"
+                                      else choice
+                                  ),
+                                  horizontal=True)
+    if export_view == "Comparison tables":
+        comparison_downloads(data, criteria, tables)
+    elif export_view == "USDA scan scores":
+        scores = tables["USDA Scan Scores"]
+        display_scores(
+            scores,
+            columns=("Sample ID", "File Name", "USDA score (%)", "Score status", "Advanced status"),
+        )
+        st.download_button(
+            "Export USDA-style scan scores", scores.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"USDA_Scan_Scores_{timestamp}.csv", mime="text/csv",
+            help="Includes the unrounded scores, reference, coverage, weights and threshold.",
+        )
+    elif export_view == "Agreed spectra":
+        agreed = tables["Agreed Spectra"]
+        groups = agreed["Sample ID"].nunique()
+        st.write(f"Suggested Keep: {len(agreed)} scans across {groups} QC groups.")
+        saved = agreed["Manual decision"].where(agreed["Decision source"].ne("Not reviewed"),
+                                                "Not saved")
+        show_table(
+            agreed.assign(**{"Manual decision": saved}), hide_index=True,
+            column_order=("Sample ID", "File Name", "Recommended decision", "Manual decision"),
+            column_config={
+                "Recommended decision": st.column_config.TextColumn("Suggested", width=104),
+                "Manual decision": st.column_config.TextColumn("Saved decision", width=137),
+            },
+        )
+        with st.expander("Edit saved decisions"):
+            review_editor(agreed, "agreed", tables["File QC"],
+                          columns=("Sample ID", "File Name", "Manual decision", "Manual reason"))
+        st.download_button(
+            "Export Agreed Spectra", agreed.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"Agreed_Spectra_{timestamp}.csv", mime="text/csv",
+            help="Exports scans QC suggests keeping. Use Edit saved decisions to log your review.",
+        )
+    elif export_view == "Review decisions":
+        review = tables["Review decisions"]
+        st.caption("Recorded manual or applied-recommendation decisions. Pending is not approval.")
+        review_editor(review, "export_review", tables["File QC"],
+                      columns=("Sample ID", "File Name", "Manual decision", "Manual reason",
+                               "Decision source"))
+        kept = review.loc[review["Manual decision"] == "Keep"]
+        st.download_button("Export Reviewed Keep List",
+                           kept.to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"Reviewed_Keep_{timestamp}.csv", mime="text/csv")
+    else:
+        sample_rescans = tables["Sample Rescan List"]
+        st.markdown("**Sample-level rescan list**")
+        show_table(sample_rescans, hide_index=True)
+        st.download_button(
+            "Export Sample Rescan List", sample_rescans.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"Sample_Rescan_List_{timestamp}.csv", mime="text/csv",
+        )
+        st.markdown("**Replicate-level rescan list**")
+        rescan = tables["Rescan List"]
+        rescan_mode = remember_widget(
+            st, "radio", "Rescan export", options=["All", "Confirmed only", "Suggestions only"],
+            horizontal=True, key="qc_rescan_mode",
+            help="Only existing files can be edited directly in the decision table.",
+        )
+        if rescan_mode == "Confirmed only":
+            rescan = rescan.loc[rescan["Type"] == "Confirmed rescan"]
+        elif rescan_mode == "Suggestions only":
+            rescan = rescan.loc[rescan["Type"] != "Confirmed rescan"]
+        show_table(rescan, hide_index=True,
+                   column_order=("Sample ID", "File Name", "Type", "Reason"))
+        file_table = tables["File QC"]
+        affected_samples = set(rescan["Sample ID"].dropna()) - {""}
+        affected_files = set(rescan["File Name"].dropna()) - {""}
+        related = file_table.loc[
+            file_table["Sample ID"].isin(affected_samples)
+            | file_table["File Name"].isin(affected_files)
+        ]
+        review_editor(related.reindex(columns=[
+            "Sample ID", "File Name", "File Diagnosis", "Recommended decision",
+            "Manual decision", "Manual reason",
+        ]), "rescan", file_table)
+        st.download_button("Export Rescan List", rescan.to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"Rescan_List_{timestamp}.csv", mime="text/csv")
+    if not output:
+        st.info("Choose a QC output directory in Setup to save reports.")
+    if st.button("Save Excel QC report", disabled=not output_ready):
+        try:
+            folder = Path(output).expanduser()
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"Spectral_QC_Report_{timestamp}.xlsx"
+            with path.open("xb") as stream:
+                cross_batch, full_tables = comparison_data(data, criteria, tables)
+                stream.write(report_bytes(report_tables(cross_batch, full_tables), criteria))
+            st.success(f"Saved {path}")
+            st.session_state.qc_saved_folder = str(folder)
+        except (OSError, ValueError) as exc:
+            st.error(str(exc))
+
+
+def show_review_snapshots(data, criteria, tables, output, output_ready, timestamp):
+    state = st.session_state
+    directory, inventory = data.directory, data.inventory
+    restore = st.file_uploader("Inspect a QC manifest from this spectral source", type=["json"])
+    if restore is not None:
+        try:
+            signature = (hashlib.sha256(restore.getbuffer()).hexdigest(), directory, inventory)
+            if state.get("qc_snapshot_signature") != signature:
+                payload = json.loads(restore.getvalue())
+                validate_manifest(payload, directory)
+                state.qc_snapshot_payload = payload
+                state.qc_snapshot_signature = signature
+            payload = state.qc_snapshot_payload
+            st.markdown(f"**Saved method** · {saved_score_method(payload)}")
+            frozen = payload["selection"]["frozen"]
+            kind = "Frozen selection" if frozen else "Review snapshot"
+            st.caption(f"{payload['created_utc']} · {kind}")
+            with st.expander("Saved results and decisions"):
+                results = payload["automatic_results"]
+                table = st.selectbox("Saved result table", options=list(results),
+                                     key=f"qc_snapshot_table_{payload['manifest_id']}")
+                display_scores(pd.DataFrame(results[table]))
+                saved_decisions = pd.DataFrame.from_dict(payload["decisions"], orient="index")
+                if len(saved_decisions):
+                    show_table(saved_decisions.rename_axis("File Name").reset_index(),
+                                 hide_index=True)
+                else:
+                    st.caption("No manual or applied decisions were recorded.")
+                if frozen:
+                    choice = payload["selection"]
+                    st.caption(f"Frozen spectra · {len(choice['retained'])} retained · "
+                               f"{len(choice['excluded'])} excluded.")
+            if review_matches_inputs(payload, data) and review_matches_criteria(payload, criteria):
+                if st.button("Restore saved review"):
+                    validate_manifest(payload, directory)
+                    if set_review_state(payload["decisions"], "Restored saved review."):
+                        st.rerun()
+                    st.info("Saved review already matches the current decisions.")
+            else:
+                st.info("This snapshot is read-only under the current input and scoring settings. "
+                        "Its original results and recorded decisions are shown above.")
+        except (ValueError, OSError, TypeError, KeyError) as exc:
+            st.error(f"Cannot open this snapshot: {exc}")
+    else:
+        state.pop("qc_snapshot_signature", None)
+        state.pop("qc_snapshot_payload", None)
+
+    if not output:
+        st.info("Choose a QC output directory in Setup to save snapshots.")
+    if st.button("Save review snapshot", disabled=not output_ready):
+        try:
+            folder = Path(output).expanduser() / f"QC_{timestamp}"
+            folder.mkdir(parents=True, exist_ok=False)
+            cross_batch, full_tables = comparison_data(data, criteria, tables)
+            payload = build_manifest(data, criteria, full_tables, st.session_state.qc_reviews)
+            save_manifest(folder / "QC_Manifest.json", payload)
+            (folder / "Spectral_QC_Report.xlsx").write_bytes(
+                report_bytes(report_tables(cross_batch, full_tables), criteria)
+            )
+            st.session_state.qc_saved_folder = str(folder)
+            st.success(f"Review saved in {folder}")
+        except Exception as exc:
+            st.error(str(exc))
+
+
+def show_spectral_file_export(data, criteria, tables, output, timestamp):
+    state = st.session_state
+    export_choices = qc_multiselect(
+        "Decisions to export", key="qc_export_choices",
+        options=["Keep", "Exclude", "Rescan required", "Pending review"],
+        default=["Keep"],
+        help="Uses saved decisions. Apply recommendations first to include recommended Keep "
+             "files. Pending files still require review before calibration.",
+    )
+    file_format = remember_widget(
+        st, "radio", "File format", key="qc_export_format",
+        options=[ORIGINAL_FILES, CSV_TABLE], horizontal=True,
+        help="Copy original files or export raw absorbance as CSV. Freeze calibration from "
+             "the Calibration section.",
+    )
+    orientation = SCANS_AS_ROWS
+    if file_format == CSV_TABLE:
+        orientation = remember_widget(
+            st, "radio", "Orientation", key="qc_export_orientation",
+            options=[SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS], horizontal=True,
+            help="One CSV per setting, ordered from high to low wavenumber. Off-grid scans "
+                 "are linearly interpolated onto the common grid and flagged in "
+                 "Exported_Spectra.csv. Scan metadata occupies the first five columns or rows.",
+        )
+    destination_col, browse_col, reset_col = st.columns([4.5, 1, 2], vertical_alignment="bottom")
+    selected = browse_button(browse_col, key="qc_browse_export", kind="directory",
+                             prompt="Choose a parent folder for this export")
+    if selected is not None:
+        reset_remembered("qc_export_parent", str(selected))
+        keep_project_path("qc_export_parent")
+    if reset_col.button("Use QC output directory", key="qc_default_export", disabled=not output,
+                        wrap=True):
+        reset_remembered("qc_export_parent", output)
+        keep_project_path("qc_export_parent")
+    apply_project_default("qc_export_parent", "qc", suggested=output)
+    export_parent = remember_widget(
+        destination_col, "text_input", "Export folder", key="qc_export_parent",
+        on_change=lambda: keep_project_path("qc_export_parent"),
+    ).strip()
+    export_ready = show_output_directory(export_parent, "Spectra export", data.directory,
+                                         *known_spectra_folders())
+    try:
+        export_rows = decision_export_rows(
+            tables["File QC"], st.session_state.qc_reviews, export_choices
+        ) if export_choices else []
+        count = len(export_rows)
+        st.write(f"{count} {'spectrum' if count == 1 else 'spectra'} selected for "
+                 f"{'copying' if file_format == ORIGINAL_FILES else 'the CSV tables'}.")
+        if st.button("Export selected spectra", disabled=not export_rows or not export_ready):
+            try:
+                target, count = export_decision_spectra(
+                    data, tables, st.session_state.qc_reviews, export_choices,
+                    Path(export_parent).expanduser() / f"QC_Spectra_{timestamp}", criteria,
+                    file_format, orientation,
+                )
+                st.session_state.qc_export_folder = str(target)
+                reset_remembered("qc_export_parent", "")
+                state.pop("project_default_qc_export_parent", None)
+                state.qc_export_notice = f"Exported {count} spectra to {target}"
+                st.rerun()
+            except (OSError, ValueError) as exc:
+                st.error(f"Export failed: {exc}")
+    except ValueError as exc:
+        st.error(str(exc))
+    if "qc_export_notice" in state:
+        st.success(state.pop("qc_export_notice"))
+    if st.session_state.get("qc_export_folder"):
+        st.code(st.session_state.qc_export_folder)
+        if st.button("Open exported spectra folder"):
+            try:
+                open_local_folder(st.session_state.qc_export_folder)
+            except (OSError, RuntimeError) as exc:
+                st.warning(str(exc))
+
+
 st.title("Spectral QC")
 section = section_navigation("qc")
 if section == "Setup":
@@ -1358,251 +1602,21 @@ elif section == "Compare":
             show_method_comparison(cross_batch, chosen, pairs)
 
 elif section == "Export":
-    st.subheader("Export QC results")
+    view = section_navigation("qc_export", compact=True)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
-    export_view = remember_widget(st, "radio", "Export view", key="qc_export_view",
-                                  options=["Agreed spectra", "Review decisions", "Rescan list",
-                                           "USDA scan scores", "Comparison tables"],
-                                  format_func=lambda choice: (
-                                      "USDA-style scan scores" if choice == "USDA scan scores"
-                                      else choice
-                                  ),
-                                  horizontal=True)
-    if export_view == "Comparison tables":
-        comparison_downloads(data, criteria, tables)
-    elif export_view == "USDA scan scores":
-        scores = tables["USDA Scan Scores"]
-        display_scores(
-            scores,
-            columns=("Sample ID", "File Name", "USDA score (%)", "Score status", "Advanced status"),
-        )
-        st.caption("The CSV includes the unrounded scores used for classification, the "
-                   "reference, coverage, weights and threshold.")
-        st.download_button(
-            "Export USDA-style scan scores", scores.to_csv(index=False).encode("utf-8-sig"),
-            file_name=f"USDA_Scan_Scores_{timestamp}.csv", mime="text/csv",
-        )
-    elif export_view == "Agreed spectra":
-        agreed = tables["Agreed Spectra"]
-        st.caption("This list shows scans QC suggests keeping. Use Edit saved decisions to log "
-                   "your review.")
-        groups = agreed["Sample ID"].nunique()
-        st.write(f"Suggested Keep: {len(agreed)} scans across {groups} QC groups.")
-        saved = agreed["Manual decision"].where(agreed["Decision source"].ne("Not reviewed"),
-                                                "Not saved")
-        show_table(
-            agreed.assign(**{"Manual decision": saved}), hide_index=True,
-            column_order=("Sample ID", "File Name", "Recommended decision", "Manual decision"),
-            column_config={
-                "Recommended decision": st.column_config.TextColumn("Suggested", width=104),
-                "Manual decision": st.column_config.TextColumn("Saved decision", width=137),
-            },
-        )
-        with st.expander("Edit saved decisions"):
-            review_editor(agreed, "agreed", tables["File QC"],
-                          columns=("Sample ID", "File Name", "Manual decision", "Manual reason"))
-        st.download_button("Export Agreed Spectra", agreed.to_csv(index=False).encode("utf-8-sig"),
-                           file_name=f"Agreed_Spectra_{timestamp}.csv", mime="text/csv")
-    elif export_view == "Review decisions":
-        review = tables["Review decisions"]
-        st.caption("Recorded manual or applied-recommendation decisions. Pending is not approval.")
-        review_editor(review, "export_review", tables["File QC"],
-                      columns=("Sample ID", "File Name", "Manual decision", "Manual reason",
-                               "Decision source"))
-        kept = review.loc[review["Manual decision"] == "Keep"]
-        st.download_button("Export Reviewed Keep List",
-                           kept.to_csv(index=False).encode("utf-8-sig"),
-                           file_name=f"Reviewed_Keep_{timestamp}.csv", mime="text/csv")
+    if view == "Reports":
+        show_export_reports(data, criteria, tables, output, output_ready, timestamp)
+    elif view == "Review snapshots":
+        show_review_snapshots(data, criteria, tables, output, output_ready, timestamp)
     else:
-        sample_rescans = tables["Sample Rescan List"]
-        st.markdown("**Sample-level rescan list**")
-        show_table(sample_rescans, hide_index=True)
-        st.download_button(
-            "Export Sample Rescan List", sample_rescans.to_csv(index=False).encode("utf-8-sig"),
-            file_name=f"Sample_Rescan_List_{timestamp}.csv", mime="text/csv",
-        )
-        st.markdown("**Replicate-level rescan list**")
-        rescan = tables["Rescan List"]
-        rescan_mode = remember_widget(st, "radio", "Rescan export",
-                                     options=["All", "Confirmed only", "Suggestions only"],
-                                     horizontal=True, key="qc_rescan_mode")
-        if rescan_mode == "Confirmed only":
-            rescan = rescan.loc[rescan["Type"] == "Confirmed rescan"]
-        elif rescan_mode == "Suggestions only":
-            rescan = rescan.loc[rescan["Type"] != "Confirmed rescan"]
-        show_table(rescan, hide_index=True,
-                   column_order=("Sample ID", "File Name", "Type", "Reason"))
-        st.caption(
-            "Edit exact filenames below. Whole-sample or missing-replicate suggestions "
-            "are not individual files and cannot be edited directly."
-        )
-        file_table = tables["File QC"]
-        affected_samples = set(rescan["Sample ID"].dropna()) - {""}
-        affected_files = set(rescan["File Name"].dropna()) - {""}
-        related = file_table.loc[
-            file_table["Sample ID"].isin(affected_samples)
-            | file_table["File Name"].isin(affected_files)
-        ]
-        review_editor(related.reindex(columns=[
-            "Sample ID", "File Name", "File Diagnosis", "Recommended decision",
-            "Manual decision", "Manual reason",
-        ]), "rescan", file_table)
-        st.download_button("Export Rescan List", rescan.to_csv(index=False).encode("utf-8-sig"),
-                           file_name=f"Rescan_List_{timestamp}.csv", mime="text/csv")
-    if not output:
-        st.info("Choose a QC output directory in Setup to save reports and snapshots.")
-    if st.button("Save Excel QC report", disabled=not output_ready):
-        try:
-            folder = Path(output).expanduser()
-            folder.mkdir(parents=True, exist_ok=True)
-            path = folder / f"Spectral_QC_Report_{timestamp}.xlsx"
-            with path.open("xb") as stream:
-                cross_batch, full_tables = comparison_data(data, criteria, tables)
-                stream.write(report_bytes(report_tables(cross_batch, full_tables), criteria))
-            st.success(f"Saved {path}")
-            st.session_state.qc_saved_folder = str(folder)
-        except (OSError, ValueError) as exc:
-            st.error(str(exc))
-    if st.session_state.get("qc_saved_folder") and st.button("Open QC results folder"):
+        show_spectral_file_export(data, criteria, tables, output, timestamp)
+
+    if (view != "Spectral files" and state.get("qc_saved_folder")
+            and st.button("Open QC results folder")):
         try:
             open_local_folder(st.session_state.qc_saved_folder)
         except (OSError, RuntimeError) as exc:
             st.warning(str(exc))
-    st.subheader("Save or restore review")
-    restore = st.file_uploader("Inspect a QC manifest from this spectral source", type=["json"])
-    if restore is not None:
-        try:
-            signature = (hashlib.sha256(restore.getbuffer()).hexdigest(), directory, inventory)
-            if state.get("qc_snapshot_signature") != signature:
-                payload = json.loads(restore.getvalue())
-                validate_manifest(payload, directory)
-                state.qc_snapshot_payload = payload
-                state.qc_snapshot_signature = signature
-            payload = state.qc_snapshot_payload
-            st.markdown(f"**Saved method** · {saved_score_method(payload)}")
-            frozen = payload["selection"]["frozen"]
-            kind = "Frozen selection" if frozen else "Review snapshot"
-            st.caption(f"{payload['created_utc']} · {kind}")
-            with st.expander("Saved results and decisions"):
-                results = payload["automatic_results"]
-                table = st.selectbox("Saved result table", options=list(results),
-                                     key=f"qc_snapshot_table_{payload['manifest_id']}")
-                display_scores(pd.DataFrame(results[table]))
-                saved_decisions = pd.DataFrame.from_dict(payload["decisions"], orient="index")
-                if len(saved_decisions):
-                    show_table(saved_decisions.rename_axis("File Name").reset_index(),
-                                 hide_index=True)
-                else:
-                    st.caption("No manual or applied decisions were recorded.")
-                if frozen:
-                    choice = payload["selection"]
-                    st.caption(f"Frozen spectra · {len(choice['retained'])} retained · "
-                               f"{len(choice['excluded'])} excluded.")
-            if review_matches_inputs(payload, data) and review_matches_criteria(payload, criteria):
-                if st.button("Restore saved review"):
-                    validate_manifest(payload, directory)
-                    if set_review_state(payload["decisions"], "Restored saved review."):
-                        st.rerun()
-                    st.info("Saved review already matches the current decisions.")
-            else:
-                st.info("This snapshot is read-only under the current input and scoring settings. "
-                        "Its original results and recorded decisions are shown above.")
-        except (ValueError, OSError, TypeError, KeyError) as exc:
-            st.error(f"Cannot open this snapshot: {exc}")
-    else:
-        state.pop("qc_snapshot_signature", None)
-        state.pop("qc_snapshot_payload", None)
-
-    if st.button("Save review snapshot", disabled=not output_ready):
-        try:
-            folder = Path(output).expanduser() / f"QC_{timestamp}"
-            folder.mkdir(parents=True, exist_ok=False)
-            cross_batch, full_tables = comparison_data(data, criteria, tables)
-            payload = build_manifest(data, criteria, full_tables, st.session_state.qc_reviews)
-            save_manifest(folder / "QC_Manifest.json", payload)
-            (folder / "Spectral_QC_Report.xlsx").write_bytes(
-                report_bytes(report_tables(cross_batch, full_tables), criteria)
-            )
-            st.session_state.qc_saved_folder = str(folder)
-            st.success(f"Review saved in {folder}")
-        except Exception as exc:
-            st.error(str(exc))
-    st.markdown("**Export spectra by review decision**")
-    st.caption(
-        "Copy the original files, or save the raw absorbance of the selected scans as CSV "
-        "tables. This uses saved decisions, not unconfirmed recommendations. Apply recommended "
-        "decisions first if you want to export those files as Keep. Pending files are "
-        "not approved for calibration. This export does not freeze a calibration manifest."
-    )
-    export_choices = qc_multiselect(
-        "Decisions to export", key="qc_export_choices",
-        options=["Keep", "Exclude", "Rescan required", "Pending review"],
-        default=["Keep"],
-    )
-    file_format = remember_widget(st, "radio", "File format", key="qc_export_format",
-                                  options=[ORIGINAL_FILES, CSV_TABLE], horizontal=True)
-    orientation = SCANS_AS_ROWS
-    if file_format == CSV_TABLE:
-        orientation = remember_widget(st, "radio", "Orientation", key="qc_export_orientation",
-                                      options=[SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS],
-                                      horizontal=True)
-        st.caption(
-            "One CSV for each setting, with raw absorbance from high to low wavenumber. Columns "
-            "use the wavenumbers most scans of that setting were measured at; a scan measured "
-            "at slightly different wavenumbers is linearly interpolated onto them, and is "
-            "marked in Exported_Spectra.csv. Sample ID, File Name, Replicate ID, "
-            "Setting and Decision appear in the first 5 columns (one row per scan) or the top "
-            "5 rows (one row per wavenumber)."
-        )
-    destination_col, browse_col, reset_col = st.columns([4.5, 1, 2], vertical_alignment="bottom")
-    selected = browse_button(browse_col, key="qc_browse_export", kind="directory",
-                             prompt="Choose a parent folder for this export")
-    if selected is not None:
-        reset_remembered("qc_export_parent", str(selected))
-        keep_project_path("qc_export_parent")
-    if reset_col.button("Use QC output directory", key="qc_default_export", disabled=not output,
-                        wrap=True):
-        reset_remembered("qc_export_parent", output)
-        keep_project_path("qc_export_parent")
-    apply_project_default("qc_export_parent", "qc", suggested=output)
-    export_parent = remember_widget(
-        destination_col, "text_input", "Export folder", key="qc_export_parent",
-        on_change=lambda: keep_project_path("qc_export_parent"),
-    ).strip()
-    export_ready = show_output_directory(export_parent, "Spectra export", directory,
-                                         *known_spectra_folders())
-    try:
-        export_rows = decision_export_rows(
-            tables["File QC"], st.session_state.qc_reviews, export_choices
-        ) if export_choices else []
-        count = len(export_rows)
-        st.write(f"{count} {'spectrum' if count == 1 else 'spectra'} selected for "
-                 f"{'copying' if file_format == ORIGINAL_FILES else 'the CSV tables'}.")
-        if st.button("Export selected spectra", disabled=not export_rows or not export_ready):
-            try:
-                target, count = export_decision_spectra(
-                    data, tables, st.session_state.qc_reviews, export_choices,
-                    Path(export_parent).expanduser() / f"QC_Spectra_{timestamp}", criteria,
-                    file_format, orientation,
-                )
-                st.session_state.qc_export_folder = str(target)
-                reset_remembered("qc_export_parent", "")
-                state.pop("project_default_qc_export_parent", None)
-                state.qc_export_notice = f"Exported {count} spectra to {target}"
-                st.rerun()
-            except (OSError, ValueError) as exc:
-                st.error(f"Export failed: {exc}")
-    except ValueError as exc:
-        st.error(str(exc))
-    if "qc_export_notice" in state:
-        st.success(state.pop("qc_export_notice"))
-    if st.session_state.get("qc_export_folder"):
-        st.code(st.session_state.qc_export_folder)
-        if st.button("Open exported spectra folder"):
-            try:
-                open_local_folder(st.session_state.qc_export_folder)
-            except (OSError, RuntimeError) as exc:
-                st.warning(str(exc))
 
 elif section == "Calibration":
     st.subheader("Optional: use reviewed spectra for calibration")

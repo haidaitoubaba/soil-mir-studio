@@ -20,6 +20,11 @@ def section(app, value):
     assert not app.exception
 
 
+def export_section(app, value):
+    app.button(key=section_key("qc_export", value)).click().run()
+    assert not app.exception
+
+
 def test_qc_output_and_single_export_have_independent_destinations(tmp_path, monkeypatch):
     import csv
     from soil_mir.services import local_paths
@@ -63,6 +68,7 @@ def test_qc_output_and_single_export_have_independent_destinations(tmp_path, mon
     decisions = {name: {"decision": "Rescan required", "reason": "rescan this acquisition"}}
     app.session_state["qc_reviews"] = decisions
     section(app, "Export")
+    export_section(app, "Spectral files")
     app.multiselect(key="_rc6_value_qc_export_choices").set_value(["Rescan required"]).run()
     assert any("1 spectrum selected" in item.value for item in app.markdown)
     assert button(app, "Export selected spectra").disabled
@@ -209,6 +215,7 @@ def test_quick_reference_changes_review_and_saved_snapshot(tmp_path, monkeypatch
     exported = pd.read_excel(next(output.glob("Spectral_QC_Report_*.xlsx")), "USDA Scan Scores")
     assert exported["Score status"].tolist() == scores["Score status"].tolist()
     assert np.allclose(exported["USDA score (%)"], scores["USDA score (%)"], atol=1e-12)
+    export_section(app, "Review snapshots")
     button(app, "Save review snapshot").click().run()
     original = json.loads(next(output.glob("QC_*/QC_Manifest.json")).read_text())
     section(app, "Calibration")

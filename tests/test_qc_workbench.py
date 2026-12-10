@@ -10,7 +10,7 @@ from streamlit.testing.v1 import AppTest
 from soil_mir import ui_state
 from soil_mir.services import spectral_qc
 from soil_mir.ui_navigation import section_key
-from test_qc_sections import PAGE, button, section
+from test_qc_sections import PAGE, button, export_section, section
 from test_v08_baseline_outputs import _qc_inputs
 from v08_baseline_data import write_csv_scan
 
@@ -97,6 +97,58 @@ def test_review_and_calibration_counts_distinguish_suggested_and_saved(workbench
         line.value for line in app.markdown
     }
     assert not app.session_state["qc_reviews"]
+
+
+def test_export_switch_renders_one_view_and_remembers_report_choice(workbench):
+    app = workbench
+    run_qc(app)
+    section(app, "Export")
+    assert app.session_state["rc6_section_qc_export"] == "Reports"
+    assert app.radio(key="_rc6_value_qc_export_view").options == [
+        "Agreed spectra", "Review decisions", "Rescan list", "USDA-style scan scores",
+        "Comparison tables",
+    ]
+    assert button(app, "Save Excel QC report")
+    assert not app.file_uploader
+    assert not any(item.label == "Export selected spectra" for item in app.button)
+
+    app.radio(key="_rc6_value_qc_export_view").set_value("USDA scan scores").run()
+    export_section(app, "Review snapshots")
+    assert button(app, "Save review snapshot") and len(app.file_uploader) == 1
+    assert not app.dataframe
+    assert not any(item.label in {"Save Excel QC report", "Export selected spectra"}
+                   for item in app.button)
+
+    export_section(app, "Spectral files")
+    assert button(app, "Export selected spectra")
+    assert not app.file_uploader and not app.dataframe
+    assert not any(item.label in {"Save Excel QC report", "Save review snapshot"}
+                   for item in app.button)
+    section(app, "Samples")
+    section(app, "Export")
+    assert button(app, "Export selected spectra")
+    export_section(app, "Reports")
+    assert app.radio(key="_rc6_value_qc_export_view").value == "USDA scan scores"
+
+
+def test_setup_readiness_and_run_precede_grouping_previews(workbench):
+    app = workbench
+    source = Path(app.text_input(key="_rc6_value_qc_dir").value)
+    (source / "S1_3.csv").unlink()
+    (source / "S2_3.csv").rename(source / "unmatched.csv")
+    app.run()  # Accept the new inventory before setting a target for it.
+    app.number_input(key="_rc6_value_qc_expected").set_value(3).run()
+    assert not app.exception and not app.error
+    nodes = list(app._tree)
+    readiness, = [item for item in app.warning if "groups found" in item.value]
+    assert readiness.value == "2 groups found · 2 groups needing a check · 1 unmatched file"
+    run = button(app, "Run QC")
+    assert nodes.index(readiness) < nodes.index(run)
+    previews = {item.label: item for item in app.expander}
+    for name in ("Grouping preview", "Scan identities and matched rules", "Unmatched files",
+                 "Groups that need a check"):
+        assert nodes.index(run) < nodes.index(previews[name])
+        assert not previews[name].proto.expanded
 
 
 def test_failed_pair_explains_why_no_single_scan_is_suspect(workbench):
@@ -338,34 +390,36 @@ def test_setup_counts_advanced_changes_and_resets_acceptance_in_callback(workben
     app = workbench
 
     def expected_title(label):
-        advanced, = [block for block in app.expander
-                     if block.label.startswith("Rules and advanced settings")]
-        assert advanced.label == label and not advanced.proto.expanded
-        assert button(advanced, "Reset acceptance defaults")
+        grouping, = [block for block in app.expander if block.label.startswith("File grouping")]
+        scoring, = [block for block in app.expander if block.label.startswith("Scoring rules")]
+        assert grouping.label == "File grouping" and not grouping.proto.expanded
+        assert grouping.selectbox(key="_rc6_value_qc_pattern").value == "Auto"
+        assert scoring.label == label and not scoring.proto.expanded
+        assert button(scoring, "Reset acceptance defaults")
 
-    expected_title("Rules and advanced settings")
+    expected_title("Scoring rules")
     app.number_input(key="_rc6_value_qc_similarity").set_value(99.75).run()
-    expected_title("Rules and advanced settings (1 changed)")
+    expected_title("Scoring rules (1 changed)")
     app.checkbox(key="_rc6_value_qc_exclude_co2").check().run()
     app.radio(key="_rc6_value_qc_mode").set_value("Advanced").run()
     app.button(key="qc_regions_select_all").click().run()
     enabled = [check for check in app.checkbox if "_rc6_value_qc_reg_on_" in (check.key or "")]
     assert len(enabled) == 7 and all(check.value for check in enabled)
-    expected_title("Rules and advanced settings (10 changed)")
+    expected_title("Scoring rules (10 changed)")
     app.button(key="qc_regions_unselect_all").click().run()
-    expected_title("Rules and advanced settings (3 changed)")
+    expected_title("Scoring rules (3 changed)")
     region = next(check for check in app.checkbox if check.key == enabled[0].key)
     region.check().run()
     pass_limit = next(field for field in app.number_input if field.label == "Pass limit (AU)")
     pass_limit.set_value(.02).run()
-    expected_title("Rules and advanced settings (5 changed)")
+    expected_title("Scoring rules (5 changed)")
 
     button(app, "Reset acceptance defaults").click().run()
     assert not app.exception and not app.error
     assert app.radio(key="_rc6_value_qc_mode").value == "USDA-inspired"
     assert app.number_input(key="_rc6_value_qc_similarity").value == 99.6
     assert app.checkbox(key="_rc6_value_qc_exclude_co2").value
-    expected_title("Rules and advanced settings (1 changed)")
+    expected_title("Scoring rules (1 changed)")
 
 
 def test_switch_sample_runs_only_fragment_without_batch_diagnostics_or_reports(workbench):

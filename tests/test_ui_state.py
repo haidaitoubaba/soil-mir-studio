@@ -7,7 +7,10 @@ from soil_mir.ui_navigation import ICONS, PAGES, section_key
 def test_rc6_navigation_inventory():
     assert [p[0] for p in PAGES] == ["home", "qc", "cleanup", "modeling", "predict", "history"]
     assert PAGES[3][1] == "Modeling"
-    compact = {"qc_cross", "qc_method_values"}
+    compact = {
+        "qc_cross", "qc_method_values", "qc_export", "modeling_diagnostics",
+        "modeling_detailed_results", "predict_results",
+    }
     assert all(s in ICONS for page, sections in SECTIONS.items() if page not in compact
                for s in sections)
     assert SECTIONS["modeling"] == ("Data", "Properties", "Validation", "Train", "Results")

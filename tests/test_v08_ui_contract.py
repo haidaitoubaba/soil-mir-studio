@@ -27,6 +27,11 @@ from v08_snapshot import FIXTURES, load, record
 from v08_cleanup_contract import cleanup_contract
 
 BULK_BUTTONS = {"Select all", "Unselect all"}
+RESULT_SWITCHES = {
+    section_key(page, label)
+    for page in ("modeling_diagnostics", "modeling_detailed_results", "predict_results", "qc_export")
+    for label in SECTIONS[page]
+}
 INPUTS = {
     "checkbox", "color_picker", "date_input", "file_uploader", "multiselect", "number_input",
     "radio", "select_slider", "selectbox", "slider", "text_area", "text_input", "time_input",
@@ -113,6 +118,8 @@ def native_contract(app):
                         lists.append((identity, ancestors))
         elif node.type == "button" and node.label in BULK_BUTTONS:
             buttons.append((node, ancestors))
+        elif node.type == "button" and node.key in RESULT_SWITCHES:
+            inputs.add((node.type, node.key, node.label))
 
     for group in checkbox_groups.values():
         if len(group) < 2:
@@ -237,9 +244,11 @@ def _qc(contract, tmp_path, monkeypatch):
             app.button(key=section_key("qc_method_values", "Per-sample values")).click().run()
             contract.collect(page, app)
         if name == "Export":
-            contract.set(page, app, "radio", "_rc6_value_qc_export_format", "CSV table")
             for choice in ("Review decisions", "Rescan list", "USDA scan scores"):
                 contract.set(page, app, "radio", "_rc6_value_qc_export_view", choice)
+            app.button(key=section_key("qc_export", "Spectral files")).click().run()
+            contract.set(page, app, "radio", "_rc6_value_qc_export_format", "CSV table")
+            app.button(key=section_key("qc_export", "Review snapshots")).click().run()
             contract.click(page, app, "Save review snapshot")
             snapshot = Path(app.session_state["qc_saved_folder"]) / "QC_Manifest.json"
             uploader, = [item for item in app.file_uploader if "manifest" in item.label]
@@ -316,6 +325,12 @@ def _predict_and_history(contract, tmp_path, library, spectra, reference, monkey
     contract.set(page, app, "radio", "_rc6_value_predict_extrapolation_mode", "Manual")
     contract.set(page, app, "radio", "_rc6_value_predict_extrapolation_mode", "Automatic")
     contract.click(page, app, "Check only")
+    # The control inventory also covers the result-only navigation.
+    app.session_state["soil_mir_prediction_result"] = {
+        "bundle": {}, "mode": "External validation",
+        "sample_predictions": pd.DataFrame({"Measured": [1.0], "Predicted": [1.1]}),
+        "file_predictions": pd.DataFrame(),
+    }
     contract.section(page, app, "Results")
     # The four historical choices now identify the same artifact in one list.
     selections = contract.sections["predict/Model"]
@@ -379,7 +394,7 @@ def test_ui_parameters_survive_relayout(request, observed_contract):
         return
     expected = load("ui_parameters.json")
     available = {item for items in actual.values() for item in items}
-    assert len({item for items in expected.values() for item in items}) == 215
+    assert len({item for items in expected.values() for item in items}) == 215 + len(RESULT_SWITCHES)
     missing = {}
     for section, items in expected.items():
         observed = (set(actual.get(section, ())) if section.startswith(

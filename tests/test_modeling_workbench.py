@@ -305,7 +305,8 @@ def test_open_previous_run_from_history_and_use_project_results_in_predict(calib
     assert {item.label for item in app.metric} >= {"R²", "RMSE"}
     assert sum(item.label == "R²" for item in app.metric) == 1
     section(app, "Diagnostics", "modeling_results")
-    assert any("reached R²" in item.value for item in app.markdown)
+    assert any(item.value == "Measured vs predicted" for item in app.subheader)
+    section(app, "Rank & splits", "modeling_diagnostics")
     assert any(item.value == "Outer-split RMSE" for item in app.subheader)
 
     app.switch_page("pages/5_Predict.py").run()
