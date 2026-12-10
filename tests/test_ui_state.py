@@ -7,12 +7,15 @@ from soil_mir.ui_navigation import ICONS, PAGES, section_key
 def test_rc6_navigation_inventory():
     assert [p[0] for p in PAGES] == ["home", "qc", "cleanup", "modeling", "predict", "history"]
     assert PAGES[3][1] == "Modeling"
-    assert all(s in ICONS for sections in SECTIONS.values() for s in sections)
-    assert len(SECTIONS) == 5
-    assert sum(map(len, SECTIONS.values())) == 21
+    compact = {"qc_cross", "qc_method_values"}
+    assert all(s in ICONS for page, sections in SECTIONS.items() if page not in compact
+               for s in sections)
     assert SECTIONS["modeling"] == ("Data", "Properties", "Validation", "Train", "Results")
     assert SECTIONS["modeling_results"] == ("Overview", "Diagnostics", "Detailed Results", "Export")
     assert SECTIONS["qc"] == ("Setup", "Samples", "Compare", "Export", "Calibration")
+    assert SECTIONS["qc_compare"] == ("Repeat-scan QC", "Cross-setting")
+    assert SECTIONS["qc_cross"] == ("By sample", "Preprocessing methods")
+    assert SECTIONS["qc_method_values"] == ("Method summary", "Per-sample values")
     assert SECTIONS["predict"] == ("Model", "Input and run", "Results")
     assert SECTIONS["history"] == ("Run Library", "Run Details", "Saved Models", "Management")
     assert all(len(set(sections)) == len(sections) for sections in SECTIONS.values())

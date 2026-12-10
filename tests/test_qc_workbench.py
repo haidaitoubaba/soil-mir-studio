@@ -9,6 +9,7 @@ from streamlit.testing.v1 import AppTest
 
 from soil_mir import ui_state
 from soil_mir.services import spectral_qc
+from soil_mir.ui_navigation import section_key
 from test_qc_sections import PAGE, button, section
 from test_v08_baseline_outputs import _qc_inputs
 from v08_baseline_data import write_csv_scan
@@ -320,6 +321,7 @@ def test_browsing_settings_does_not_review_scans(tmp_path, monkeypatch):
                    for c in app.caption)
         assert not app.exception and not app.error
     section(app, "Compare")
+    app.button(key=section_key("qc_compare", "Cross-setting")).click().run()
     assert any(c.value.startswith("Scope: physical sample.") for c in app.caption)
     before = app.session_state["qc_reviews"]
     app.button(key="qc_cross_shown_unselect_all").click().run()

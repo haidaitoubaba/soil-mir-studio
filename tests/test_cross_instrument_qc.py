@@ -359,6 +359,18 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
 
     open_section("Compare")
     assert not app.exception
+    guides = [e for e in app.expander if e.label == "Metric definitions and thresholds"]
+    assert len(guides) == 1 and len(guides[0].markdown) == 1
+    assert len(app.metric) == 3
+    charts = app.get("plotly_chart")
+    assert len(charts) == 2
+    similarity = json.loads(charts[0].proto.spec)["layout"]
+    assert similarity["xaxis"]["title"]["text"].endswith(" (%)")
+    assert similarity["yaxis"]["title"]["text"] == "QC groups (count)"
+    cutoff = app.session_state["rc6_qc_setup"][1].similarity
+    assert similarity["shapes"][0]["x0"] == similarity["shapes"][0]["x1"] == cutoff
+    app.button(key=section_key("qc_compare", "Cross-setting")).click().run()
+    assert not app.exception and not app.metric
     assert app.selectbox(key="_rc6_value_qc_cross_sample").options == ["NSDA-1"]
     methods = ["Raw Spectra"] + [m for m in PREPROCESSING_NAMES if m != "Raw Spectra"]
     assert app.selectbox(key="_rc6_value_qc_cross_method").options == methods
@@ -369,14 +381,15 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     # The caption follows both plots and reports the shared range.
     assert any("Overlay range: 450–3998" in c.value and "Difference range: 450–3998" in c.value
                for c in app.caption)
-    # Both panels explain the metrics; the ratio colouring can be switched off.
-    guides = [e for e in app.expander if e.label == "How to read these metrics"]
-    assert len(guides) == 2
+    # The shared guide follows the selected part; band text stays visible without colour.
+    assert sum(e.label == "Metric definitions and thresholds" for e in app.expander) == 1
     assert any("rules of thumb" in m.value for m in app.markdown)
     toggle = app.toggle(key="_rc6_value_qc_cross_colour")
     assert toggle.value is True
     toggle.set_value(False).run()
     assert not app.exception
+    summary = next(table for table in app.dataframe if "Replicate basis" in table.value)
+    assert "Ratio band" in summary.proto.column_order
 
     def capture_sections():
         current = app.session_state["rc6_section_qc"]
@@ -390,7 +403,7 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
         return panels
 
     def plotted_axes(charts):
-        assert len(charts) == 4
+        assert len(charts) == 2
         assert not app.get("arrow_vega_lite_chart") and not app.get("vega_lite_chart")
         axes = {}
         for chart in charts:
@@ -399,8 +412,6 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
             assert config["scrollZoom"] and config["displayModeBar"]
             assert config["doubleClick"] == "reset+autosize"
             spec = json.loads(chart.proto.spec)
-            if spec["data"][0]["type"] == "bar":
-                continue
             layout = spec["layout"]
             assert layout["xaxis"]["matches"] == "x2"
             for annotation, xaxis in zip(layout["annotations"], ("x", "x2"), strict=True):
@@ -497,7 +508,7 @@ def test_spectral_qc_page_plots_both_instruments(tmp_path, monkeypatch):
     assert any("Pairwise difference needs two selected spectra" in w.value for w in app.info)
     next(w for w in app.multiselect if w.label == "Show spectra").set_value([]).run()
     remaining_charts, _ = charts_and_tables(capture_sections())
-    assert not app.exception and len(remaining_charts) == 3
+    assert not app.exception and len(remaining_charts) == 1
     assert any("No points from the selected spectra" in w.value for w in app.info)
 
 

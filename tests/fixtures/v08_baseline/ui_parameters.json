@@ -193,6 +193,8 @@
     "number_input | _rc6_value_qc_cross_stats_poly | SG polynomial order",
     "number_input | _rc6_value_qc_cross_stats_window | SG window (points)",
     "number_input | _rc6_value_qc_cross_window | SG window (points)",
+    "number_input | _rc6_value_qc_method_poly | SG polynomial order",
+    "number_input | _rc6_value_qc_method_window | SG window (points)",
     "radio | _rc6_value_qc_comparison_view | Comparison view",
     "selectbox | _rc6_value_qc_cross_a | Difference: Setting A",
     "selectbox | _rc6_value_qc_cross_b | minus Setting B",
@@ -203,7 +205,8 @@
     "selectbox | _rc6_value_qc_method_samples_metric | Metric",
     "selectbox | _rc6_value_qc_method_samples_sample | Sample to highlight on chart",
     "slider | _rc6_value_qc_cross_range_custom | Custom range (cm⁻¹)",
-    "toggle | _rc6_value_qc_cross_colour | Colour ratio bands"
+    "toggle | _rc6_value_qc_cross_colour | Colour ratio bands",
+    "toggle | _rc6_value_qc_method_show_replicate_r | Show replicate r"
   ],
   "qc/Export": [
     "editable column | qc_table_agreed_<revision>_<hash> | Reason (optional)",

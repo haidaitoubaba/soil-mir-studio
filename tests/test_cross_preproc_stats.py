@@ -1,5 +1,6 @@
 from dataclasses import replace
 from io import BytesIO
+import json
 from pathlib import Path
 
 import numpy as np
@@ -225,20 +226,38 @@ def _click(app, label):
 def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
     app, output = _open_qc(tmp_path, monkeypatch, _mixed())
     app.button(key=section_key("qc", "Compare")).click().run()
+    app.button(key=section_key("qc_compare", "Cross-setting")).click().run()
     stats = app.selectbox(key="_rc6_value_qc_cross_stats_method")
     assert stats.label == "Statistics preprocessing" and stats.value == "Raw Spectra"
     stats.select("SNV").run()
     assert not app.exception
     assert app.selectbox(key="_rc6_value_qc_cross_method").value == "Raw Spectra"
-    pair_frame = next(frame.value for frame in app.dataframe if "Comparison" in frame.value)
+    pair_frame = next(frame.value for frame in app.dataframe if "File A" in frame.value)
     assert "RMSE" + PREPROCESSED in pair_frame
     assert any("Mean difference" + PREPROCESSED in frame.value for frame in app.dataframe)
+    _click(app, "Preprocessing methods")
+    assert not app.dataframe and not app.get("plotly_chart")
+    assert not app.session_state["qc_cross_comparison_cache"]
     _click(app, "Compare all preprocessing methods")
-    methods = next(frame.value for frame in app.dataframe if "Preprocessing" in frame.value)
+    summary, = app.dataframe
+    methods = summary.value
     assert methods["Preprocessing"].tolist() == METHODS
-    matrix = next(frame.value for frame in app.dataframe
-                  if "Raw Spectra replicate r (%)" in frame.value)
-    assert matrix["Sample ID"].tolist()[-1] == "Median"
+    assert list(summary.proto.column_order[3:6]) == [
+        MEDIAN_RATIO_COLUMN, REPLICATE_R_COLUMN, "Samples",
+    ]
+    config = json.loads(summary.proto.columns)
+    assert config[MEDIAN_RATIO_COLUMN]["type_config"]["format"] == "%.2f"
+    assert len(app.get("plotly_chart")) == 1
+    _click(app, "Per-sample values")
+    matrix, = app.dataframe
+    assert list(matrix.proto.column_order) == ["Sample ID", *METHODS]
+    assert matrix.value["Sample ID"].tolist()[-1] == "Median"
+    app.toggle(key="_rc6_value_qc_method_show_replicate_r").set_value(True).run()
+    matrix, = app.dataframe
+    assert list(matrix.proto.column_order[1:5]) == [
+        "Raw Spectra", "Raw Spectra replicate r (%)", METHODS[1], f"{METHODS[1]} replicate r (%)",
+    ]
+    app.toggle(key="_rc6_value_qc_method_show_replicate_r").set_value(False).run()
     app.selectbox(key="_rc6_value_qc_method_samples_metric").select(
         "Median cross-setting SAM (degrees)").run()
     assert not app.exception
@@ -250,6 +269,15 @@ def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
                      if {"Sample ID", "Preprocessing", "Ratio band"} <= set(frame.value))
     assert inspector["Preprocessing"].tolist() == METHODS
     assert inspector["Sample ID"].nunique() == 1
+    app.button(key=section_key("qc", "Compare")).click().run()
+    assert app.session_state["rc6_section_qc_compare"] == "Cross-setting"
+    assert app.session_state["rc6_section_qc_cross"] == "Preprocessing methods"
+    assert app.session_state["rc6_section_qc_method_values"] == "Per-sample values"
+    app.number_input(key="_rc6_value_qc_method_window").set_value(13).run()
+    assert not app.dataframe and not app.get("plotly_chart")
+    assert all(key[1:] != (13, 2) for key in app.session_state["qc_cross_comparison_cache"])
+    _click(app, "Compare all preprocessing methods")
+    assert len(app.dataframe) == 1 and len(app.get("plotly_chart")) == 1
     by_sample, _ = app.session_state["qc_cross_comparison_cache"][next(iter(
         app.session_state["qc_cross_comparison_cache"]))]
     # Switch panels to exercise the remembered selection and the report's on-demand comparison.
@@ -274,9 +302,9 @@ def test_statistics_selector_comparison_and_excel_report(tmp_path, monkeypatch):
         for column in ("SG window", "SG polynomial order"):
             exported[column] = pd.to_numeric(exported[column]).astype("Int64")
         sg = ["SG window", "SG polynomial order"]
-        assert methods[sg].isin(["—"]).sum().sum() == 2 * 3  # Raw, SNV, MSC show a dash.
         pd.testing.assert_frame_equal(exported.drop(columns=sg), methods.drop(columns=sg),
                                       check_dtype=False)
+        pd.testing.assert_frame_equal(exported[sg], methods[sg], check_dtype=False)
         assert exported[sg].isna().sum().sum() == 2 * 3
     with report.open("rb") as stream:
         workbook = load_workbook(stream)
