@@ -43,12 +43,27 @@ def first_deriv(X: np.ndarray, window: int, poly: int) -> np.ndarray:
     return savgol_filter(X, window_length=window, polyorder=poly, deriv=1, axis=1)
 
 
-def straight_line_subtraction(X: np.ndarray) -> np.ndarray:
+# SLS fits a least-squares straight line to each spectrum and subtracts it, as defined
+# for OPUS QUANT. Models saved before this change used the line through the two end
+# points; their fitted state has no SLS_BASELINE_KEY and keeps that rule at prediction.
+SLS_BASELINE_KEY = "sls_baseline"
+SLS_LEAST_SQUARES = "least_squares"
+SLS_END_POINTS = "end_points"
+
+
+def straight_line_subtraction(X: np.ndarray, baseline: str = SLS_LEAST_SQUARES) -> np.ndarray:
+    X = np.asarray(X, dtype=float)
     n = X.shape[1]
     x = np.arange(n, dtype=float)
-    slopes = (X[:, -1] - X[:, 0]) / (n - 1)
-    baselines = X[:, 0:1] + slopes[:, None] * x[None, :]
-    return X - baselines
+    if baseline == SLS_END_POINTS:
+        slopes = (X[:, -1] - X[:, 0]) / (n - 1)
+        return X - (X[:, 0:1] + slopes[:, None] * x[None, :])
+    if baseline != SLS_LEAST_SQUARES:
+        raise ValueError(f"Unknown SLS baseline: {baseline}")
+    centered_x = x - x.mean()
+    centered = X - X.mean(axis=1, keepdims=True)
+    slopes = centered @ centered_x / (centered_x @ centered_x)
+    return centered - slopes[:, None] * centered_x[None, :]
 
 
 def snv(X: np.ndarray) -> np.ndarray:
@@ -154,6 +169,7 @@ def preprocessor_state(prep_name: str, derivative: np.ndarray, cfg: dict) -> dic
             if prep_name in ("MSC", "1st Deriv + MSC", "2nd Deriv + MSC")
             else None
         ),
+        SLS_BASELINE_KEY: SLS_LEAST_SQUARES,
     }
 
 
@@ -162,13 +178,15 @@ def _postprocess_derivative(
     X_deriv: np.ndarray,
     msc_reference: np.ndarray | None = None,
     segment_lengths: list[int] | None = None,
+    sls_baseline: str = SLS_LEAST_SQUARES,
 ) -> np.ndarray:
     if prep_name in ("1st Derivative", "2nd Derivative", "Raw Spectra", "SG Smoothing"):
         return X_deriv
     if prep_name == "1st Deriv + SLS":
         segments = segment_slices(segment_lengths or [X_deriv.shape[1]], X_deriv.shape[1])
         return np.concatenate(
-            [straight_line_subtraction(X_deriv[:, segment]) for segment in segments], axis=1
+            [straight_line_subtraction(X_deriv[:, segment], sls_baseline) for segment in segments],
+            axis=1,
         )
     if prep_name in ("SNV", "1st Deriv + SNV", "2nd Deriv + SNV"):
         return snv(X_deriv)
@@ -197,6 +215,7 @@ def transform_preprocessor(fitted: dict, X: np.ndarray) -> np.ndarray:
         X_out,
         msc_reference=fitted.get("msc_reference"),
         segment_lengths=fitted.get("segment_lengths"),
+        sls_baseline=fitted.get(SLS_BASELINE_KEY, SLS_END_POINTS),
     )
 
 

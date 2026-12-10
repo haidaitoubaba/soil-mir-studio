@@ -180,6 +180,12 @@ script. Covered behavior includes response transforms, derivative/SLS/SNV/MSC pr
 group-aware splitting, PLS rank paths, PRESS rank selection, backward spectral-region
 optimization, final model fitting, external prediction, and nested validation.
 
+One deliberate difference from the legacy script: SLS (straight line subtraction) fits a
+least-squares straight line to each spectrum and subtracts it, as OPUS QUANT defines it. The
+legacy script subtracted the line through the first and last points, which after a derivative
+is dominated by noise at the spectrum ends. Models saved before this change keep the old rule
+when they predict, so their predictions do not change; retrain them to use the new SLS.
+
 Validation metrics shown in Results are R², RMSE, RPIQ, Bias, RPD, MAE, and
 Lin's CCC, calculated from sample-level outer predictions. RPD uses the sample
 standard deviation (ddof=1) of measured values divided by RMSE, and MAE and CCC
