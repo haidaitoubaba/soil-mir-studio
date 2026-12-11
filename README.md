@@ -339,7 +339,9 @@ Batch review applies unambiguous recommendations only and preserves recorded dec
 Agreed Spectra exports automatic recommendations separately from reviewed Keep and rescan lists.
 
 Method Comparison reports Quick Compare and all-pairwise Pearson (strictly above the threshold)
-separately. Threshold Sensitivity counts disagreements in both directions. Each file's USDA
+separately. Threshold Sensitivity counts disagreements in both directions at cutoffs 99.3, 99.4,
+99.5 and 99.6% plus the Setup cutoff; extra cutoffs typed under *What if the similarity cutoff
+changes?* are added as trial rows and never change pass/fail. Each file's USDA
 result is distinct from the whole-sample recommendation and the reviewer's decision. Earlier
 QC snapshots retain their historical Pearson results and frozen selections. Re-evaluating
 under the new scoring rules requires a new review.

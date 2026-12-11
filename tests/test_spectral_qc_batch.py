@@ -258,3 +258,35 @@ def test_dual_evaluation_four_replicates_and_missing_reference():
     missing = compare_strategies(no_reference, remaining, 99.6, 4)
     assert missing["Reference file"] == ""
     assert missing["Method agreement"] == "Not comparable"
+
+
+def test_threshold_sensitivity_defaults_and_extra_cutoffs(tmp_path, monkeypatch):
+    names = [f"NSSH_02_{i}_A{i+6}.0" for i in range(1, 4)]
+    for name in names:
+        (tmp_path / name).write_bytes(b"fixture")
+    axis = np.linspace(600., 4000., 341)
+    x = 1 + np.sin(axis / 100.)
+    raw = {names[0]: (x, axis), names[1]: (x.copy(), axis),
+           names[2]: (x + .11 * np.cos(axis / 100.), axis)}
+    monkeypatch.setattr(spectral_qc, "load_spectra_cached", lambda *a, **k: (raw, None))
+    batch = spectral_qc.prepare_batch(tmp_path)
+    criteria = Criteria(similarity=99.7)
+    sens = spectral_qc.evaluate_batch(batch, criteria)["Threshold Sensitivity"]
+    assert sens["Threshold (%)"].tolist() == [99.3, 99.4, 99.5, 99.6, 99.7]
+    assert sens["Source"].tolist() == ["Default"] * 4 + ["Setup cutoff"]
+
+    assert spectral_qc.parse_cutoffs("98.9, 99.1 99.2;abc, 101, 99.1, 99.5") == (
+        [98.9, 99.1, 99.2, 99.5], ["abc is not a number", "101 is outside 0–100%"])
+    assert len(spectral_qc.parse_cutoffs(",".join(str(90 + i / 10) for i in range(25)))[0]) == 20
+    combined = spectral_qc.with_extra_cutoffs(batch, criteria, sens, [99.5, 98.9, 99.1])
+    assert combined["Threshold (%)"].tolist() == [98.9, 99.1, 99.3, 99.4, 99.5, 99.6, 99.7]
+    assert combined.set_index("Threshold (%)").loc[[98.9, 99.1], "Source"].tolist() == [
+        "Added", "Added"]
+    # Rows already present are untouched; an added row equals a directly computed one.
+    pd.testing.assert_frame_equal(
+        combined.loc[combined["Source"] != "Added"].reset_index(drop=True), sens)
+    direct = spectral_qc.threshold_sensitivity(batch, criteria, [99.5])
+    added = spectral_qc.with_extra_cutoffs(
+        batch, criteria, sens.loc[sens["Threshold (%)"] != 99.5], [99.5])
+    assert (added.set_index("Threshold (%)").loc[99.5].drop("Source")
+            == direct.set_index("Threshold (%)").loc[99.5].drop("Source")).all()

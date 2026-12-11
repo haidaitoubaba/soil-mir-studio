@@ -36,6 +36,7 @@ from soil_mir.services.local_paths import open_local_folder
 from soil_mir.services.spectral_qc import (
     DISPLAY_METHODS, PAIR_COLUMN, REPLICATE_R_SHORT, SAMPLE_METHOD_METRICS,
     batch_comparison_tables, complete_batch_tables, cross_method_comparison, cross_method_samples,
+    parse_cutoffs, with_extra_cutoffs,
     cross_setting_pairs, cross_setting_spectra, cross_setting_tables, cross_unit, evaluate_review,
     file_inventory, prepare_cross_setting, preview_spectra, recommended_reviews, report_bytes,
     sample_method_matrix, setting_list,
@@ -361,7 +362,20 @@ def comparison_data(data, criteria, tables):
         comparison = batch_comparison_tables(cross_batch, criteria, tables)
         cached = state.qc_batch_comparison = (key, cross_batch, comparison)
     _, cross_batch, comparison = cached
-    return cross_batch, complete_batch_tables(tables, comparison)
+    full = complete_batch_tables(tables, comparison)
+    extras, _ = parse_cutoffs(state.get("rc6_value_qc_extra_cutoffs", ""))
+    if extras:
+        extra_key = (key, tuple(extras))
+        stored = state.get("qc_extra_cutoff_rows")
+        if stored is None or stored[0] != extra_key:
+            stored = state.qc_extra_cutoff_rows = (extra_key, with_extra_cutoffs(
+                cross_batch, criteria, comparison["Threshold Sensitivity"], extras))
+        full["Threshold Sensitivity"] = stored[1]
+        full["Settings"] = pd.concat([full["Settings"], pd.DataFrame([{
+            "Field": "Extra similarity cutoffs compared (%)",
+            "Value": ", ".join(f"{value:g}" for value in extras),
+        }])], ignore_index=True)
+    return cross_batch, full
 
 
 def report_tables(data, tables):
@@ -651,11 +665,19 @@ def show_repeat_scan_comparison(data, criteria, tables):
         },
     )
     with st.expander("What if the similarity cutoff changes?"):
+        text = remember_widget(st, "text_input", "Extra cutoffs to compare (%)",
+                               key="qc_extra_cutoffs", placeholder="e.g. 98.9, 99.1, 99.2",
+                               help="Separate values with commas. Trial only: pass/fail "
+                                    "decisions and the Setup cutoff do not change.")
+        _, problems = parse_cutoffs(text)
+        if problems:
+            st.warning("Not compared: " + "; ".join(problems) + ".")
+        selected = sensitivity["Threshold (%)"].eq(criteria.similarity)
         highlight = selected.map({True: "background-color: rgba(128, 128, 128, 0.24)", False: ""})
         show_table(
             sensitivity.style.apply(lambda _: highlight), hide_index=True, width="stretch",
             column_order=(
-                "Threshold (%)", "Comparable samples", "Not comparable",
+                "Threshold (%)", "Source", "Comparable samples", "Not comparable",
                 "USDA-style pass rate (%)", "All-pairwise pass rate (%)", "Agreement (%)",
             ),
             column_config={
@@ -740,8 +762,9 @@ def show_cross_setting_comparison(data, tables, pairs):
 
     shape = "Median cross-setting Pearson r (%)"
     nrmse = "Median cross-setting NRMSE (%)"
+    st.caption("Select a row to show its spectra below.")
     metric_table(
-        frame, colour, replicate_r=replicate_r,
+        frame, colour, height=min(36 * (len(frame) + 1) + 3, 36 * 9 + 3), replicate_r=replicate_r,
         columns=("Sample ID", "Setting A", "Setting B", shape, nrmse, RATIO_COLUMN,
                  BAND_COLUMN, "Replicate basis"),
         display={
@@ -755,7 +778,8 @@ def show_cross_setting_comparison(data, tables, pairs):
         key=table_key, on_select=select_row, selection_mode="single-row",
         selection_default=selection,
     )
-    st.subheader("Cross-setting spectra")
+    shown = valid_choice(state.get("rc6_value_qc_cross_sample"), available)
+    st.subheader(f"Cross-setting spectra · {shown}" if shown else "Cross-setting spectra")
     st.caption("Scope: physical sample.")
     show_cross_setting_plots(data)
     with st.expander("Settings and scan counts"):

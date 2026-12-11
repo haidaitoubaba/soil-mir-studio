@@ -1419,13 +1419,39 @@ def evaluate_review(batch, criteria, decisions=None):
     return tables
 
 
-def batch_comparison_tables(batch, criteria, review):
-    """Calculate the batch-wide diagnostics independent of manual review decisions."""
-    quick_groups = (_native_groups(batch, criteria.reference_mode)
-                    if criteria.usda_algorithm == QUICK_COMPARE_VERSION else {})
-    sample_frame = review["Sample QC"]
+DEFAULT_CUTOFFS = (99.3, 99.4, 99.5, 99.6)
+MAX_EXTRA_CUTOFFS = 20
+SOURCE_COLUMN = "Source"
+
+
+def parse_cutoffs(text):
+    """Read extra similarity cutoffs typed as "98.9, 99.1"; return values and problems."""
+    values, problems = [], []
+    for item in re.split(r"[,;\s]+", str(text or "").strip()):
+        if not item:
+            continue
+        try:
+            value = float(item)
+        except ValueError:
+            problems.append(f"{item} is not a number")
+            continue
+        if not 0 < value <= 100:
+            problems.append(f"{item} is outside 0–100%")
+        elif value not in values:
+            values.append(value)
+    if len(values) > MAX_EXTRA_CUTOFFS:
+        problems.append(f"Only the first {MAX_EXTRA_CUTOFFS} cutoffs are compared")
+        values = values[:MAX_EXTRA_CUTOFFS]
+    return values, problems
+
+
+def threshold_sensitivity(batch, criteria, thresholds, quick_groups=None, source=None):
+    """Recount sample decisions at trial cutoffs without changing any decision."""
+    if quick_groups is None:
+        quick_groups = (_native_groups(batch, criteria.reference_mode)
+                        if criteria.usda_algorithm == QUICK_COMPARE_VERSION else {})
     sensitivity = []
-    for threshold in sorted({99.3, 99.5, 99.6, 99.7, 99.8, criteria.similarity}):
+    for threshold in thresholds:
         rows = [_method_comparison(batch, sample, criteria, threshold, quick_groups.get(sample))
                 for sample in batch.groups]
         counts = Counter((r["USDA-style status"], r["All-pairwise Pearson status"]) for r in rows)
@@ -1436,7 +1462,10 @@ def batch_comparison_tables(batch, criteria, review):
         n = sum(c for statuses, c in counts.items() if "Incomplete" not in statuses)
         agree = counts["Pass", "Pass"] + counts["Not pass", "Not pass"]
         sensitivity.append({
-            "Threshold (%)": threshold, "Comparable samples": n,
+            "Threshold (%)": threshold,
+            SOURCE_COLUMN: source or ("Setup cutoff" if threshold == criteria.similarity
+                                      else "Default"),
+            "Comparable samples": n,
             "Not comparable": len(rows) - n, "USDA evaluable": usda_n,
             "All-pairwise evaluable": pearson_n,
             "USDA-style pass": u, "All-pairwise Pearson pass": a,
@@ -1448,6 +1477,27 @@ def batch_comparison_tables(batch, criteria, review):
             "Replicate 1 suspected (triplets)": sum(r["Replicate 1 suspected (Pearson)"]
                                                     for r in rows),
         })
+    return pd.DataFrame(sensitivity)
+
+
+def with_extra_cutoffs(batch, criteria, sensitivity, extras):
+    """Add trial rows for cutoffs the user typed; existing rows stay unchanged."""
+    present = set(sensitivity["Threshold (%)"])
+    added = [value for value in extras if value not in present]
+    if not added:
+        return sensitivity
+    rows = threshold_sensitivity(batch, criteria, added, source="Added")
+    combined = pd.concat([sensitivity, rows], ignore_index=True)
+    return combined.sort_values("Threshold (%)", kind="stable").reset_index(drop=True)
+
+
+def batch_comparison_tables(batch, criteria, review):
+    """Calculate the batch-wide diagnostics independent of manual review decisions."""
+    quick_groups = (_native_groups(batch, criteria.reference_mode)
+                    if criteria.usda_algorithm == QUICK_COMPARE_VERSION else {})
+    sample_frame = review["Sample QC"]
+    thresholds = sorted({*DEFAULT_CUTOFFS, criteria.similarity})
+    sensitivity = threshold_sensitivity(batch, criteria, thresholds, quick_groups)
     valid = sample_frame.loc[
         sample_frame["Sample QC"] != "Incomplete"
     ] if not sample_frame.empty else sample_frame
@@ -1463,7 +1513,7 @@ def batch_comparison_tables(batch, criteria, review):
             "Note": "Diagnostic only; not an acceptance limit",
         })
     tables = {
-        "Threshold Sensitivity": pd.DataFrame(sensitivity),
+        "Threshold Sensitivity": sensitivity,
         "Threshold diagnostics": pd.DataFrame(diagnostics),
     }
     # Added only when the batch has the data, so other batches keep the same report.
