@@ -23,6 +23,7 @@ from soil_mir.services.model_catalog import catalog_options, list_model_catalog
 from soil_mir.services.projects import protect_spectra
 from soil_mir.ui_models import use_in_predict
 from soil_mir.ui_validation_charts import (
+    show_rank_selection,
     show_measured_vs_predicted,
     show_residual_distribution,
     show_residuals,
@@ -43,23 +44,6 @@ from soil_mir.services.refit import (
 
 def rank_pick_key(run_key, property_name, method):
     return f"modeling_rank_pick_{run_key}_{property_name}_{method}"
-
-
-def _rank_chart(table):
-    import altair as alt
-
-    long = table.melt("Rank", ["RMSEE", "RMSECV"], var_name="Statistic", value_name="Error")
-    lines = alt.Chart(long).mark_line(point=True).encode(
-        x=alt.X("Rank:Q", axis=alt.Axis(tickMinStep=1)),
-        y=alt.Y("Error:Q", title="RMSEE / RMSECV"),
-        color=alt.Color("Statistic:N", sort=["RMSEE", "RMSECV"], title=None),
-        tooltip=["Rank", "Statistic", alt.Tooltip("Error:Q", format=".4g")],
-    )
-    recommended = table.loc[table["Recommended"], ["Rank"]]
-    rule = alt.Chart(recommended).mark_rule(strokeDash=[4, 4], color="gray").encode(
-        x="Rank:Q", tooltip=[alt.Tooltip("Rank:Q", title="Recommended rank")],
-    )
-    return (lines + rule).properties(height=320)
 
 
 def render_rank_selection(result, final_settings, pick_key):
@@ -85,7 +69,8 @@ def render_rank_selection(result, final_settings, pick_key):
         "internal cross-validation (RMSECV). The dashed line marks the recommended rank "
         f"(OPUS F-test). {unit}"
     )
-    st.altair_chart(_rank_chart(table), use_container_width=True)
+    show_rank_selection(table, title=f"{result['property']} — rank selection",
+                        key="modeling_rank_selection")
     shown = table.rename(columns={"RMSE diff": "RMSE diff (CV − cal)",
                                   "RPD diff": "RPD diff (CV − cal)"})
     styled = shown.style.apply(
@@ -93,7 +78,7 @@ def render_rank_selection(result, final_settings, pick_key):
                      if row["Recommended"] else "" for _ in row], axis=1,
     ).format({column: "{:.4g}" for column in shown.columns
               if column not in ("Rank", "Recommended")})
-    event = st.dataframe(
+    event = show_table(
         styled, hide_index=True, use_container_width=True, on_select="rerun",
         selection_mode="single-row", key=f"{pick_key}_table" if pick_key else None,
     )
@@ -462,7 +447,7 @@ def render_results():
                                  f"saved rank {saved.get('rank', '—')}")
                         st.code(selected)
                         st.caption("Outer-validation metrics belong to the original run.")
-                        if item.get("rank_chosen_manually"):
+                        if item["record"].get("rank_chosen_manually"):
                             st.caption(MANUAL_RANK_NOTE)
                         if st.button("Use this refit in Predict"):
                             use_in_predict(item)

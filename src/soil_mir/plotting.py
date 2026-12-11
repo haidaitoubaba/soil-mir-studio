@@ -241,3 +241,20 @@ def residual_distribution_figure(
     ax.legend()
     fig.tight_layout()
     return fig
+
+
+def rank_selection_figure(table, *, title: str | None = None):
+    """RMSEE and RMSECV against rank, with the recommended rank marked."""
+    import matplotlib.pyplot as plt
+
+    figure, axes = plt.subplots(figsize=(7, 4.2), constrained_layout=True)
+    axes.plot(table["Rank"], table["RMSEE"], marker="o", color="#E8A33D", label="RMSEE")
+    axes.plot(table["Rank"], table["RMSECV"], marker="o", color="#4C8BD6", label="RMSECV")
+    for rank in table.loc[table["Recommended"].astype(bool), "Rank"]:
+        axes.axvline(rank, color="#808080", linestyle="--", label="Recommended rank")
+    axes.set_xlabel("Rank")
+    axes.set_ylabel("RMSEE / RMSECV")
+    axes.set_xticks(table["Rank"])
+    axes.set_title(title or "")
+    axes.legend()
+    return figure

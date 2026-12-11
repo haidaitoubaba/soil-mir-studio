@@ -140,9 +140,9 @@ def test_modeling_results_order_unique_metrics_and_remembered_views(calibration_
                      "Validation predicted", title)
     assert_pngs(png_downloads, "modeling")
     switch(app, "modeling_diagnostics", "Rank & splits")
-    charts(app, 0)
+    charts(app, 1)
     assert {heading.value for heading in app.subheader} == {
-        "Selected model rank path", "Outer-split RMSE",
+        "Choosing the rank", "Outer-split RMSE",
     }
 
     switch(app, "modeling_results", "Detailed Results")

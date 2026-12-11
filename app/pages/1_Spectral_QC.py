@@ -675,7 +675,8 @@ def show_repeat_scan_comparison(data, criteria, tables):
         selected = sensitivity["Threshold (%)"].eq(criteria.similarity)
         highlight = selected.map({True: "background-color: rgba(128, 128, 128, 0.24)", False: ""})
         show_table(
-            sensitivity.style.apply(lambda _: highlight), hide_index=True, width="stretch",
+            sensitivity.style.apply(lambda _: highlight).format({"Threshold (%)": "{:g}"}),
+            hide_index=True, width="stretch",
             column_order=(
                 "Threshold (%)", "Source", "Comparable samples", "Not comparable",
                 "USDA-style pass rate (%)", "All-pairwise pass rate (%)", "Agreement (%)",

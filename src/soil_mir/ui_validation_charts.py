@@ -7,6 +7,7 @@ import streamlit as st
 
 from soil_mir.plotting import (
     measured_vs_predicted_figure,
+    rank_selection_figure,
     residual_distribution_figure,
     residual_figure,
 )
@@ -71,4 +72,19 @@ def show_residual_distribution(residual, *, title, key):
     chart.add_vline(x=0, name="Zero residual", line_dash="dash", line_color="#808080",
                     showlegend=True)
     chart.update_xaxes(range=figure.axes[0].get_xlim())
+    _render(chart, figure, key)
+
+
+def show_rank_selection(table, *, title, key):
+    figure = rank_selection_figure(table, title=title)
+    chart = go.Figure([
+        go.Scatter(x=list(table["Rank"]), y=list(table["RMSEE"]), mode="lines+markers",
+                   name="RMSEE", line_color="#E8A33D"),
+        go.Scatter(x=list(table["Rank"]), y=list(table["RMSECV"]), mode="lines+markers",
+                   name="RMSECV", line_color="#4C8BD6"),
+    ])
+    for rank in table.loc[table["Recommended"].astype(bool), "Rank"]:
+        chart.add_vline(x=float(rank), name="Recommended rank", line_dash="dash",
+                        line_color="#808080", showlegend=True)
+    chart.update_xaxes(dtick=1)
     _render(chart, figure, key)
