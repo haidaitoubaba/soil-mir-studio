@@ -6,12 +6,14 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from functools import lru_cache
 from itertools import combinations
+from pathlib import Path
 from string import Formatter
 from urllib.parse import unquote
 
 import numpy as np
 
 from soil_mir.io.opus import resample_spectrum, validate_wavenumbers
+from soil_mir.io.spectra import DELIMITED_SUFFIXES
 from soil_mir.quick_compare import ALGORITHM_VERSION as QUICK_COMPARE_VERSION
 from soil_mir.quick_compare import REPLICATE_1, SAMPLE_AVERAGE
 
@@ -37,6 +39,7 @@ class Scan:
     well: str = ""
     tag: str = ""
     rule: str = field(default="", compare=False)
+    setting: str = ""
 
 
 DECISION_STRATEGIES = ("Routine QC", "Conservative screening", "Best passing pair")
@@ -138,9 +141,9 @@ def pattern_has_setting(pattern: str) -> bool:
 def _scan_name_parts(filename):
     """Keep the source key intact while parsing only the scan's own name."""
     source, separator, identifier = filename.partition("::")
-    matrix = bool(separator and source.lower().endswith(".csv"))
+    matrix = bool(separator and Path(source).suffix.lower() in DELIMITED_SUFFIXES)
     name = unquote(identifier) if matrix else filename
-    extension = re.search(r"\.(?:[0-9]+|csv|sp)$", name, re.IGNORECASE)
+    extension = re.search(r"\.(?:[0-9]+|csv|dpt|sp)$", name, re.IGNORECASE)
     if extension:
         return name, name[:extension.start()]
     return (name, name) if matrix else (name, "")

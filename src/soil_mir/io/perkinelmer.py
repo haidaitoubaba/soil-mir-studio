@@ -7,7 +7,7 @@ import unicodedata
 
 import numpy as np
 
-from soil_mir.io.opus import validate_wavenumbers
+from soil_mir.io.opus import validate_mir_wavenumbers
 
 
 PE_SP_SUFFIX = ".sp"
@@ -166,7 +166,6 @@ def read_pe_sp(
         if _VALUES not in blocks:
             raise ValueError("missing spectral data block")
         first, last = _range(blocks[_X_RANGE])
-        _x_unit(blocks)
         if require_absorbance and (unit := _text(blocks, _Y_UNIT)) != "A":
             raise ValueError(f"y unit is {unit!r}, expected absorbance 'A'")
         data = blocks[_VALUES]
@@ -181,7 +180,8 @@ def read_pe_sp(
                 raise ValueError(f"declared point count {count} differs from {len(values)} values")
         if not np.isfinite(values).all():
             raise ValueError("non-finite spectral values")
-        axis = validate_wavenumbers(np.linspace(first, last, len(values)))
+        axis = validate_mir_wavenumbers(np.linspace(first, last, len(values)))
+        _x_unit(blocks)
         return values, axis
     except (OSError, ValueError) as exc:
         raise ValueError(f"{path.name}: {exc}") from exc

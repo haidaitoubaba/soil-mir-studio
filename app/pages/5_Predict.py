@@ -42,7 +42,7 @@ from soil_mir.services.prediction import (
 
 st.title("Predict")
 st.caption(
-    "Apply a saved final model to external OPUS, CSV or PerkinElmer .sp spectra."
+    "Apply a saved final model to external OPUS, CSV, .dpt or PerkinElmer .sp spectra."
 )
 logger = logging.getLogger(__name__)
 
@@ -324,11 +324,13 @@ if section == "Input and run":
              "Prediction only treats each scan as its own sample.",
     )
     spectra_dir = path_widget(
-        "External spectra source folder (OPUS / CSV / PerkinElmer .sp)",
+        "External spectra source folder (OPUS / CSV / .dpt / PerkinElmer .sp)",
         "soil_mir_predict_spectra_input",
         kind="directory", prompt="Choose external spectra folder",
         placeholder="/path/to/external/spectra",
     )
+    st.caption("Use CSV long tables, QC-style wide tables (one row or column per scan), "
+               "or two-column CSV or .dpt files with or without a header.")
     reference_excel, reference_sheet = "", ""
     if mode == "External validation":
         reference_excel = path_widget(

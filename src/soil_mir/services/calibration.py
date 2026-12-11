@@ -15,7 +15,7 @@ from soil_mir.general_a_settings import (
     validate_training_options,
     window_spans,
 )
-from soil_mir.io.spectra import load_spectra_cached
+from soil_mir.io.spectra import DELIMITED_SUFFIXES, load_spectra_cached
 from soil_mir.io.scan_sources import reference_keys
 from soil_mir.io.opus import OPUS_NATIVE, align_spectral_library
 from soil_mir.io.reference import (
@@ -78,8 +78,10 @@ def source_format(names) -> str:
     formats = set()
     for name in names:
         suffix = Path(str(name).partition("::")[0]).suffix.lower()
-        formats.add("perkinelmer_sp" if suffix == ".sp" else "csv" if suffix == ".csv"
-                    else "bruker_opus")
+        if suffix in DELIMITED_SUFFIXES:
+            formats.add(suffix[1:])
+        else:
+            formats.add("perkinelmer_sp" if suffix == ".sp" else "bruker_opus")
     if not formats:
         return "unknown"
     return formats.pop() if len(formats) == 1 else "mixed"

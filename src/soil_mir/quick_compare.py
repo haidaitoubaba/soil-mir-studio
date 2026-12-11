@@ -10,7 +10,7 @@ import numpy as np
 
 from soil_mir.io.opus import validate_wavenumbers
 from soil_mir.io.perkinelmer import PE_SP_SUFFIX
-from soil_mir.io.spectra import csv_scan_counts, source_path
+from soil_mir.io.spectra import DELIMITED_SUFFIXES, csv_scan_counts, source_path
 
 if TYPE_CHECKING:
     from soil_mir.qc import Scan
@@ -136,7 +136,7 @@ def read_scan_weights(directory: str | Path, names: Iterable[str]) -> dict[str, 
     result = {}
     for name in names:
         path = source_path(directory, name)
-        if path.suffix.lower() == ".csv":
+        if path.suffix.lower() in DELIMITED_SUFFIXES:
             value = csv_counts.get(name)
             result[name] = (_weight(value, "CSV ASS") if value is not None else
                             (1., "CSV ASS unavailable; default 1"))
