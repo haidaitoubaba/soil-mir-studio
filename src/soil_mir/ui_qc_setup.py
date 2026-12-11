@@ -16,12 +16,12 @@ from soil_mir.qc import (
 )
 from soil_mir.services.local_paths import choose_local_path
 from soil_mir.services.qc_manifest import (
-    detect_expected, read_mapping, resolve_expected, resolve_groups, scan_instrument,
+    detect_expected, read_mapping, resolve_expected, resolve_groups, scan_setting,
     tag_candidates,
 )
 from soil_mir.services.spectral_qc import file_inventory, prepare_review_batch
 from soil_mir.services.projects import protect_spectra
-from soil_mir.setting_tags import setting_label, setting_sort_key
+from soil_mir.setting_tags import setting_sort_key
 from soil_mir.ui_navigation import tile_button
 from soil_mir.ui_projects import (
     apply_project_default, keep_project_path, known_spectra_folders, project_folder,
@@ -167,8 +167,10 @@ def render_setup():
             except RuntimeError as exc:
                 st.warning(str(exc))
         directory = remember_widget(a, "text_input",
-                                    "Spectra source folder (OPUS / CSV / PerkinElmer .sp)",
-                                    key="qc_dir")
+                                    "Spectra source folder (OPUS / CSV / .dpt / PerkinElmer .sp)",
+                                    key="qc_dir", help="Use CSV long tables, QC-style wide tables "
+                                    "(one row or column per scan), or two-column CSV or .dpt "
+                                    "files with or without a header.")
         if directory.strip():
             state.rc7_qc_source_mode = "independent"
     source_summary = st.empty()
@@ -258,7 +260,7 @@ def render_setup():
                     help="Examples: {sample}-{well}-{rep}, {sample}XS{rep} or "
                          "{sample}-{setting}_{rep}. {setting} is optional and marks a setting tag "
                          "such as noCO2; files without the tag still match. "
-                         "Numeric OPUS, .csv and .sp extensions are ignored.",
+                         "Numeric OPUS, .csv, .dpt and .sp extensions are ignored.",
                 )
             else:
                 pattern = remember_widget(
@@ -413,7 +415,7 @@ def render_setup():
                                      disabled_tags)).encode()).hexdigest()
         physical = {scans[0].sample for scans in groups.values()}
         settings = {
-            setting_label(scan_instrument(scan.filename), scan.tag)
+            scan_setting(scan)
             for scans in groups.values() for scan in scans
         }
         sample_label = "sample" if len(physical) == 1 else "samples"

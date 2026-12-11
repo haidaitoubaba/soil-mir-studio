@@ -72,7 +72,7 @@ def test_is_pe_sp(tmp_path):
 ])
 def test_pe_sp_invalid_spectrum(tmp_path, signal, kwargs, message):
     path = tmp_path / "bad.sp"
-    write_pe_sp(path, signal, 1700, 1699, **kwargs)
+    write_pe_sp(path, signal, 3700, 3699, **kwargs)
     with pytest.raises(ValueError, match=rf"^{re.escape(path.name)}: .*{message}"):
         read_pe_sp(path)
 
@@ -117,7 +117,7 @@ def test_pe_sp_rejects_member_length_crossing_container(tmp_path):
 
 def test_pe_sp_absorbance_requirement(tmp_path):
     path = tmp_path / "sample.sp"
-    write_pe_sp(path, [0.12, 0.34], 1700, 1699, y_unit="T")
+    write_pe_sp(path, [0.12, 0.34], 3700, 3699, y_unit="T")
     np.testing.assert_array_equal(
         spectra.read_spectrum(path, require_absorbance=False, opus_axis_mode="ignored")[0],
         [0.12, 0.34],
@@ -132,14 +132,14 @@ def test_mixed_pe_sp_csv_and_opus_folder(tmp_path, monkeypatch):
     cache_root = tmp_path / "cache"
     opus = directory / "scan.0"
     opus.write_bytes(b"OPUS fixture")
-    (directory / "scan.csv").write_text("cm-1,A\n1700,.12\n1699,.34\n")
-    write_pe_sp(directory / "scan_1.sp", [0.41, 0.52], 1700, 1699)
-    write_pe_sp(directory / "scan_2.SP", [0.63, 0.74], 1700, 1699)
+    (directory / "scan.csv").write_text("cm-1,A\n3700,.12\n3699,.34\n")
+    write_pe_sp(directory / "scan_1.sp", [0.41, 0.52], 3700, 3699)
+    write_pe_sp(directory / "scan_2.SP", [0.63, 0.74], 3700, 3699)
     calls = []
 
     def fake_opus(path, **kwargs):
         calls.append((Path(path), kwargs))
-        return np.array([0.82, 0.94]), np.array([1700.0, 1699.0])
+        return np.array([0.82, 0.94]), np.array([3700.0, 3699.0])
 
     monkeypatch.setattr(cache, "read_opus_spectrum", fake_opus)
     names = ["scan.0", "scan.csv", "scan_1.sp", "scan_2.SP"]
@@ -188,12 +188,12 @@ def test_mixed_pe_sp_csv_and_opus_folder(tmp_path, monkeypatch):
 @pytest.mark.parametrize("explicit", [False, True])
 def test_external_prediction_reads_pe_sp(tmp_path, explicit):
     path = tmp_path / "synthetic.sp"
-    write_pe_sp(path, [0.03, 0.15, 0.89], 1800, 1798)
+    write_pe_sp(path, [0.03, 0.15, 0.89], 3800, 3798)
     coverage = {}
     library, axis, stats = load_external_opus_library(
         tmp_path, filenames=[path.name] if explicit else None, coverage=coverage,
     )
     assert stats.requested == 1 and stats.misses == 1
     assert list(library) == list(coverage["native"]) == [path.name]
-    np.testing.assert_array_equal(axis, [1800, 1799, 1798])
+    np.testing.assert_array_equal(axis, [3800, 3799, 3798])
     np.testing.assert_array_equal(library[path.name], [0.03, 0.15, 0.89])

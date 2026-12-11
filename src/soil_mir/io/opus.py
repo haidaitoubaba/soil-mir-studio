@@ -30,6 +30,19 @@ def validate_wavenumbers(axis: np.ndarray) -> np.ndarray:
     return axis
 
 
+def validate_mir_wavenumbers(axis: np.ndarray, scan: str = "") -> np.ndarray:
+    axis = validate_wavenumbers(axis)
+    low, high = sorted((axis[0], axis[-1]))
+    if low < 100 or not 2500 <= high <= 8000:
+        prefix = f"{scan}: " if scan else ""
+        raise ValueError(
+            f"{prefix}The x-axis runs from {low:g} to {high:g}. This does not look like "
+            "mid-infrared wavenumbers in cm⁻¹ (expected roughly 400–4000). Soil MIR Studio "
+            "currently supports MIR spectra only; NIR data or wavelengths in nm cannot be used."
+        )
+    return axis
+
+
 def resample_spectrum(
     values: np.ndarray, source_axis: np.ndarray, target_axis: np.ndarray
 ) -> np.ndarray:
@@ -214,4 +227,4 @@ def read_opus_spectrum(
     axis = np.linspace(float(params["FXV"]), float(params["LXV"]), len(absorbance))
     if not np.isfinite(absorbance).all() or not np.isfinite(axis).all():
         raise ValueError(f"Non-finite spectral data in {path}")
-    return absorbance, validate_wavenumbers(axis)
+    return absorbance, validate_mir_wavenumbers(axis, Path(path).name)

@@ -3,7 +3,7 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import unquote
 
-from .spectra import list_spectrum_names, source_path
+from .spectra import DELIMITED_SUFFIXES, list_spectrum_names, source_path
 
 
 def match_scan_keys(requested, available):
@@ -33,7 +33,9 @@ def match_scan_keys(requested, available):
 
 def reference_keys(directory, names):
     directory = Path(directory).expanduser()
-    if directory.is_dir() and any(p.suffix.lower() == ".csv" for p in directory.iterdir()):
+    if directory.is_dir() and any(
+        p.suffix.lower() in DELIMITED_SUFFIXES for p in directory.iterdir()
+    ):
         return match_scan_keys(names, list_spectrum_names(directory))
     return {name: name for name in names}
 

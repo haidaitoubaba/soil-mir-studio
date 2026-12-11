@@ -47,7 +47,7 @@
   "cleanup/new-session-dialog": [
     "HTML multi-selection | new-property-rows | Choose property sheets",
     "HTML text | new-output | Save new session in",
-    "HTML text | new-spectra | OPUS / CSV / PerkinElmer .sp spectra folder",
+    "HTML text | new-spectra | OPUS / CSV / .dpt / PerkinElmer .sp spectra folder",
     "HTML text | new-workbook | Reference Excel"
   ],
   "cleanup/session-dialog": [
@@ -94,7 +94,7 @@
     "text_input | _rc6_run_qc_manifest | Optional frozen QC manifest (JSON path)",
     "text_input | _rc6_value_soil_mir_output_input | Results directory",
     "text_input | _rc6_value_soil_mir_reference_input | Reference workbook",
-    "text_input | _rc6_value_soil_mir_spectra_input | Spectra source folder (OPUS / CSV / PerkinElmer .sp)"
+    "text_input | _rc6_value_soil_mir_spectra_input | Spectra source folder (OPUS / CSV / .dpt / PerkinElmer .sp)"
   ],
   "modeling/Properties": [
     "multiselect | _rc6_cfg_cfg_selected_properties | Properties",
@@ -173,7 +173,7 @@
     "selectbox | _rc6_value_predict_reference_sheet | Reference sheet",
     "text_input | _rc6_predict_path_soil_mir_predict_output_input | Prediction results directory",
     "text_input | _rc6_predict_path_soil_mir_predict_reference_input | Reference workbook",
-    "text_input | _rc6_predict_path_soil_mir_predict_spectra_input | External spectra source folder (OPUS / CSV / PerkinElmer .sp)",
+    "text_input | _rc6_predict_path_soil_mir_predict_spectra_input | External spectra source folder (OPUS / CSV / .dpt / PerkinElmer .sp)",
     "text_input | _rc6_value_predict_reference_sheet | Reference sheet"
   ],
   "predict/Model": [
@@ -311,7 +311,7 @@
     "text_input | (no key) | Spectra source folder (linked)",
     "text_input | _rc6_value_qc_batch_label | Lab / instrument / batch label (optional)",
     "text_input | _rc6_value_qc_custom_pattern | Regular expression with sample and replicate named groups",
-    "text_input | _rc6_value_qc_dir | Spectra source folder (OPUS / CSV / PerkinElmer .sp)",
+    "text_input | _rc6_value_qc_dir | Spectra source folder (OPUS / CSV / .dpt / PerkinElmer .sp)",
     "text_input | _rc6_value_qc_filename_template | Filename template",
     "text_input | _rc6_value_qc_output | QC output directory",
     "text_input | _rc6_value_qc_region_input | Diagnostic regions (lower-upper, comma separated)"

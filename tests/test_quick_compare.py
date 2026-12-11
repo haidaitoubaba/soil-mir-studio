@@ -110,11 +110,11 @@ def test_measured_ass_priority_absence_and_invalid_metadata(monkeypatch, tmp_pat
 
 
 def test_csv_counts_preserve_single_file_and_long_table_identities(tmp_path):
-    (tmp_path / "single.csv").write_text("wavenumber_cm_1,Absorbance,ASS\n700,.1,32\n701,.2,32\n")
-    (tmp_path / "plain.csv").write_text("wavenumber_cm_1,Absorbance\n700,.1\n701,.2\n")
+    (tmp_path / "single.csv").write_text("wavenumber_cm_1,Absorbance,ASS\n2700,.1,32\n2701,.2,32\n")
+    (tmp_path / "plain.csv").write_text("wavenumber_cm_1,Absorbance\n2700,.1\n2701,.2\n")
     (tmp_path / "batch.csv").write_text("scan_id,wavenumber_cm_1,absorbance,ASS\n"
-                                         "A,700,.1,96\nA,701,.2,96\nB,700,.1,\nB,701,.2,\n"
-                                         "C,700,.1,32\nC,701,.2,96\n")
+                                         "A,2700,.1,96\nA,2701,.2,96\nB,2700,.1,\nB,2701,.2,\n"
+                                         "C,2700,.1,32\nC,2701,.2,96\n")
     names = list_spectrum_names(tmp_path)
     weights = read_scan_weights(tmp_path, names)
     assert weights["single.csv"] == (32, "CSV ASS")
