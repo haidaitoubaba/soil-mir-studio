@@ -852,7 +852,9 @@ def list_run_history(output_base: str | Path) -> list[dict]:
         return []
 
     history = []
-    for run_dir in root.iterdir():
+    # A single run's own folder lists that run.
+    run_dirs = [root] if (root / RUN_MANIFEST_NAME).is_file() else root.iterdir()
+    for run_dir in run_dirs:
         if not run_dir.is_dir() or run_dir.name.startswith("."):
             continue
         path = run_dir / RUN_MANIFEST_NAME

@@ -195,6 +195,7 @@ def test_run_history_is_newest_first_and_skips_hidden_dirs(tmp_path: Path):
         not Path(item["run_dir"]).name.startswith(".")
         for item in history
     )
+    assert [Path(item["run_dir"]).name for item in list_run_history(newer)] == [newer.name]
 
 
 
