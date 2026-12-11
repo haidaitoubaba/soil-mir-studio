@@ -87,7 +87,7 @@ def uniform_axis(axis):
         axis = axis[::-1]
     step = (axis[0] - axis[-1]) / (len(axis) - 1)
     if len(axis) < 3 or not np.allclose(np.diff(axis), -step, rtol=1e-6, atol=1e-9):
-        raise ValueError("General A requires a uniformly spaced acquisition or method grid.")
+        raise ValueError("The optimization requires a uniformly spaced acquisition or method grid.")
     return axis
 
 

@@ -182,7 +182,7 @@ def _export_validation_plots(
 
 
 def _general_a_sheets(writer, model):
-    for field, title in (("general_a_trials", "General A Candidates"),
+    for field, title in (("general_a_trials", "Optimization Candidates"),
                          ("window_comparison", "Smoothing Comparison"),
                          ("inner_fold_assignments", "Calibration Roster")):
         table = model.get(field)

@@ -349,7 +349,7 @@ def _predict_and_history(contract, tmp_path, library, spectra, reference, monkey
     contract.set("history", app, "text_input", "_rc6_value_archive_method_path", str(saved.path))
     contract.click("history", app, "Build from archive")
     archive_action, = [item for item in app.radio if item.label == "Calibration operation"]
-    archive_action.set_value("Run General A").run()
+    archive_action.set_value("Run optimization").run()
     contract.click("history", app, "Select all")
     prep = app.multiselect(key="_rc6_value_archive_preprocessing")
     assert len(prep.value) == len(prep.options)

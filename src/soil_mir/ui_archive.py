@@ -58,9 +58,9 @@ def archive_input():
         )
         with st.container():
             action = st.radio(
-                "Calibration operation", ["Reconstruct saved method", "Run General A"]
+                "Calibration operation", ["Reconstruct saved method", "Run optimization"]
             )
-            search = action == "Run General A"
+            search = action == "Run optimization"
             text_col, browse_col = st.columns([5, 1], vertical_alignment="bottom")
             chosen = browse_button(browse_col, key="archive_browse_folder", kind="directory",
                                    prompt="Choose the original acquisition folder")
@@ -109,7 +109,7 @@ def archive_input():
                 bundle, table = rebuild_method(
                     path,
                     source_folder=folder or None,
-                    optimize=action == "Run General A",
+                    optimize=action == "Run optimization",
                     transform=transform,
                     methods=candidates,
                     bounds=(low, high),

@@ -182,7 +182,7 @@ def refit_saved_run_rank(
 def refit_saved_run_tolerance(run_dir, *, property_name, method, tolerance_pct):
     """Compatibility entry for old callers. Every fresh fit uses the current optimizer."""
     warnings.warn(
-        "General A replaces the historical tolerance setting for new fits.",
+        "The OPUS optimization replaces the historical tolerance setting for new fits.",
         FutureWarning,
         stacklevel=2,
     )

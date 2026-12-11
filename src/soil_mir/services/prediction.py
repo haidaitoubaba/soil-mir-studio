@@ -47,7 +47,7 @@ def _validate_bundle(bundle: dict) -> None:
         required = {"quant2_predictor", "wavenumbers", "response_transform",
                     "response_transform_parameter"}
         if required.difference(bundle) or bundle.get("quant2_predictor") is None:
-            raise ValueError("Incomplete General A predictor or response transform.")
+            raise ValueError("Incomplete optimized predictor or response transform.")
         return
     missing = sorted(REQUIRED_MODEL_KEYS.difference(bundle))
     if missing:
@@ -717,7 +717,7 @@ def predict_opus_directory(
     if axis_mode not in (OPUS_NATIVE, OPUS_LEGACY):
         raise ValueError(f"Unknown OPUS axis mode: {axis_mode}")
     if is_general_a_version(bundle.get("algorithm_version")) and axis_mode != saved_axis_mode:
-        raise ValueError(f"This General A model was calibrated with {saved_axis_mode}. "
+        raise ValueError(f"This model was calibrated with {saved_axis_mode}. "
                          "Select Match saved model to apply its recorded OPUS read settings.")
     reference_filenames = (
         _reference_filenames(reference)
@@ -748,7 +748,7 @@ def predict_opus_directory(
     )
     if general_a:
         compatibility["requires_confirmation"] = False
-        compatibility["metadata"]["Endpoint extrapolation mode"] = "General A measured coverage"
+        compatibility["metadata"]["Endpoint extrapolation mode"] = "Measured coverage (optimized model)"
         if not compatibility["compatible"]:
             lo, hi = np.min(bundle["wavenumbers"]), np.max(bundle["wavenumbers"])
             tol = compatibility["tolerance"]

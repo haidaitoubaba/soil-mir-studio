@@ -145,7 +145,8 @@ def load_saved_result(record: dict) -> dict:
             else pd.DataFrame()
         )
         general_a_tables = {key: workbook.parse(sheet) for key, sheet in (
-            ("general_a_trials", "General A Candidates"),
+            ("general_a_trials", "Optimization Candidates"),
+            ("general_a_trials", "General A Candidates"),  # runs saved before v0.8
             ("window_comparison", "Smoothing Comparison"),
             ("inner_fold_assignments", "Calibration Roster")) if sheet in workbook.sheet_names}
         tolerance_comparison = (

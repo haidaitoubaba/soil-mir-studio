@@ -376,7 +376,7 @@ def load_training_source(resume_dir):
                 raise ValueError("Resume with the original app version or start a new run "
                                  "using the saved settings.")
             raise ValueError("Open this historical run in Results or use its settings "
-                             "for a new General A run.")
+                             "for a new run.")
         opus_mode = config.get("opus_axis_mode", OPUS_LEGACY)
         ks_mode = config.get("ks_axis_mode") or opus_mode
         qc = config.get("qc_manifest")

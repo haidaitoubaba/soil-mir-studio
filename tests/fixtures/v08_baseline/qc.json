@@ -220,13 +220,12 @@
       ]
     },
     "Threshold Sensitivity": {
-      "columns": ["Threshold (%)", "Comparable samples", "Not comparable", "USDA evaluable", "All-pairwise evaluable", "USDA-style pass", "All-pairwise Pearson pass", "USDA-style pass rate (%)", "All-pairwise pass rate (%)", "Agreement (%)", "USDA pass / all-pair not pass", "All-pair pass / USDA not pass", "Replicate 1 suspected (triplets)"],
+      "columns": ["Threshold (%)", "Source", "Comparable samples", "Not comparable", "USDA evaluable", "All-pairwise evaluable", "USDA-style pass", "All-pairwise Pearson pass", "USDA-style pass rate (%)", "All-pairwise pass rate (%)", "Agreement (%)", "USDA pass / all-pair not pass", "All-pair pass / USDA not pass", "Replicate 1 suspected (triplets)"],
       "rows": [
-        [99.3, 4, 1, 4, 4, 3, 3, 75.0, 75.0, 100.0, 0, 0, 0],
-        [99.5, 4, 1, 4, 4, 3, 3, 75.0, 75.0, 100.0, 0, 0, 0],
-        [99.6, 4, 1, 4, 4, 3, 3, 75.0, 75.0, 100.0, 0, 0, 0],
-        [99.7, 4, 1, 4, 4, 3, 3, 75.0, 75.0, 100.0, 0, 0, 0],
-        [99.8, 4, 1, 4, 4, 3, 3, 75.0, 75.0, 100.0, 0, 0, 0]
+        [99.3, "Default", 4, 1, 4, 4, 3, 3, 75.0, 75.0, 100.0, 0, 0, 0],
+        [99.4, "Default", 4, 1, 4, 4, 3, 3, 75.0, 75.0, 100.0, 0, 0, 0],
+        [99.5, "Default", 4, 1, 4, 4, 3, 3, 75.0, 75.0, 100.0, 0, 0, 0],
+        [99.6, "Setup cutoff", 4, 1, 4, 4, 3, 3, 75.0, 75.0, 100.0, 0, 0, 0]
       ]
     },
     "Settings": {
@@ -580,13 +579,13 @@
         ]
       },
       "Threshold Sensitivity": {
-        "columns": ["Threshold (%)", "Comparable samples", "Not comparable", "USDA evaluable", "All-pairwise evaluable", "USDA-style pass", "All-pairwise Pearson pass", "USDA-style pass rate (%)", "All-pairwise pass rate (%)", "Agreement (%)", "USDA pass / all-pair not pass", "All-pair pass / USDA not pass", "Replicate 1 suspected (triplets)"],
+        "columns": ["Threshold (%)", "Source", "Comparable samples", "Not comparable", "USDA evaluable", "All-pairwise evaluable", "USDA-style pass", "All-pairwise Pearson pass", "USDA-style pass rate (%)", "All-pairwise pass rate (%)", "Agreement (%)", "USDA pass / all-pair not pass", "All-pair pass / USDA not pass", "Replicate 1 suspected (triplets)"],
         "rows": [
-          [99.3, 4, 1, 4, 4, 3, 3, 75, 75, 100, 0, 0, 0],
-          [99.5, 4, 1, 4, 4, 3, 3, 75, 75, 100, 0, 0, 0],
-          [99.6, 4, 1, 4, 4, 3, 3, 75, 75, 100, 0, 0, 0],
-          [99.7, 4, 1, 4, 4, 3, 3, 75, 75, 100, 0, 0, 0],
-          [99.8, 4, 1, 4, 4, 3, 3, 75, 75, 100, 0, 0, 0]
+          [99.3, "Default", 4, 1, 4, 4, 3, 3, 75, 75, 100, 0, 0, 0],
+          [99.4, "Default", 4, 1, 4, 4, 3, 3, 75, 75, 100, 0, 0, 0],
+          [99.5, "Default", 4, 1, 4, 4, 3, 3, 75, 75, 100, 0, 0, 0],
+          [99.6, "Setup cutoff", 4, 1, 4, 4, 3, 3, 75, 75, 100, 0, 0, 0],
+          [null, null, null, null, null, null, null, null, null, null, null, null, null, null]
         ]
       },
       "Settings": {

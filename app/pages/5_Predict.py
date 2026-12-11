@@ -386,7 +386,7 @@ if section == "Input and run":
         if state.get("rc6_predict_saved_axis"):
             extrapolation_mode, max_extrapolation, automatic_limit = "Manual", 0.0, 0.0
             axis_mode = None
-            st.caption(f"General A uses the saved {state.rc6_predict_saved_axis} OPUS reader "
+            st.caption(f"Optimized models use the saved {state.rc6_predict_saved_axis} OPUS reader "
                        "and requires measured coverage of the model grid.")
         else:
             extrapolation_mode = remember_widget(

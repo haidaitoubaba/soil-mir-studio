@@ -295,11 +295,11 @@ def render_results():
                 st.caption(
                     "App extension · inverse-transformed, soil-level PRESS in original units."
                     if scoring == "soil"
-                    else "General A · method-scale PRESS per validation spectrum."
+                    else "Optimization · method-scale PRESS per validation spectrum."
                 )
                 if model.get("contains_app_extensions") or metadata.get("contains_app_extensions"):
-                    st.caption("The General A search included App extension preprocessing.")
-                st.subheader("General A candidate sequence")
+                    st.caption("The optimization included App extension preprocessing.")
+                st.subheader("Optimization steps")
                 show_table(trials, use_container_width=True, hide_index=True)
                 if len(windows) > 1:
                     st.subheader("Smoothing window comparison")
@@ -395,7 +395,7 @@ def render_results():
                     )
                 st.subheader("Historical tolerance comparison")
                 show_table(table, use_container_width=True, hide_index=True)
-                st.caption("Use this run’s settings from Run History to start a new General A calibration.")
+                st.caption("Use this run’s settings from Run History to start a new calibration.")
 
     elif section == "Diagnostics":
         view = section_navigation("modeling_diagnostics", compact=True)

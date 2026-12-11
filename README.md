@@ -208,10 +208,11 @@ Parsed OPUS and PerkinElmer .sp spectra are cached locally using file size and m
 files can therefore be reused across STC/STN analyses without bypassing any property-specific
 filtering, preprocessing, model selection, or validation.
 
-Every new model runs QUANT2 General A in **Modeling → Train**. K-fold, Monte Carlo,
+Every new model runs the optimization in **Modeling → Train**. The optimization follows the
+OPUS QUANT2 General A procedure. K-fold, Monte Carlo,
 LOSO, LOGO and Kennard–Stone determine the outer soil split. Each outer training set runs
 its own optimization, and the deployment model runs it again on the eligible calibration set.
-General A starts with ten intervals, compares each candidate at its PRESS-recommended rank,
+The optimization starts with ten intervals, compares each candidate at its PRESS-recommended rank,
 and stops deleting intervals when the validation error stops improving. The starting smoothing
 window is 17 points. The available settings are 5, 9, 13, 17, 21 and 25 points. The maximum
 rank defaults to 15 and accepts 1–50. Additional windows are compared inside each training set.
