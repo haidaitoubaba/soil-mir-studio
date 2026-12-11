@@ -148,7 +148,8 @@ def load_saved_result(record: dict) -> dict:
             ("general_a_trials", "Optimization Candidates"),
             ("general_a_trials", "General A Candidates"),  # runs saved before v0.8
             ("window_comparison", "Smoothing Comparison"),
-            ("inner_fold_assignments", "Calibration Roster")) if sheet in workbook.sheet_names}
+            ("inner_fold_assignments", "Calibration Roster"),
+            ("rank_selection", "Rank Selection")) if sheet in workbook.sheet_names}
         tolerance_comparison = (
             workbook.parse("Tolerance Comparison")
             if "Tolerance Comparison" in workbook.sheet_names
@@ -184,6 +185,12 @@ def load_saved_result(record: dict) -> dict:
     config = _read_optional_json(
         artifacts.get("config")
     )
+    metadata = _read_optional_json(artifacts.get("metadata"))
+    if "rank_selection" in general_a_tables:
+        general_a_tables["rank_selection"].attrs.update({
+            label: metadata[key] for label, key in
+            (("Scale", "scoring_scale"), ("Scoring unit", "scoring_unit")) if key in metadata
+        })
     if tolerance_comparison is None and not config.get("algorithm_version"):
         tolerance_comparison = build_tolerance_comparison(
             final_search,
@@ -219,7 +226,7 @@ def load_saved_result(record: dict) -> dict:
         ),
         "artifacts": dict(artifacts),
         **general_a_tables,
-        "model_metadata": _read_optional_json(artifacts.get("metadata")),
+        "model_metadata": metadata,
         "loaded_from_history": True,
     }
 
