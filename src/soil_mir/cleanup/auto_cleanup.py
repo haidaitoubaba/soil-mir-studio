@@ -8,15 +8,16 @@ from .desktop_session import AUTO_COMMENT, record_history, write_snapshot
 from .offline import offline_html
 
 
-def already_reviewed(prop):
-    for state in (prop, *prop.get("archive", [])):
-        if (
-            state.get("diagnostics", {}).keys() & {"A", "B"}
-            or any(row.get("stage") in ("A", "B") for row in state.get("decisions", {}).values())
-            or any(state.get("finished", {}).values())
-        ):
-            return True
-    return False
+def has_manual_work(prop):
+    """Any review step beyond the first PCA fit; Auto Cleanup restarts these in its copy."""
+    return bool(
+        prop["decisions"]
+        or prop["pca_round"] > 1
+        or prop["pca_dirty"]
+        or prop["pca_done"]
+        or prop["diagnostics"]
+        or any(prop["finished"].values())
+    )
 
 
 def review_options(review):
@@ -24,7 +25,7 @@ def review_options(review):
     return [
         {
             "property": name,
-            "skip": already_reviewed(prop),
+            "manual": has_manual_work(prop),
             "stage": "B"
             if prop["diagnostics"].get("B") and review.half_state(prop, "B")
             else "A"
@@ -52,16 +53,12 @@ def prepare_batch(review, selected, output):
     entries = [
         {
             "property": name,
-            "status": "skipped"
-            if already_reviewed(prop)
-            else "queued"
-            if name in selected
-            else "not-selected",
+            "status": "queued" if name in selected else "not-selected",
         }
-        for name, prop in review.state["properties"].items()
+        for name in review.state["properties"]
     ]
     if not any(row["status"] == "queued" for row in entries):
-        raise ValueError("Select a property without previous Half A or Half B work.")
+        raise ValueError("Select at least one property.")
     return parent, entries
 
 
@@ -73,6 +70,8 @@ def process_property(review, name, progress):
 
     review.select(name)
     progress("PCA")
+    if has_manual_work(review.state["properties"][name]):
+        apply("start-over", "PCA")
     prop = review.state["properties"][name]
     if prop["pca_dirty"]:
         apply("refit", "PCA")

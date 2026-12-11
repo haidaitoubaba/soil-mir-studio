@@ -20,6 +20,7 @@ class AutoCleanup {
     click("auto-select-all", () => this.selectAll(true));
     click("auto-unselect-all", () => this.selectAll(false));
     this.el("auto-property-list").onchange = () => this.buttons();
+    shiftCheckboxes(this.el("auto-property-list"));
     this.el("auto-output").oninput = () => this.buttons();
     this.el("auto-output").onchange = () => workbench.savePathDrafts();
     click("auto-use-session-folder", () => {
@@ -92,38 +93,37 @@ class AutoCleanup {
     this.el("auto-run").hidden = mode !== "setup";
     this.el("auto-stop").hidden = mode !== "progress";
     this.el("auto-stop").disabled = true;
-    this.el("auto-new").hidden = mode !== "results" || !this.config.properties.some(item => !item.skip);
+    this.el("auto-new").hidden = mode !== "results" || !this.config.properties.length;
     this.el("auto-export").hidden = mode !== "results";
     this.buttons();
   }
 
   setup(preserve = false) {
     const previous = preserve ? new Set(this.selected().map(input => input.value)) : new Set();
-    const choices = this.config.properties.map(({property, skip}) => {
+    const choices = this.config.properties.map(({property, manual}) => {
       const label = document.createElement("label");
       const check = document.createElement("input");
       check.type = "checkbox";
       check.value = property;
-      check.checked = !skip && previous.has(property);
-      check.disabled = skip;
+      check.checked = previous.has(property);
       const name = document.createElement("span");
       name.textContent = property;
       label.append(check, name);
-      if (skip) {
-        const reason = document.createElement("small");
-        reason.textContent = "Skipped · Existing A/B work";
-        label.append(reason);
+      if (manual) {
+        const note = document.createElement("small");
+        note.textContent = "Has manual work · starts over in the copy";
+        label.append(note);
       }
       return label;
     });
     this.el("auto-property-list").replaceChildren(...choices);
     this.show("setup");
-    this.message(this.choices().length ? "" : "All properties already have Half A or Half B work.");
+    this.message("");
   }
 
   renderResults(results, progress, path = "") {
     const body = this.el("auto-result-rows");
-    const labels = {queued: "Queued", skipped: "Skipped · Existing A/B work",
+    const labels = {queued: "Queued",
       "not-selected": "Not selected", "not-run": "Not run", completed: "Completed", failed: "Failed"};
     body.replaceChildren();
     const location = this.el("auto-result-path");
@@ -157,7 +157,7 @@ class AutoCleanup {
         }
       }
       const actions = row.insertCell();
-      if (progress || !["completed", "skipped", "failed"].includes(item.status)) continue;
+      if (progress || !["completed", "failed"].includes(item.status)) continue;
       const currentStage = stages.get(item.property) ?? "PCA";
       const targets = currentStage === "B" ? ["A", "B"] : [currentStage];
       for (const stage of targets) {

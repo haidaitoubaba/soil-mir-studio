@@ -319,7 +319,8 @@ def render_workbench() -> None:
         css=(UI / "workbench.css").read_text(encoding="utf-8"),
         js="\n".join(
             (UI / name).read_text(encoding="utf-8")
-            for name in ("chart.mjs", "new-session.mjs", "auto-cleanup.mjs", "workbench.mjs")
+            for name in ("selection.mjs", "chart.mjs", "new-session.mjs", "auto-cleanup.mjs",
+                         "workbench.mjs")
         ),
     )
 

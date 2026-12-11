@@ -152,6 +152,10 @@ class Workbench {
       event.preventDefault();
       event.returnValue = true;
     });
+    click("start-over", () => {
+      this.el("start-over").closest("details").open = false;
+      this.confirmStartOver();
+    });
     click("exclude", () => this.confirm("exclude"));
     click("restore", () => this.confirm("restore"));
     click("undo", () => this.send({kind: "undo"}));
@@ -231,6 +235,8 @@ class Workbench {
     this.el("session-name").title = data.source ?? "";
     this.el("save-copy").hidden = !hasSession;
     this.el("save-copy").disabled = false;
+    this.el("start-over").hidden = !hasSession;
+    this.el("start-over").disabled = false;
     this.el("export-review").hidden = !hasSession;
     this.el("export-review").disabled = false;
     this.el("welcome").hidden = hasSession;
@@ -347,6 +353,7 @@ class Workbench {
 
   resetPropertyView() {
     this.selected.clear();
+    this.anchor = null;
     for (const id of ["filter", "reason", "comment"]) this.el(id).value = "";
     this.el("subset").selectedIndex = 0;
     this.el("unit").value = this.stage === "PCA" ? "spectrum" : "sample";
@@ -607,6 +614,14 @@ class Workbench {
     this.renderStatus();
   }
 
+  setSelection(files, selected) {
+    for (const name of files) {
+      if (selected) this.selected.add(name);
+      else this.selected.delete(name);
+    }
+    this.toggleSelection([]);
+  }
+
   toggleSelection(files, clear = false) {
     if (clear) this.selected.clear();
     for (const name of files) {
@@ -658,6 +673,7 @@ class Workbench {
       return ascending ? order : -order;
     });
     const body = document.createDocumentFragment();
+    const order = ordered.map(row => row.file);
     for (const row of ordered) {
       const tr = document.createElement("tr");
       if (!full) {
@@ -668,9 +684,23 @@ class Workbench {
         check.setAttribute("aria-label", "Select " + row.file);
         check.checked = this.selected.has(row.file);
         tr.classList.toggle("selected", check.checked);
-        check.onchange = () => this.toggleSelection([row.file]);
+        const pick = event => {
+          const wasSelected = this.selected.has(row.file);
+          const range = event.shiftKey && this.anchor !== row.file
+            ? rangeSelection(order, this.anchor, row.file, () => wasSelected) : null;
+          if (range) this.setSelection(range.items, range.select);
+          else this.toggleSelection([row.file]);
+          this.anchor = row.file;
+        };
+        check.onclick = event => {
+          event.stopPropagation();
+          pick(event);
+        };
+        tr.onmousedown = event => {
+          if (event.shiftKey) event.preventDefault();
+        };
         tr.onclick = event => {
-          if (event.target !== check) this.toggleSelection([row.file]);
+          if (event.target !== check) pick(event);
         };
         cell.append(check);
         tr.append(cell);
@@ -777,6 +807,20 @@ class Workbench {
       : (isB ? "Half A review complete  ·  " : "PCA review complete  ·  ") + splitLabel;
   }
 
+  confirmStartOver() {
+    if (this.busy || !this.property) return;
+    this.el("confirm").returnValue = "";
+    this.el("confirm-title").textContent = "Start " + this.property + " over?";
+    this.el("confirm-summary").textContent = "This clears the PCA exclusions and the Half A and Half B "
+      + "decisions for " + this.property + " and returns it to the first PCA fit. Other properties are not affected.";
+    makeList(this.el("confirm-files"), []);
+    this.el("confirm-note").textContent = "The current state is kept in this property's history, and "
+      + "Undo decision brings it back. Save a copy to keep the change.";
+    this.el("confirm-action").textContent = "Start over";
+    this.pending = {kind: "start-over"};
+    this.el("confirm").showModal();
+  }
+
   confirm(kind) {
     const dialog = this.el("confirm");
     dialog.returnValue = "";
@@ -822,7 +866,7 @@ class Workbench {
       status.textContent = loading[action.kind] ?? "Updating review…";
       status.classList.remove("error");
     }
-    for (const id of ["undo", "refit", "finish", "exclude", "restore", "save-copy",
+    for (const id of ["undo", "refit", "finish", "exclude", "restore", "save-copy", "start-over",
       "export-review", "export-cleaned", "use-in-plsr", "open-export-folder"]) {
       this.el(id).disabled = true;
     }

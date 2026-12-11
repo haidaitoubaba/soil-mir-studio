@@ -113,7 +113,11 @@ measured spectral grid used for PLSR calibration. Existing sessions retain their
 and review decisions.
 
 Complete the PCA and Half A/B reviews, then export the cleaned dataset from the Cleanup
-workbench. Click **Use in PLSR** to load the cleaned workbook and original spectra folder
+workbench. **Session → Start this property over** clears one property's PCA exclusions and Half A/B
+decisions and returns it to the first PCA fit; **Undo decision** brings the previous state back.
+**Auto Cleanup** can run any property in a new session copy. A property with manual work starts
+over in the copy, and the open session keeps your manual decisions. In the Data sheet, and in
+the property lists, Shift-click selects or clears every row between two clicks. Click **Use in PLSR** to load the cleaned workbook and original spectra folder
 into **Modeling → Data**. Click **Check data** to apply the inputs and see the reviewed
 properties. Select the properties to train and choose a validation method. Exclusions apply per property and the original spectra files stay in place.
 
