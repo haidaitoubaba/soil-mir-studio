@@ -163,10 +163,17 @@ settings. You can close a project on **Home** and work with individual paths.
    You can explicitly select a Cleanup export or frozen QC manifest here.
 2. **Properties** — use **View** to review worksheet quality and **Train** to select targets.
 3. **Validation** — choose one or more methods. New sessions start with no method selected.
+   **Next: Train** at the bottom of each step moves on without starting anything.
 4. **Train** — review the settings or load a profile. **Check and train** checks feasibility and
    starts a background run. Review any warnings or exclusions before choosing **Continue training**.
    **Check only** stops after preflight. Cancel safely and resume incomplete runs from **Run History**.
 5. **Results** — review outer validation, model selection, diagnostics, and exports.
+   **Diagnostics → Rank & splits** compares, for the final model, its calibration fit (RMSEE,
+   calibration R² and RPD) with its own internal cross-validation (RMSECV, CV R² and RPD) at every
+   rank, and marks the rank recommended by the OPUS F-test. The same table is the **Rank Selection**
+   sheet of the Results workbook. Selecting a row fills **Rank to save** in **Overview → Refit and
+   save a final model**; a model saved at another rank is labelled "Rank chosen manually; outer
+   validation reflects the automatic choice".
 6. **Predict → Model** — select a saved model from the results library or browse to a compatible
    `.joblib`, then preview and confirm it. In **Input and run**, select external OPUS, CSV, `.dpt` or
    PerkinElmer `.sp` spectra and select prediction-only or external validation. External validation
