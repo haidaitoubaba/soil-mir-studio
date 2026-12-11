@@ -6,6 +6,7 @@ from zipfile import BadZipFile
 
 import streamlit as st
 
+from soil_mir.io.spectra import spectra_source_available
 from soil_mir.services.local_paths import choose_local_path, open_local_folder
 from soil_mir.services.projects import check_output_directory, protect_spectra
 from soil_mir.ui_projects import known_spectra_folders, project_folder, show_output_directory
@@ -26,7 +27,7 @@ KEY = "pca_workbench"
 def browse_local_path(field: str) -> str | None:
     prompts = {
         "workbook": ("file", "Choose the original reference Excel"),
-        "spectra": ("directory", "Choose the OPUS / CSV / .dpt / PerkinElmer .sp spectra folder"),
+        "spectra": ("spectra", "Choose a spectra folder or CSV/.dpt file"),
         "output": ("directory", "Choose the Cleanup output folder"),
         "session": ("file", "Choose session.json in a saved Cleanup session folder"),
     }
@@ -319,7 +320,8 @@ def render_workbench() -> None:
         css=(UI / "workbench.css").read_text(encoding="utf-8"),
         js="\n".join(
             (UI / name).read_text(encoding="utf-8")
-            for name in ("chart.mjs", "new-session.mjs", "auto-cleanup.mjs", "workbench.mjs")
+            for name in ("selection.mjs", "chart.mjs", "new-session.mjs", "auto-cleanup.mjs",
+                         "workbench.mjs")
         ),
     )
 
@@ -333,7 +335,7 @@ def render_workbench() -> None:
         export_overview = overview(desktop)
         if export_overview["lastExport"]:
             spectra = desktop.state.get("spectra_dir") or ""
-            needs_path = not spectra or not Path(spectra).expanduser().is_dir()
+            needs_path = not spectra_source_available(spectra)
             export_overview["handoff"] = {
                 "needsPath": needs_path,
                 "path": "" if needs_path else spectra,

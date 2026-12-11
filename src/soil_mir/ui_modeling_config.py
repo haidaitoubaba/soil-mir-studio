@@ -209,6 +209,9 @@ def render_validation():
             "saved method keys remain unchanged for compatibility."
         ),
     )
+    with st.expander("Choosing a validation method"):
+        for method, description in VALIDATION_DESCRIPTIONS.items():
+            st.caption(f"**{validation_method_label(method)}** · {description}")
     st.subheader("Validation settings")
     folds, seed = st.columns(2)
     cfg_widget(folds, "number_input", "Internal CV folds", step=1,
@@ -258,9 +261,6 @@ def render_validation():
                            key=PROFILE_WIDGET_KEYS["soil_mir_ks_pca_variance"],
                            disabled=ks_representation != "pca")
 
-    with st.expander("Choosing a validation method"):
-        for method, description in VALIDATION_DESCRIPTIONS.items():
-            st.caption(f"**{validation_method_label(method)}** · {description}")
 
 
 def render_settings():
@@ -292,7 +292,7 @@ def render_settings():
             ),
         )
 
-        st.subheader("General A preprocessing")
+        st.subheader("Preprocessing to try")
         prior_methods = draft("soil_mir_preprocessing_methods")
         support = {row["Method"]: row for row in method_support_table()}
         options = list(dict.fromkeys([*GENERAL_A_METHODS, *prior_methods]))
@@ -307,7 +307,7 @@ def render_settings():
             st.warning("Remove or replace unavailable saved choices before training: "
                        + ", ".join(unavailable))
         if any(support.get(name, {}).get("Status") == "Verified App extension" for name in selected):
-            st.caption("This candidate set includes App extensions in the General A search.")
+            st.caption("This candidate set includes App extensions in the optimization.")
         if "2nd Derivative" in selected:
             st.caption(
                 "Standalone 2nd Derivative can differ from OPUS at higher ranks in grouped "
@@ -345,7 +345,7 @@ def render_settings():
             sorted(set(windows) | set(draft("soil_mir_sg_windows"))),
             key=PROFILE_WIDGET_KEYS["soil_mir_sg_windows"],
             disabled=not window_applicable,
-            help="Each window runs a complete General A search inside each training set.",
+            help="Each window runs a complete optimization inside each training set.",
         )
         if window_applicable:
             st.caption("Smoothing and derivatives use the working grid before region selection. "
@@ -363,7 +363,7 @@ def render_settings():
             key=PROFILE_WIDGET_KEYS["soil_mir_max_rank"],
         )
         st.caption(
-            "General A starts with ten intervals. Each candidate’s PRESS curve determines its rank."
+            "The optimization starts with ten intervals. Each candidate’s PRESS curve determines its rank."
         )
         st.markdown("**Performance settings**")
         st.caption(

@@ -245,6 +245,21 @@ class DesktopReview:
             finished={"A": False, "B": False},
         )
 
+    def start_over(self, prop: dict) -> None:
+        """Return one property to its first PCA fit; earlier states stay in its archive."""
+        archive(prop, "Before starting the property over (web)")
+        rows, variance = compute_pca(self.read_matrix(prop), prop["frame"])
+        prop.update(
+            decisions={},
+            pca={"rows": rows, "variance": variance, "round": 1},
+            pca_round=1,
+            pca_dirty=False,
+            pca_done=False,
+            halves={},
+            diagnostics={},
+            finished={"A": False, "B": False},
+        )
+
     def read_matrix(self, prop: dict) -> np.ndarray:
         path = matrix_path(self.source, prop)
         with path.open("rb") as file:
@@ -376,6 +391,10 @@ class DesktopReview:
             _, prop = self.undo.pop(name)
             label = "PCA" if stage == "PCA" else f"Half {stage}"
             message = f"{name}: previous {label} decision restored"
+        elif kind == "start-over":
+            self.start_over(prop)
+            self.undo[name] = ("PCA", previous)
+            message = f"{name}: started over from the first PCA fit"
         elif kind == "refit":
             self.refit(prop)
             message = f"{name}: PCA fit {prop['pca_round']} completed"

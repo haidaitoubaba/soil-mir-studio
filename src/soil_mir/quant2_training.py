@@ -74,9 +74,9 @@ def _methods_and_windows(cfg):
         except ValueError:
             unsupported.append(repr(name))
     if unsupported:
-        raise ValueError("Unsupported General A preprocessing options: " + ", ".join(unsupported))
+        raise ValueError("Unsupported preprocessing options: " + ", ".join(unsupported))
     if not methods or len(methods) != len(set(methods)):
-        raise ValueError("Choose at least one unique General A preprocessing method.")
+        raise ValueError("Choose at least one unique preprocessing method.")
     fixed = cfg.get("fixed_preprocessing")
     fixed_method = None if fixed is None else preprocessing_code(fixed)
     filter_methods = methods if fixed_method is None else [*methods, fixed_method]
@@ -96,7 +96,7 @@ def _methods_and_windows(cfg):
     ):
         raise ValueError("Choose unique, odd smoothing windows of at least three points.")
     if cfg.get("sg_polyorder", 2) != 2:
-        raise ValueError("General A spectral filters require SG polynomial order 2.")
+        raise ValueError("Savitzky–Golay filters in the optimization require polynomial order 2.")
     return tuple(methods), windows, base, fixed_method
 
 
@@ -279,7 +279,7 @@ def fit_general_a(X, y_original, groups, wavenumbers, cfg, group_labels):
         )
     validate_sample_ids(groups)
     if float(cfg.get("outlier_max_pct", 0)) != 0:
-        raise ValueError("General A requires a frozen calibration roster and outlier_max_pct=0.")
+        raise ValueError("The optimization requires a frozen calibration roster and outlier_max_pct=0.")
     methods, windows, base_window, fixed_method = _methods_and_windows(cfg)
     maximum = _integer(cfg.get("max_rank", 15), "Maximum PLS rank", 50)
     transform = cfg.get("transform", "none").strip().lower() or "none"
@@ -415,7 +415,7 @@ def fit_general_a(X, y_original, groups, wavenumbers, cfg, group_labels):
                 winner = (key, row, window)
     if winner is None:
         errors = list(dict.fromkeys(str(t.iloc[0]["Rank limit reason"]) for t in trials_frames))
-        raise ValueError("No evaluable General A candidate. " + " ".join(errors))
+        raise ValueError("No evaluable optimization candidate. " + " ".join(errors))
     _, winning_row, requested_window = winner
     method = int(winning_row["Method code"])
     optimization_rank = int(winning_row.Rank)
@@ -441,7 +441,7 @@ def fit_general_a(X, y_original, groups, wavenumbers, cfg, group_labels):
     curves["Region"] = curves["Regions (cm-1)"]
     curves["Native Preprocessing"] = curves.Preprocessing.where(curves["Recipe origin"] == "OPUS")
     curves["Preprocessing"] = curves["Method code"].map(APP_NAMES)
-    curves["Phase"] = "General A"
+    curves["Phase"] = "Optimization"
     custom = fixed_regions is not None or fixed_method is not None
     if fixed_regions is not None:
         regions = fixed_regions
@@ -577,6 +577,13 @@ def fit_general_a(X, y_original, groups, wavenumbers, cfg, group_labels):
         co2_exclude_min=excluded[0] if excluded else None,
         co2_exclude_max=excluded[1] if excluded else None,
     )
+    if bundle["model_role"] != "calibration_subset":
+        # Keep the exact full-grid input to the selected recipe. An SG base may
+        # have been prepared before cutting the acquisition to the method grid.
+        bundle["rank_selection_calibration"] = {
+            "spectral_base": dx[rec.order] if rec.uses_window else aligned,
+            "thread_limit": limit,
+        }
     return bundle, best, [], curves
 
 
@@ -737,5 +744,5 @@ def predict_method_scale(bundle, rows):
             )
             predictions[indices] = predictor.predict_prepared(aligned, dx)
     if not np.isfinite(predictions).all():
-        raise ValueError("General A produced non-finite method-scale predictions.")
+        raise ValueError("The optimization produced non-finite method-scale predictions.")
     return predictions

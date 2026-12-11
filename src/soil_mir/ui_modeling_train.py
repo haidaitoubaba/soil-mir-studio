@@ -376,7 +376,7 @@ def load_training_source(resume_dir):
                 raise ValueError("Resume with the original app version or start a new run "
                                  "using the saved settings.")
             raise ValueError("Open this historical run in Results or use its settings "
-                             "for a new General A run.")
+                             "for a new run.")
         opus_mode = config.get("opus_axis_mode", OPUS_LEGACY)
         ks_mode = config.get("ks_axis_mode") or opus_mode
         qc = config.get("qc_manifest")
@@ -400,15 +400,16 @@ def load_training_source(resume_dir):
     return opus_mode, ks_mode, qc
 
 
-def render_preflight(action):
+def render_preflight():
     state = st.session_state
+    action = None
     readiness = st.container()
     left, right = st.columns(2)
     train = left.button("Check and train", type="primary")
     check = right.button("Check only")
     if train:
         action = "train"
-    elif check and not action:
+    elif check:
         action = "check"
 
     with readiness:

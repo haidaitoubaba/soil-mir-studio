@@ -176,7 +176,7 @@ def rebuild_method(
         return bundle, history if not history.empty else None
 
     if not methods:
-        raise ValueError("Select preprocessing candidates for General A.")
+        raise ValueError("Select preprocessing candidates for the optimization.")
     lo, hi = search_defaults(method) if bounds is None else sorted(map(float, bounds))
     ends = search_bounds(method.axis, hi, lo)
     limit = int(max_rank if max_rank is not None else len(method.rmse))
@@ -212,12 +212,12 @@ def rebuild_method(
     bundle["general_a_trials"] = trials
     trials["Selected"] = trials.Trial == best.Trial
     curves["Selected"] = (curves.Trial == best.Trial) & (curves.Rank == bundle["selected_rank"])
-    curves["Phase"] = "General A on archive roster"
+    curves["Phase"] = "Optimization on archive roster"
     bundle["final_validation_curve"] = bundle["calibration_search_results"]
     bundle["final_validation_curve"]["Phase"] = "Final validation of independently selected recipe"
     bundle["calibration_search_results"] = curves
-    bundle["calibration_scope"] = "General A optimization of the supplied archive roster"
-    bundle["general_a_source"] = "Independent General A search on the supplied archive roster"
+    bundle["calibration_scope"] = "Optimization of the supplied archive roster"
+    bundle["general_a_source"] = "Independent optimization on the supplied archive roster"
     bundle["model_role"] = "archive_general_a"
     bundle["preprocessing_order"] = [recipe(code).name for code in method_codes]
     bundle["requested_sg_windows"] = [method.smoothing] if effective else []

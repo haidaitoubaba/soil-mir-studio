@@ -33,12 +33,11 @@ def show_modeling_error(exc, summary, *, source=None):
             + REFERENCE_LAYOUT
         )
     elif source == "spectra" and isinstance(exc, (FileNotFoundError, NotADirectoryError)):
-        message = "The spectra folder or a scan was not found. Choose the folder containing your spectra."
+        message = "The spectra source or a scan was not found. Choose a spectra folder or CSV/.dpt file."
     elif source == "spectra" and isinstance(exc, OSError):
-        message = "The spectra could not be read. Choose a folder you can open and check that the scans are available."
+        message = "The spectra could not be read. Check that you can open the selected folder or CSV/.dpt file."
     elif source == "spectra" and isinstance(exc, (ValueError, CsvError)):
-        message = (f"{str(exc).rstrip('.')}. Choose readable OPUS or PerkinElmer scans, "
-                   "or CSV files with wavenumber and absorbance columns.")
+        message = str(exc)
     elif source == "results" and isinstance(exc, (OSError, ValueError)):
         message = "Results could not be written to this folder. Choose a results folder you can write to."
     elif source == "profile" and isinstance(exc, OSError):
@@ -46,7 +45,7 @@ def show_modeling_error(exc, summary, *, source=None):
     elif source == "profile" and isinstance(exc, ValueError):
         message = "This profile has an invalid format or settings. Choose another saved profile."
     elif source == "qc" and isinstance(exc, (OSError, ValueError, KeyError, TypeError)):
-        message = "The QC selection could not be used. In Data, choose a frozen QC file for this spectra folder."
+        message = "The QC selection could not be used. In Data, choose a frozen QC file for this spectra source."
     elif source == "resume" and isinstance(exc, (OSError, ValueError, KeyError, TypeError)):
         message = f"The saved run could not be resumed. {exc}"
     elif source == "preflight" and isinstance(exc, ValueError):

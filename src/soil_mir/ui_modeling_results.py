@@ -16,12 +16,14 @@ from soil_mir.methods import (
 )
 
 from soil_mir.plotting import selected_rank_path
+from soil_mir.rank_selection import MANUAL_RANK_NOTE, rank_selection_for_result
 from soil_mir.general_a_settings import GENERAL_A_METHODS, is_general_a_version, method_option_label
 from soil_mir.reporting import read_run_manifest
 from soil_mir.services.model_catalog import catalog_options, list_model_catalog
 from soil_mir.services.projects import protect_spectra
 from soil_mir.ui_models import use_in_predict
 from soil_mir.ui_validation_charts import (
+    show_rank_selection,
     show_measured_vs_predicted,
     show_residual_distribution,
     show_residuals,
@@ -39,6 +41,59 @@ from soil_mir.services.local_paths import (
 from soil_mir.services.refit import (
     refit_saved_run_rank,
 )
+
+def rank_pick_key(run_key, property_name, method):
+    return f"modeling_rank_pick_{run_key}_{property_name}_{method}"
+
+
+def render_rank_selection(result, final_settings, pick_key):
+    """RMSEE and RMSECV per rank for the final model; a row click fills Rank to save."""
+    if not is_general_a_version(result.get("config", {}).get("algorithm_version")):
+        selected_path = selected_rank_path(result["final_search"], final_settings)
+        if not selected_path.empty:
+            st.subheader("Selected model rank path")
+            st.line_chart(selected_path, x="Rank", y="RMSECV")
+        return
+    try:
+        table = rank_selection_for_result(result).copy()
+    except ValueError as exc:
+        st.info(f"The rank table is not available for this run. {exc}")
+        return
+    table["Recommended"] = table["Recommended"].astype(bool)
+    st.subheader("Choosing the rank")
+    scale = table.attrs.get("Scale") or result.get("model_metadata", {}).get("scoring_scale")
+    unit = ("Errors are in original units." if scale == "original"
+            else "Errors are on the model's response scale.")
+    st.caption(
+        "Final model only: its fit to the calibration spectra (RMSEE) compared with its own "
+        "internal cross-validation (RMSECV). The dashed line marks the recommended rank "
+        f"(OPUS F-test). {unit}"
+    )
+    show_rank_selection(table, title=f"{result['property']} — rank selection",
+                        key="modeling_rank_selection")
+    shown = table.rename(columns={"RMSE diff": "RMSE diff (CV − cal)",
+                                  "RPD diff": "RPD diff (CV − cal)"})
+    styled = shown.style.apply(
+        lambda row: ["font-weight: bold; background-color: rgba(255, 196, 0, 0.18)"
+                     if row["Recommended"] else "" for _ in row], axis=1,
+    ).format({column: "{:.4g}" for column in shown.columns
+              if column not in ("Rank", "Recommended")})
+    event = show_table(
+        styled, hide_index=True, use_container_width=True, on_select="rerun",
+        selection_mode="single-row", key=f"{pick_key}_table" if pick_key else None,
+    )
+    if pick_key is None:
+        st.caption("Open the run from Run History to refit and save a model at another rank.")
+        return
+    rows = event.selection.rows if event is not None else []
+    if rows:
+        st.session_state[pick_key] = int(table["Rank"].iloc[rows[0]])
+    picked = st.session_state.get(pick_key)
+    if picked:
+        st.caption(f"Rank to save is set to {picked} in Overview › Refit and save a final model.")
+    else:
+        st.caption("Select a row to use its rank in Overview › Refit and save a final model.")
+
 
 def _show_validation_comparison(results):
     summary_rows = []
@@ -291,15 +346,19 @@ def render_results():
                     ),
                 ):
                     col.metric(label, metadata.get(field, settings.get("Rank", "—")))
+                if (metadata.get("rank_chosen_manually")
+                        or metadata.get("selected_rank", metadata.get("recommended_rank"))
+                        != metadata.get("recommended_rank")):
+                    st.caption(MANUAL_RANK_NOTE)
                 scoring = metadata.get("scoring_unit", "spectrum")
                 st.caption(
                     "App extension · inverse-transformed, soil-level PRESS in original units."
                     if scoring == "soil"
-                    else "General A · method-scale PRESS per validation spectrum."
+                    else "Optimization · method-scale PRESS per validation spectrum."
                 )
                 if model.get("contains_app_extensions") or metadata.get("contains_app_extensions"):
-                    st.caption("The General A search included App extension preprocessing.")
-                st.subheader("General A candidate sequence")
+                    st.caption("The optimization included App extension preprocessing.")
+                st.subheader("Optimization steps")
                 show_table(trials, use_container_width=True, hide_index=True)
                 if len(windows) > 1:
                     st.subheader("Smoothing window comparison")
@@ -310,12 +369,16 @@ def render_results():
                 if last_run:
                     st.subheader("Refit and save a final model")
                     selection_key = f"saved_refit_{run_key}_{selected_property}_{selected_method}"
+                    picked = st.session_state.get(
+                        rank_pick_key(run_key, selected_property, selected_method))
                     with st.form(f"refit_{run_key}_{selected_property}_{result['method']}"):
                         save_rank = st.number_input(
                             "Rank to save (0 uses the validation recommendation)",
                             min_value=0,
                             max_value=int(metadata.get("requested_max_rank", settings["Rank"])),
-                            value=0,
+                            value=int(picked or 0),
+                            help="Diagnostics › Rank & splits compares the ranks; "
+                                 "selecting a row there fills this field.",
                         )
                         prep = st.selectbox(
                             "Final preprocessing", ["Optimization winner", *GENERAL_A_METHODS],
@@ -384,6 +447,8 @@ def render_results():
                                  f"saved rank {saved.get('rank', '—')}")
                         st.code(selected)
                         st.caption("Outer-validation metrics belong to the original run.")
+                        if item["record"].get("rank_chosen_manually"):
+                            st.caption(MANUAL_RANK_NOTE)
                         if st.button("Use this refit in Predict"):
                             use_in_predict(item)
             else:
@@ -395,7 +460,7 @@ def render_results():
                     )
                 st.subheader("Historical tolerance comparison")
                 show_table(table, use_container_width=True, hide_index=True)
-                st.caption("Use this run’s settings from Run History to start a new General A calibration.")
+                st.caption("Use this run’s settings from Run History to start a new calibration.")
 
     elif section == "Diagnostics":
         view = section_navigation("modeling_diagnostics", compact=True)
@@ -416,10 +481,10 @@ def render_results():
                 key="modeling_residual_distribution",
             )
         else:
-            selected_path = selected_rank_path(result["final_search"], final_settings)
-            if not selected_path.empty:
-                st.subheader("Selected model rank path")
-                st.line_chart(selected_path, x="Rank", y="RMSECV")
+            render_rank_selection(
+                result, final_settings,
+                rank_pick_key(run_key, selected_property, selected_method) if last_run else None,
+            )
 
             folds = result["folds"]
             if "Validation RMSE" in folds.columns and folds["Validation RMSE"].notna().any():

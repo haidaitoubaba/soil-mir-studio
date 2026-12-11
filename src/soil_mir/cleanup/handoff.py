@@ -49,7 +49,7 @@ def build_handoff(review: DesktopReview, spectra: str) -> CleanupHandoff:
     if export is None or review.export_revision != review.revision:
         raise ValueError("Export the current Cleanup review first.")
     if not spectra.strip():
-        raise ValueError("Enter the original spectra directory.")
+        raise ValueError("Enter the original spectra folder or CSV/.dpt file.")
     folder = Path(spectra).expanduser().resolve(strict=True)
     files = set(list_spectrum_names(folder))
     hashes = review.state.get("spectra_sha256", {})

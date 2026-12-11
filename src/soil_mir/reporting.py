@@ -16,6 +16,7 @@ from soil_mir.plotting import (
     residual_figure,
 )
 from soil_mir.general_a_settings import is_general_a_version
+from soil_mir.rank_selection import rank_selection_for_result
 from soil_mir.regions import (
     build_tolerance_comparison,
 )
@@ -182,7 +183,7 @@ def _export_validation_plots(
 
 
 def _general_a_sheets(writer, model):
-    for field, title in (("general_a_trials", "General A Candidates"),
+    for field, title in (("general_a_trials", "Optimization Candidates"),
                          ("window_comparison", "Smoothing Comparison"),
                          ("inner_fold_assignments", "Calibration Roster")):
         table = model.get(field)
@@ -223,6 +224,10 @@ def export_validation_result(
     metadata_path = target / "Model_Metadata.json"
     config_path = target / "Resolved_Config.json"
     split_path = target / "Split_Info.json"
+
+    is_general_a = is_general_a_version(result["final_model"].get("algorithm_version"))
+    if is_general_a:
+        result["rank_selection"] = rank_selection_for_result(result)
 
     metadata = reproducibility_metadata()
     result["final_model"].update(metadata)
@@ -278,7 +283,6 @@ def export_validation_result(
     tolerance_comparison = result.get(
         "tolerance_comparison"
     )
-    is_general_a = is_general_a_version(result["final_model"].get("algorithm_version"))
     if not is_general_a and tolerance_comparison is None:
         tolerance_comparison = build_tolerance_comparison(
             result["final_search"],
@@ -340,6 +344,7 @@ def export_validation_result(
             index=False,
         )
         if is_general_a:
+            result["rank_selection"].to_excel(writer, sheet_name="Rank Selection", index=False)
             _general_a_sheets(writer, result["final_model"])
         else:
             tolerance_comparison.to_excel(writer, sheet_name="Tolerance Comparison", index=False)

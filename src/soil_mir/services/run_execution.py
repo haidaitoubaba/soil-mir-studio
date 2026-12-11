@@ -39,6 +39,13 @@ from soil_mir.services.qc_manifest import validate_manifest
 from soil_mir.validation import RunCancelled
 
 
+
+def split_folder(method_dir: Path) -> Path:
+    """Saved validation splits; runs started before v0.8 used the folder General_A_Splits."""
+    legacy = method_dir / "General_A_Splits"
+    current = method_dir / "Validation_Splits"
+    return legacy if legacy.is_dir() and not current.exists() else current
+
 def _cancelled(
     cancel_event,
 ) -> bool:
@@ -132,7 +139,7 @@ def execute_validation_run(
             changed = [k for k, value in run_identity.items()
                        if saved.get(k) != json.loads(json.dumps(value))]
             if changed:
-                raise ValueError("Start a new General A run. Checkpoint differs in: "
+                raise ValueError("Start a new run. Checkpoint differs in: "
                                  + ", ".join(changed))
         if qc_manifest is not None:
             validate_manifest(qc_manifest, spectra_dir, frozen=True)
@@ -304,8 +311,8 @@ def execute_validation_run(
                     result = run_validation_analysis(
                         dataset,
                         method=method,
-                        fold_archive_dir=(run_dir / folders[property_sheet] / safe_name(method)
-                                          / "General_A_Splits"),
+                        fold_archive_dir=split_folder(
+                            run_dir / folders[property_sheet] / safe_name(method)),
                         fold_fingerprint=hashlib.sha256(json.dumps(
                             [fold_fingerprint, property_sheet, method], ensure_ascii=False
                         ).encode("utf-8")).hexdigest(),

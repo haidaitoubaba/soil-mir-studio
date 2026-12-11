@@ -398,22 +398,62 @@ def _document(path: Path) -> tuple[_Document, bool]:
         return doc, False
 
 
+def validate_spectra_source(path: str | Path) -> Path:
+    """Accept a spectra directory or a single delimited spectra table."""
+    source = Path(path).expanduser()
+    if source.is_dir():
+        return source
+    if not source.is_file():
+        raise FileNotFoundError(f"Spectra source not found: {source}")
+    if source.suffix.lower() not in DELIMITED_SUFFIXES:
+        raise ValueError("Choose a folder, or a single .csv or .dpt spectra table.")
+    if _layout(source.resolve(), _stamp(source)).sidecar:
+        raise ValueError(f"{source.name} is an identity or metadata table. Choose a spectra table.")
+    return source
+
+
+def spectra_source_available(path: str | Path) -> bool:
+    if not path or not str(path).strip():
+        return False
+    try:
+        validate_spectra_source(path)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def spectra_source_folder(path: Path) -> Path:
+    """Return the folder containing the source spectra for output checks."""
+    return path.parent if path.is_file() else path
+
+
 def source_path(directory: str | Path, key: str) -> Path:
     """Return the physical source for a filename or a qualified scan identifier."""
     name = str(key).partition(_SEPARATOR)[0]
     if not name or name in {".", ".."} or "/" in name or "\\" in name:
         raise ValueError(f"Expected a source filename in the selected directory: {key!r}")
-    return Path(directory).expanduser() / name
+    source = Path(directory).expanduser()
+    if source.is_file():
+        validate_spectra_source(source)
+        if name != source.name:
+            raise FileNotFoundError(f"{key} is not in the selected spectra table: {source.name}")
+        return source
+    return source / name
+
+
+def scan_path(directory: str | Path, key: str) -> Path:
+    """Build the logical path accepted by read_spectrum, preserving the scan identifier."""
+    return source_path(directory, key).with_name(key)
 
 
 def list_spectrum_names(directory: str | Path) -> list[str]:
     """List logical scans, including recognized but invalid spectra for QC diagnostics."""
-    directory = Path(directory).expanduser().resolve()
-    if not directory.is_dir():
-        raise FileNotFoundError(f"Spectra directory not found: {directory}")
+    source = validate_spectra_source(Path(directory).expanduser().resolve())
+    paths = (sorted(path for path in source.iterdir() if not path.name.startswith("."))
+             if source.is_dir() else (source,))
     names = []
-    for path in sorted(directory.iterdir()):
-        if not path.is_file() or path.name.startswith("."):
+    for path in paths:
+        if not path.is_file():
             continue
         if path.suffix[1:].isdigit() or path.suffix.lower() == PE_SP_SUFFIX:
             names.append(path.name)
@@ -501,9 +541,7 @@ def load_spectra_cached(
     cache_root: str | Path | None = None, *, opus_axis_mode: str = OPUS_NATIVE,
     content_hashes: dict[str, str] | None = None, require_absorbance: bool = False,
 ) -> tuple[dict[str, tuple[np.ndarray, np.ndarray]], OpusCacheStats]:
-    directory = Path(spectra_dir).expanduser().resolve()
-    if not directory.is_dir():
-        raise FileNotFoundError(f"Spectra directory not found: {directory}")
+    directory = validate_spectra_source(Path(spectra_dir).expanduser().resolve())
     names = tuple(dict.fromkeys(str(name) for name in filenames))
     csv_groups = _csv_sources(directory, names)
     csv_keys = {name for keys in csv_groups.values() for name in keys}

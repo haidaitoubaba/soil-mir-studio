@@ -158,7 +158,7 @@ def require_selectable(methods):
         except ValueError:
             unavailable.append(str(method))
     if unavailable:
-        raise ValueError("Unsupported General A preprocessing options: " + ", ".join(unavailable))
+        raise ValueError("Unsupported preprocessing options: " + ", ".join(unavailable))
 
 
 def validate_training_options(cfg):
@@ -167,7 +167,7 @@ def validate_training_options(cfg):
     if cfg.get("fixed_preprocessing") is not None:
         require_selectable([cfg["fixed_preprocessing"]])
     if not named or len(set(named)) != len(named):
-        raise ValueError("Select one or more distinct General A preprocessing methods.")
+        raise ValueError("Select one or more distinct preprocessing methods.")
     if not 1 <= cfg["max_rank"] <= 50:
         raise ValueError("Maximum rank must be between 1 and 50.")
     methods = [*named]
@@ -183,7 +183,7 @@ def validate_training_options(cfg):
         raise ValueError("Smoothing windows must be odd numbers of at least three channels.")
     validate_common_windows(methods, windows)
     if cfg.get("sg_polyorder", 2) != 2:
-        raise ValueError("General A uses quadratic Savitzky–Golay filtering.")
+        raise ValueError("The optimization uses quadratic Savitzky–Golay filtering.")
 
 
 def split_design_config(cfg, axis):

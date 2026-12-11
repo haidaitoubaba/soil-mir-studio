@@ -16,7 +16,9 @@ import pandas as pd
 
 from soil_mir.io.opus import OPUS_NATIVE
 from soil_mir.io.scan_sources import match_scan_keys, source_hashes
-from soil_mir.io.spectra import list_spectrum_names, read_spectrum, source_path
+from soil_mir.io.spectra import (
+    list_spectrum_names, read_spectrum, scan_path, source_path, validate_spectra_source,
+)
 
 from .calibration import apply_transform
 from .desktop_session import DesktopReview, compute_pca, fingerprint, record_history
@@ -136,7 +138,9 @@ def inspect_inputs(workbook_path, spectra_path, output_path):
     workbook = local_path(workbook_path, "reference Excel")
     if workbook.suffix.lower() != ".xlsx":
         raise ValueError("Choose the original reference workbook in .xlsx format.")
-    spectra = local_path(spectra_path, "spectra folder", directory=True)
+    if not isinstance(spectra_path, str) or not spectra_path.strip():
+        raise ValueError("Choose a spectra folder or CSV/.dpt file.")
+    spectra = validate_spectra_source(Path(spectra_path.strip()).expanduser().resolve())
     parent = local_path(output_path, "session output folder", directory=True)
     filenames = set(list_spectrum_names(spectra))
     if not filenames:
@@ -210,7 +214,7 @@ def read_library(folder, required, progress):
         if index == 1 or index % 40 == 0 or index == len(names):
             progress(f"Reading spectra ({index:,} / {len(names):,})…")
         try:
-            library[name] = read_spectrum(folder / name, opus_axis_mode=OPUS_NATIVE)
+            library[name] = read_spectrum(scan_path(folder, name), opus_axis_mode=OPUS_NATIVE)
         except (
             OSError,
             ValueError,
@@ -375,7 +379,7 @@ def create_session(inputs, selected, progress):
         if {source_path(inputs.spectra, key) for key in current} != signatures.keys() or any(
             file_signature(path) != signature for path, signature in signatures.items()
         ):
-            raise ValueError("The spectra folder changed during import. Run Check inputs again.")
+            raise ValueError("The spectra source changed during import. Run Check inputs again.")
         keys = match_scan_keys(hashes, current)
         measured = source_hashes(inputs.spectra, keys.values(), fingerprint)
         if any(measured[keys[name]] != digest for name, digest in hashes.items()):

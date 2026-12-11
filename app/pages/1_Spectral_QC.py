@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 from soil_mir.ui_tables import edit_table, show_table
 
+from soil_mir.io.spectra import spectra_source_available
 from soil_mir.ui_projects import (
     apply_project_default, keep_project_path, known_spectra_folders, project_folder,
     show_output_directory,
@@ -26,7 +27,7 @@ from soil_mir.ui_spectra_charts import (
     range_pair_stats, region_ranges, sample_figure, setting_colors, spectra_frame,
 )
 from soil_mir.ui_state import (
-    browse_button, qc_multiselect, remember_widget, request_section, reset_remembered,
+    browse_button, next_step, qc_multiselect, remember_widget, request_section, reset_remembered,
     section_navigation, valid_choice,
 )
 
@@ -36,6 +37,7 @@ from soil_mir.services.local_paths import open_local_folder
 from soil_mir.services.spectral_qc import (
     DISPLAY_METHODS, PAIR_COLUMN, REPLICATE_R_SHORT, SAMPLE_METHOD_METRICS,
     batch_comparison_tables, complete_batch_tables, cross_method_comparison, cross_method_samples,
+    parse_cutoffs, with_extra_cutoffs,
     cross_setting_pairs, cross_setting_spectra, cross_setting_tables, cross_unit, evaluate_review,
     file_inventory, prepare_cross_setting, preview_spectra, recommended_reviews, report_bytes,
     sample_method_matrix, setting_list,
@@ -361,7 +363,20 @@ def comparison_data(data, criteria, tables):
         comparison = batch_comparison_tables(cross_batch, criteria, tables)
         cached = state.qc_batch_comparison = (key, cross_batch, comparison)
     _, cross_batch, comparison = cached
-    return cross_batch, complete_batch_tables(tables, comparison)
+    full = complete_batch_tables(tables, comparison)
+    extras, _ = parse_cutoffs(state.get("rc6_value_qc_extra_cutoffs", ""))
+    if extras:
+        extra_key = (key, tuple(extras))
+        stored = state.get("qc_extra_cutoff_rows")
+        if stored is None or stored[0] != extra_key:
+            stored = state.qc_extra_cutoff_rows = (extra_key, with_extra_cutoffs(
+                cross_batch, criteria, comparison["Threshold Sensitivity"], extras))
+        full["Threshold Sensitivity"] = stored[1]
+        full["Settings"] = pd.concat([full["Settings"], pd.DataFrame([{
+            "Field": "Extra similarity cutoffs compared (%)",
+            "Value": ", ".join(f"{value:g}" for value in extras),
+        }])], ignore_index=True)
+    return cross_batch, full
 
 
 def report_tables(data, tables):
@@ -651,11 +666,20 @@ def show_repeat_scan_comparison(data, criteria, tables):
         },
     )
     with st.expander("What if the similarity cutoff changes?"):
+        text = remember_widget(st, "text_input", "Extra cutoffs to compare (%)",
+                               key="qc_extra_cutoffs", placeholder="e.g. 98.9, 99.1, 99.2",
+                               help="Separate values with commas. Trial only: pass/fail "
+                                    "decisions and the Setup cutoff do not change.")
+        _, problems = parse_cutoffs(text)
+        if problems:
+            st.warning("Not compared: " + "; ".join(problems) + ".")
+        selected = sensitivity["Threshold (%)"].eq(criteria.similarity)
         highlight = selected.map({True: "background-color: rgba(128, 128, 128, 0.24)", False: ""})
         show_table(
-            sensitivity.style.apply(lambda _: highlight), hide_index=True, width="stretch",
+            sensitivity.style.apply(lambda _: highlight).format({"Threshold (%)": "{:g}"}),
+            hide_index=True, width="stretch",
             column_order=(
-                "Threshold (%)", "Comparable samples", "Not comparable",
+                "Threshold (%)", "Source", "Comparable samples", "Not comparable",
                 "USDA-style pass rate (%)", "All-pairwise pass rate (%)", "Agreement (%)",
             ),
             column_config={
@@ -740,8 +764,9 @@ def show_cross_setting_comparison(data, tables, pairs):
 
     shape = "Median cross-setting Pearson r (%)"
     nrmse = "Median cross-setting NRMSE (%)"
+    st.caption("Select a row to show its spectra below.")
     metric_table(
-        frame, colour, replicate_r=replicate_r,
+        frame, colour, height=min(36 * (len(frame) + 1) + 3, 36 * 9 + 3), replicate_r=replicate_r,
         columns=("Sample ID", "Setting A", "Setting B", shape, nrmse, RATIO_COLUMN,
                  BAND_COLUMN, "Replicate basis"),
         display={
@@ -755,7 +780,8 @@ def show_cross_setting_comparison(data, tables, pairs):
         key=table_key, on_select=select_row, selection_mode="single-row",
         selection_default=selection,
     )
-    st.subheader("Cross-setting spectra")
+    shown = valid_choice(state.get("rc6_value_qc_cross_sample"), available)
+    st.subheader(f"Cross-setting spectra · {shown}" if shown else "Cross-setting spectra")
     st.caption("Scope: physical sample.")
     show_cross_setting_plots(data)
     with st.expander("Settings and scan counts"):
@@ -1418,10 +1444,9 @@ else:
     state = st.session_state
     current_directory = effective_directory(state)
     stale = guard_source(state, current_directory)
-    if source_mode(state) == "linked" and (
-            not current_directory or not Path(current_directory).is_dir()):
-        invalidate_source(state, "The linked Modeling spectra folder is unavailable.")
-        stale = "The linked Modeling spectra folder is unavailable."
+    if source_mode(state) == "linked" and not spectra_source_available(current_directory):
+        stale = "The linked Modeling spectra source is unavailable."
+        invalidate_source(state, stale)
     if stale:
         st.warning(f"{stale} Previous QC results are not current. Run QC again in Setup.")
         previous = state.get("qc_config")
@@ -1515,6 +1540,7 @@ tables = st.session_state.rc6_qc_tables
 
 if section == "Setup":
     st.success("QC results are current. Open Samples to review them.")
+    next_step("qc", section)
     st.stop()
 output_ready = show_output_directory(
     output, "QC reports and snapshots", directory, *known_spectra_folders(),
@@ -1721,3 +1747,5 @@ elif section == "Calibration":
                        "groups awaiting confirmation.")
             show_table(pd.DataFrame(list(selection_preview["retained_counts"].items()),
                                     columns=["Sample ID", "Retained scans"]), hide_index=True)
+
+next_step("qc", section)

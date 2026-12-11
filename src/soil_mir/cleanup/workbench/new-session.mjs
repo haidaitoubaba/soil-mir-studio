@@ -47,6 +47,7 @@ class NewSession {
       this.send("new-create", "Verifying the reference workbook…", {...this.paths(), selected: this.selected()});
     };
     this.el("new-property-rows").onchange = () => this.refreshButtons();
+    shiftCheckboxes(this.el("new-property-rows"));
     this.el("new-select-all").onclick = () => this.setPropertySelection(true);
     this.el("new-unselect-all").onclick = () => this.setPropertySelection(false);
   }

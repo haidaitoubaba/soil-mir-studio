@@ -38,7 +38,7 @@ def assert_required_columns(message):
 
 
 @pytest.mark.parametrize(("source", "message"), [
-    ("spectra", "The spectra folder or a scan was not found"),
+    ("spectra", "The spectra source or a scan was not found"),
     ("reference", "The reference workbook was not found"),
 ])
 def test_check_data_names_the_missing_input(data_entry, tmp_path, source, message):

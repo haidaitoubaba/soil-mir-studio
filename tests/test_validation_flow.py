@@ -188,7 +188,7 @@ def test_distinct_properties_with_the_same_filename_slug(tmp_path):
     first, second = records[a+"::kfold"], records[b+"::kfold"]
     assert first["artifacts"]["directory"] != second["artifacts"]["directory"]
     for item in (first, second):
-        assert (Path(item["artifacts"]["directory"])/"General_A_Splits"/"Split_0001").is_dir()
+        assert (Path(item["artifacts"]["directory"])/"Validation_Splits"/"Split_0001").is_dir()
     np.testing.assert_allclose(second["predictions"].Predicted-first["predictions"].Predicted, 17)
 
 
@@ -912,3 +912,13 @@ def test_logo_requires_group_even_when_optional_group_toggle_is_off():
     assert info[
         "inner_group_stratification_used"
     ] is True
+
+
+def test_resume_keeps_the_split_folder_of_runs_saved_before_v08(tmp_path):
+    from soil_mir.services.run_execution import split_folder
+
+    assert split_folder(tmp_path) == tmp_path / "Validation_Splits"
+    (tmp_path / "General_A_Splits").mkdir()
+    assert split_folder(tmp_path) == tmp_path / "General_A_Splits"
+    (tmp_path / "Validation_Splits").mkdir()
+    assert split_folder(tmp_path) == tmp_path / "Validation_Splits"

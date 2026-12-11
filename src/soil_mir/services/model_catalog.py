@@ -61,7 +61,9 @@ def list_model_catalog(output_root, manifests=None):
                            else f"Final-only refit {tolerance}%")
                 if record.get("refit_saved_rank") is not None:
                     stamp = str(record.get("created_at", "")).split("+")[0]
-                    variant = f"General A final refit · rank {record['refit_saved_rank']} · {stamp}"
+                    variant = f"Final refit · rank {record['refit_saved_rank']} · {stamp}"
+                    if record.get("rank_chosen_manually"):
+                        variant += " · rank chosen manually"
                 entries.append({
                     "id": identity, "path": str(path), "run_id": run_id,
                     "run_dir": str(run_dir), "root": str(root),

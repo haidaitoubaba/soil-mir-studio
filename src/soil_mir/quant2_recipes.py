@@ -103,7 +103,7 @@ def recipe(value):
     else:
         result = _BY_NAME.get(str(value).strip().casefold())
     if result is None:
-        raise ValueError(f"Unsupported General A preprocessing option: {value!r}.")
+        raise ValueError(f"Unsupported preprocessing option: {value!r}.")
     return result
 
 

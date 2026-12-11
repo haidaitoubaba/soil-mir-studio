@@ -161,7 +161,7 @@ def test_common_rank_exhaustion_and_invalid_controls():
     with pytest.raises(ValueError, match="was not successfully validated"):
         fit_calibration_model(x, y, ids, axis, dict(cfg, saved_rank=40), labels)
     with pytest.raises(
-        ValueError, match="Unsupported General A preprocessing option.*Unknown spectral recipe"
+        ValueError, match="Unsupported preprocessing option.*Unknown spectral recipe"
     ):
         fit_calibration_model(
             x, y, ids, axis, dict(cfg, preprocessing_methods=["Unknown spectral recipe"]), labels

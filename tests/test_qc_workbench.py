@@ -60,7 +60,7 @@ def test_new_session_opens_qc_setup(entry):
     assert app.session_state["rc6_section_qc"] == "Setup"
     assert app.text_input(key="_rc6_value_qc_dir").value == ""
     assert app.text_input(key="_rc6_value_qc_output").value == ""
-    assert any("Choose a spectra folder to preview sample grouping" in item.value
+    assert any("Choose a spectra folder or CSV/.dpt file to preview sample grouping" in item.value
                for item in app.info)
 
 

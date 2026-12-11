@@ -1,21 +1,26 @@
 import csv
+import shutil
 from unittest.mock import patch
 from urllib.parse import unquote
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from pe_sp_fixture import write_pe_sp
+from soil_mir.io.scan_sources import scan_inventory, source_hashes
 from soil_mir.io.spectra import (
     csv_identities, inspect_spectra_directory, list_spectrum_names, load_spectra_cached,
     read_spectrum, source_path,
 )
+from soil_mir.qc import Criteria
 from soil_mir.quick_compare import read_scan_weights
 from soil_mir.services.calibration import source_format
 from soil_mir.services.qc_manifest import (
-    SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS, _write_spectra_tables, resolve_groups, scan_setting,
+    SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS, _write_spectra_tables, digest_file, resolve_groups,
+    scan_setting,
 )
-from soil_mir.services.spectral_qc import prepare_batch
+from soil_mir.services.spectral_qc import evaluate_batch, prepare_batch
 
 
 def _write(path, rows, *, delimiter=","):
@@ -123,6 +128,12 @@ def test_two_column_native_scan(tmp_path, suffix, delimiter, header):
     assert source_format(names) == suffix
     data, _ = load_spectra_cached(tmp_path, names)
     np.testing.assert_array_equal(data[path.name], (values, axis))
+    assert list_spectrum_names(path) == names
+    single, _ = load_spectra_cached(path, names)
+    np.testing.assert_array_equal(single[path.name], data[path.name])
+    assert csv_identities(path, names) == csv_identities(tmp_path, names)
+    assert scan_inventory(path) == scan_inventory(tmp_path)
+    assert source_hashes(path, names, digest_file) == source_hashes(tmp_path, names, digest_file)
     groups, unmatched, _ = resolve_groups(names, "Auto")
     assert not unmatched and groups["S"][0].replicate == 1
     assert read_scan_weights(tmp_path, names)[path.name][0] == 1
@@ -189,3 +200,24 @@ def test_qc_wide_export_round_trip(tmp_path, orientation):
         name = unquote(key.split("::", 1)[1])
         np.testing.assert_array_equal(y, raw[name][0])
         np.testing.assert_array_equal(x, rounded_axis)
+
+    path = target / "Spectra_Bruker.csv"
+    isolated = tmp_path / "single_table"
+    isolated.mkdir()
+    shutil.copy2(path, isolated / path.name)
+    names = list_spectrum_names(path)
+    assert names == list_spectrum_names(isolated) == [
+        f"{path.name}::S_1.0", f"{path.name}::S_2.0",
+    ]
+    assert csv_identities(path, names) == csv_identities(isolated, names)
+    assert scan_inventory(path) == scan_inventory(isolated)
+    assert source_hashes(path, names, digest_file) == source_hashes(isolated, names, digest_file)
+    single, folder = prepare_batch(path), prepare_batch(isolated)
+    assert single.groups == folder.groups
+    assert list(single.raw) == list(folder.raw) == names
+    for name in names:
+        np.testing.assert_array_equal(single.raw[name], folder.raw[name])
+    criteria = Criteria()
+    tables, folder_tables = evaluate_batch(single, criteria), evaluate_batch(folder, criteria)
+    for table in ("Sample QC", "Pairwise QC", "File QC", "USDA Scan Scores", "Rescan List"):
+        pd.testing.assert_frame_equal(tables[table], folder_tables[table], check_exact=True)

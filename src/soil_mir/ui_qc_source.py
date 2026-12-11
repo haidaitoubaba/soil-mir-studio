@@ -4,6 +4,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from soil_mir.io.spectra import spectra_source_folder
+
 
 def canonical_directory(value):
     if not value or not str(value).strip():
@@ -35,13 +37,16 @@ def effective_directory(state):
 
 
 def default_qc_output(directory):
-    return str(Path(directory).expanduser().absolute().parent / "Spectral_QC") if directory else ""
+    if not directory:
+        return ""
+    folder = spectra_source_folder(Path(directory).expanduser().absolute())
+    return str(folder.parent / "Spectral_QC")
 
 
 def follow_suggested_output(state, suggested):
     """Fill the QC output with the suggested folder until the user picks another one.
 
-    The output keeps following the spectra folder while it is empty or still holds the last
+    The output keeps following the spectra source while it is empty or still holds the last
     suggestion; a browsed or typed folder stays until "Use suggested folder" is clicked.
     """
     current = state.get("rc6_value_qc_output", "")

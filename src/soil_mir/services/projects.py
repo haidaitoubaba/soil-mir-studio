@@ -9,6 +9,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryFile
 from threading import Lock
 
+from soil_mir.io.spectra import spectra_source_folder
+
 from .local_paths import path_preferences_file
 
 
@@ -52,7 +54,7 @@ def projects_directory() -> Path:
 
 
 def protect_spectra(path, *spectra_folders):
-    """Reject writes to an input folder or any of its descendants, including via symlinks."""
+    """Reject writes inside the folder containing input spectra, including via symlinks."""
     target = Path(path).expanduser().resolve()
     for spectra in spectra_folders:
         if not spectra or not str(spectra).strip():
@@ -61,7 +63,7 @@ def protect_spectra(path, *spectra_folders):
             source = Path(spectra).expanduser().resolve()
         except (OSError, ValueError, RuntimeError):
             continue
-        if target.is_relative_to(source):
+        if target.is_relative_to(spectra_source_folder(source)):
             raise ValueError("Choose an output folder outside the original spectra folder.")
 
 

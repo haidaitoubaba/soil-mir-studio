@@ -343,6 +343,10 @@ def test_model_from_modeling_page_matches_frozen_baseline(tmp_path, monkeypatch)
     app.number_input(key="_rc6_cfg_cfg_n_repeats").set_value(2)
     app.number_input(key="_rc6_cfg_cfg_validation_fraction").set_value(.25).run()
     app.multiselect(key="_rc6_cfg_cfg_validation_methods").set_value(["kfold"]).run()
+    button(app, "Next: Train").click().run()
+    assert app.session_state["rc6_section_modeling"] == "Train"
+    assert "soil_mir_preflight_datasets" not in app.session_state
+    assert not app.session_state.get("soil_mir_active_validation_job")
     button(app, "Check and train").click().run()
     assert not app.exception and not app.error
     datasets = app.session_state["soil_mir_preflight_datasets"]

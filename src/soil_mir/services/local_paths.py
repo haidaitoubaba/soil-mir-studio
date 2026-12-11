@@ -163,17 +163,32 @@ def _applescript_string(value: str) -> str:
 
 
 def _choose_macos_path(kind: str, prompt: str) -> Path | None:
-    safe_prompt = _applescript_string(prompt)
-    if kind == "directory":
-        chooser = f'choose folder with prompt "{safe_prompt}"'
-    elif kind == "file":
-        chooser = f'choose file with prompt "{safe_prompt}"'
+    command = ["osascript"]
+    if kind == "spectra":
+        script = f"""
+ObjC.import('AppKit');
+const app = $.NSApplication.sharedApplication;
+const panel = $.NSOpenPanel.openPanel;
+panel.message = {json.dumps(prompt)};
+panel.canChooseFiles = true;
+panel.canChooseDirectories = true;
+panel.allowedFileTypes = $(['csv', 'dpt']);
+app.activateIgnoringOtherApps(true);
+panel.runModal === $.NSModalResponseOK ? ObjC.unwrap(panel.URL.path) : '';
+"""
+        command.extend(["-l", "JavaScript", "-e", script])
     else:
-        raise ValueError("kind must be 'directory' or 'file'.")
+        safe_prompt = _applescript_string(prompt)
+        if kind == "directory":
+            chooser = f'choose folder with prompt "{safe_prompt}"'
+        elif kind == "file":
+            chooser = f'choose file with prompt "{safe_prompt}"'
+        else:
+            raise ValueError("kind must be 'directory', 'file', or 'spectra'.")
+        command.extend(["-e", f"POSIX path of ({chooser})"])
 
-    script = f"POSIX path of ({chooser})"
     completed = subprocess.run(
-        ["osascript", "-e", script],
+        command,
         capture_output=True,
         text=True,
         check=False,
@@ -191,7 +206,7 @@ def _choose_macos_path(kind: str, prompt: str) -> Path | None:
 
 
 def _windows_picker_script(kind: str) -> str:
-    if kind == "directory":
+    if kind in ("directory", "spectra"):
         return """
 Add-Type -AssemblyName System.Windows.Forms
 $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
@@ -220,7 +235,7 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
 exit 2
 """.strip()
 
-    raise ValueError("kind must be 'directory' or 'file'.")
+    raise ValueError("kind must be 'directory', 'file', or 'spectra'.")
 
 
 def _choose_windows_path(kind: str, prompt: str) -> Path | None:

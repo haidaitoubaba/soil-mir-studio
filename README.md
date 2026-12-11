@@ -8,7 +8,7 @@ The app follows your system appearance by default, including the Cleanup workben
 
 ## Spectra sources and replicate QC
 
-Choose a local folder containing Bruker OPUS, PerkinElmer `.sp`, `.csv`, `.dpt`, or a mix.
+Select a local folder containing Bruker OPUS, PerkinElmer `.sp`, `.csv`, or `.dpt` spectra, or use a single `.csv` or `.dpt` file to load only its scans.
 Spectral QC, Modeling, Predict, and new Cleanup sessions use the same reader. Use MIR
 wavenumbers in cm⁻¹ and absorbance. Ascending and descending axes are accepted.
 
@@ -117,7 +117,11 @@ measured spectral grid used for PLSR calibration. Existing sessions retain their
 and review decisions.
 
 Complete the PCA and Half A/B reviews, then export the cleaned dataset from the Cleanup
-workbench. Click **Use in PLSR** to load the cleaned workbook and original spectra folder
+workbench. **Session → Start this property over** clears one property's PCA exclusions and Half A/B
+decisions and returns it to the first PCA fit; **Undo decision** brings the previous state back.
+**Auto Cleanup** can run any property in a new session copy. A property with manual work starts
+over in the copy, and the open session keeps your manual decisions. In the Data sheet, and in
+the property lists, Shift-click selects or clears every row between two clicks. Click **Use in PLSR** to load the cleaned workbook and original spectra folder
 into **Modeling → Data**. Click **Check data** to apply the inputs and see the reviewed
 properties. Select the properties to train and choose a validation method. Exclusions apply per property and the original spectra files stay in place.
 
@@ -159,10 +163,17 @@ settings. You can close a project on **Home** and work with individual paths.
    You can explicitly select a Cleanup export or frozen QC manifest here.
 2. **Properties** — use **View** to review worksheet quality and **Train** to select targets.
 3. **Validation** — choose one or more methods. New sessions start with no method selected.
+   **Next: Train** at the bottom of each step moves on without starting anything.
 4. **Train** — review the settings or load a profile. **Check and train** checks feasibility and
    starts a background run. Review any warnings or exclusions before choosing **Continue training**.
    **Check only** stops after preflight. Cancel safely and resume incomplete runs from **Run History**.
 5. **Results** — review outer validation, model selection, diagnostics, and exports.
+   **Diagnostics → Rank & splits** compares, for the final model, its calibration fit (RMSEE,
+   calibration R² and RPD) with its own internal cross-validation (RMSECV, CV R² and RPD) at every
+   rank, and marks the rank recommended by the OPUS F-test. The same table is the **Rank Selection**
+   sheet of the Results workbook. Selecting a row fills **Rank to save** in **Overview → Refit and
+   save a final model**; a model saved at another rank is labelled "Rank chosen manually; outer
+   validation reflects the automatic choice".
 6. **Predict → Model** — select a saved model from the results library or browse to a compatible
    `.joblib`, then preview and confirm it. In **Input and run**, select external OPUS, CSV, `.dpt` or
    PerkinElmer `.sp` spectra and select prediction-only or external validation. External validation
@@ -204,10 +215,11 @@ Parsed OPUS and PerkinElmer .sp spectra are cached locally using file size and m
 files can therefore be reused across STC/STN analyses without bypassing any property-specific
 filtering, preprocessing, model selection, or validation.
 
-Every new model runs QUANT2 General A in **Modeling → Train**. K-fold, Monte Carlo,
+Every new model runs the optimization in **Modeling → Train**. The optimization follows the
+OPUS QUANT2 General A procedure. K-fold, Monte Carlo,
 LOSO, LOGO and Kennard–Stone determine the outer soil split. Each outer training set runs
 its own optimization, and the deployment model runs it again on the eligible calibration set.
-General A starts with ten intervals, compares each candidate at its PRESS-recommended rank,
+The optimization starts with ten intervals, compares each candidate at its PRESS-recommended rank,
 and stops deleting intervals when the validation error stops improving. The starting smoothing
 window is 17 points. The available settings are 5, 9, 13, 17, 21 and 25 points. The maximum
 rank defaults to 15 and accepts 1–50. Additional windows are compared inside each training set.
@@ -343,7 +355,9 @@ Batch review applies unambiguous recommendations only and preserves recorded dec
 Agreed Spectra exports automatic recommendations separately from reviewed Keep and rescan lists.
 
 Method Comparison reports Quick Compare and all-pairwise Pearson (strictly above the threshold)
-separately. Threshold Sensitivity counts disagreements in both directions. Each file's USDA
+separately. Threshold Sensitivity counts disagreements in both directions at cutoffs 99.3, 99.4,
+99.5 and 99.6% plus the Setup cutoff; extra cutoffs typed under *What if the similarity cutoff
+changes?* are added as trial rows and never change pass/fail. Each file's USDA
 result is distinct from the whole-sample recommendation and the reviewer's decision. Earlier
 QC snapshots retain their historical Pearson results and frozen selections. Re-evaluating
 under the new scoring rules requires a new review.

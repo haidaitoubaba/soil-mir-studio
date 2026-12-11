@@ -13,8 +13,9 @@ from soil_mir.ui_tables import show_table
 
 from soil_mir.io.opus import OPUS_LEGACY, OPUS_NATIVE
 from soil_mir.io.scan_sources import reference_keys
-from soil_mir.io.spectra import list_spectrum_names, source_path
+from soil_mir.io.spectra import list_spectrum_names, source_path, validate_spectra_source
 from soil_mir.methods import validation_method_label
+from soil_mir.rank_selection import MANUAL_RANK_NOTE
 from soil_mir.services.model_catalog import NOT_RECORDED, list_model_catalog, model_file_identity
 from soil_mir.services.projects import protect_spectra
 from soil_mir.ui_models import render_model_preview, render_model_preview_details
@@ -23,7 +24,9 @@ from soil_mir.ui_projects import (
     show_output_directory,
 )
 from soil_mir.general_a_settings import is_general_a_version
-from soil_mir.ui_state import remember_widget, request_section, reset_remembered, section_navigation
+from soil_mir.ui_state import (
+    next_step, remember_widget, request_section, reset_remembered, section_navigation,
+)
 
 from soil_mir.ui_validation_charts import (
     show_measured_vs_predicted,
@@ -253,6 +256,8 @@ if section == "Model":
             if candidate.get("alias_error"):
                 st.warning(f"Run name unavailable: {candidate['alias_error']}")
             st.caption(f"Selected artifact: {candidate['path']}")
+            if candidate["record"].get("rank_chosen_manually"):
+                st.caption(MANUAL_RANK_NOTE)
             already_applied = bool(active_model_available() and state.get(
                 "rc6_predict_model_identity", (None, None))[1] == candidate["id"])
             preview = render_model_preview(
@@ -324,10 +329,10 @@ if section == "Input and run":
              "Prediction only treats each scan as its own sample.",
     )
     spectra_dir = path_widget(
-        "External spectra source folder (OPUS / CSV / .dpt / PerkinElmer .sp)",
+        "External spectra folder or CSV/.dpt file",
         "soil_mir_predict_spectra_input",
-        kind="directory", prompt="Choose external spectra folder",
-        placeholder="/path/to/external/spectra",
+        kind="spectra", prompt="Choose an external spectra folder or CSV/.dpt file",
+        placeholder="/path/to/spectra or /path/to/spectra.csv",
     )
     st.caption("Use CSV long tables, QC-style wide tables (one row or column per scan), "
                "or two-column CSV or .dpt files with or without a header.")
@@ -384,7 +389,7 @@ if section == "Input and run":
         if state.get("rc6_predict_saved_axis"):
             extrapolation_mode, max_extrapolation, automatic_limit = "Manual", 0.0, 0.0
             axis_mode = None
-            st.caption(f"General A uses the saved {state.rc6_predict_saved_axis} OPUS reader "
+            st.caption(f"Optimized models use the saved {state.rc6_predict_saved_axis} OPUS reader "
                        "and requires measured coverage of the model grid.")
         else:
             extrapolation_mode = remember_widget(
@@ -455,10 +460,8 @@ if section == "Input and run":
 
 def input_identity():
     if not active_model_available() or not spectra_dir.strip():
-        raise ValueError("Select a model and external spectra directory.")
-    directory = Path(spectra_dir).expanduser().resolve()
-    if not directory.is_dir():
-        raise ValueError(f"External spectra folder not found: {directory}")
+        raise ValueError("Select a model and a spectra folder or CSV/.dpt file.")
+    directory = validate_spectra_source(Path(spectra_dir).expanduser().resolve())
     reference = None
     reference_id = None
     if mode == "External validation":
@@ -486,7 +489,7 @@ def input_identity():
         paths = [source_path(directory, key) for key in resolved.values()]
     else:
         paths = [source_path(directory, name) for name in list_spectrum_names(directory)]
-        if not paths:
+        if not paths and directory.is_dir():
             paths = sorted(p for p in directory.iterdir()
                            if p.is_file() and not p.name.startswith("."))
     if not paths:
@@ -834,3 +837,5 @@ if section == "Results":
                     ), hide_index=True)
     else:
         st.info("No completed prediction is available in this session.")
+
+next_step("predict", section)

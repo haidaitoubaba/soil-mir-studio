@@ -2,6 +2,8 @@ import numpy as np
 import pytest
 
 from soil_mir.io import spectra
+from soil_mir.io.scan_sources import reference_keys, scan_inventory, source_hashes
+from soil_mir.services.qc_manifest import digest_file
 
 
 HEADER = ("spectrum_id,sample_id,source_replicate,measurement_position,laboratory,"
@@ -38,6 +40,15 @@ def test_long_table_preserves_identity_source_and_separate_grids(tmp_path, monke
     assert list(results) == [name_b, name_a] and stats.requested == 2
     np.testing.assert_array_equal(results[name_a][0], [.25, .5])
     np.testing.assert_array_equal(results[name_b][1], [3700, 3800])
+    assert spectra.list_spectrum_names(path) == [name_a, name_b]
+    assert reference_keys(path, ["A.0", "B/2"]) == reference_keys(tmp_path, ["A.0", "B/2"])
+    assert scan_inventory(path) == scan_inventory(tmp_path)
+    assert source_hashes(path, results, digest_file) == source_hashes(tmp_path, results, digest_file)
+    assert spectra.csv_identities(path, results) == spectra.csv_identities(tmp_path, results)
+    file_results, _ = spectra.load_spectra_cached(path, [name_b, name_a])
+    assert list(file_results) == list(results)
+    for name, data in results.items():
+        np.testing.assert_array_equal(file_results[name], data)
     assert parsed == [path]
     with pytest.raises(ValueError, match="choose a scan"):
         spectra.read_spectrum(path)
@@ -128,6 +139,35 @@ def test_empty_or_undecodable_document_does_not_block_directory(tmp_path):
         spectra.read_spectrum(tmp_path / "bad_encoding.csv")
     with pytest.raises(ValueError, match="empty.csv: no spectral data"):
         spectra.read_spectrum(tmp_path / "empty.csv")
+
+
+@pytest.mark.parametrize(("name", "contents", "error", "message"), [
+    ("scan.0", "", ValueError, r"^Choose a folder, or a single \.csv or \.dpt spectra table\.$"),
+    ("mapping.csv", "File Name,Sample\nA.0,001\n", ValueError, "identity or metadata table"),
+    ("spectra_metadata.csv", "", ValueError, "identity or metadata table"),
+    ("missing.csv", None, FileNotFoundError, "Spectra source not found"),
+])
+def test_invalid_single_file_source(tmp_path, name, contents, error, message):
+    path = tmp_path / name
+    if contents is not None:
+        path.write_text(contents)
+    for read in (spectra.list_spectrum_names, scan_inventory):
+        with pytest.raises(error, match=message):
+            read(path)
+    with pytest.raises(error, match=message):
+        spectra.load_spectra_cached(path, [name])
+
+
+def test_single_file_source_does_not_resolve_sibling_files(tmp_path):
+    selected = tmp_path / "selected.csv"
+    sibling = tmp_path / "sibling.csv"
+    for path in (selected, sibling):
+        path.write_text("spectrum_id,cm-1,A,ASS\nscan,3000,.1,16\nscan,2999,.2,16\n")
+    key, = spectra.list_spectrum_names(selected)
+    assert key == "selected.csv::scan"
+    assert spectra.csv_scan_counts(selected, [key]) == spectra.csv_scan_counts(tmp_path, [key]) == {key: "16"}
+    with pytest.raises(FileNotFoundError, match="not in the selected spectra table"):
+        spectra.load_spectra_cached(selected, ["sibling.csv::scan"])
 
 
 @pytest.mark.parametrize("invalid", ["0", "-1", "R0", "three"])

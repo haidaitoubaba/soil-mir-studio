@@ -199,12 +199,12 @@ def validate_method(model, differentiated=None):
 def regions_for_mask(axis, high, low, mask):
     """Snap each continuous interval outwards on the native data grid."""
     if not 0 < mask < 1024:
-        raise ValueError("General A requires a nonempty ten-region mask.")
+        raise ValueError("The optimization requires a nonempty ten-region mask.")
     high, low = search_bounds(axis, high, low)
     full = region_slices(axis, [(high, low, 1, 1)])[0]
     start, width = full.start, full.stop - 1 - full.start
     if width < 10:
-        raise ValueError("General A requires at least eleven channels.")
+        raise ValueError("The optimization requires at least eleven spectral points.")
     selected = np.array([bool(mask & (1 << i)) for i in range(10)])
     starts = np.flatnonzero(selected & ~np.r_[False, selected[:-1]])
     ends = np.flatnonzero(selected & ~np.r_[selected[1:], False]) + 1
