@@ -209,6 +209,9 @@ def render_validation():
             "saved method keys remain unchanged for compatibility."
         ),
     )
+    with st.expander("Choosing a validation method"):
+        for method, description in VALIDATION_DESCRIPTIONS.items():
+            st.caption(f"**{validation_method_label(method)}** · {description}")
     st.subheader("Validation settings")
     folds, seed = st.columns(2)
     cfg_widget(folds, "number_input", "Internal CV folds", step=1,
@@ -258,9 +261,6 @@ def render_validation():
                            key=PROFILE_WIDGET_KEYS["soil_mir_ks_pca_variance"],
                            disabled=ks_representation != "pca")
 
-    with st.expander("Choosing a validation method"):
-        for method, description in VALIDATION_DESCRIPTIONS.items():
-            st.caption(f"**{validation_method_label(method)}** · {description}")
 
 
 def render_settings():

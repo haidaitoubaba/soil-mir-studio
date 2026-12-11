@@ -8,7 +8,7 @@ from soil_mir.ui_modeling_data import render_data, render_properties
 from soil_mir.ui_modeling_results import render_results
 from soil_mir.ui_modeling_train import render_active_validation, render_outcome, render_preflight
 from soil_mir.ui_projects import known_spectra_folders, show_output_directory
-from soil_mir.ui_state import request_section, section_navigation
+from soil_mir.ui_state import next_step, section_navigation
 
 
 st.title("Modeling")
@@ -29,10 +29,6 @@ elif section == "Validation":
     track_configuration_edits()
     if not active and state.get("rc6_data_applied_paths"):
         render_training_summary()
-        if st.button("Check and train", key="modeling_validation_train", type="primary"):
-            state.modeling_train_requested = True
-            request_section("modeling", "Train")
-            st.rerun()
 elif section == "Train":
     if output := state.get("soil_mir_output_dir"):
         show_output_directory(output, "Training results", *known_spectra_folders())
@@ -47,9 +43,11 @@ elif section == "Train":
         render_legacy_settings()
         render_settings()
         track_configuration_edits()
-        render_preflight("train" if state.pop("modeling_train_requested", False) else None)
+        render_preflight()
         render_outcome()
 else:
     if active:
         render_active_validation()
     render_results()
+
+next_step("modeling", section)

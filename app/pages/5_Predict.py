@@ -23,7 +23,9 @@ from soil_mir.ui_projects import (
     show_output_directory,
 )
 from soil_mir.general_a_settings import is_general_a_version
-from soil_mir.ui_state import remember_widget, request_section, reset_remembered, section_navigation
+from soil_mir.ui_state import (
+    next_step, remember_widget, request_section, reset_remembered, section_navigation,
+)
 
 from soil_mir.ui_validation_charts import (
     show_measured_vs_predicted,
@@ -832,3 +834,5 @@ if section == "Results":
                     ), hide_index=True)
     else:
         st.info("No completed prediction is available in this session.")
+
+next_step("predict", section)

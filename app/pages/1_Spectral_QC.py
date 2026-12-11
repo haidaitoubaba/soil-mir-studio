@@ -26,7 +26,7 @@ from soil_mir.ui_spectra_charts import (
     range_pair_stats, region_ranges, sample_figure, setting_colors, spectra_frame,
 )
 from soil_mir.ui_state import (
-    browse_button, qc_multiselect, remember_widget, request_section, reset_remembered,
+    browse_button, next_step, qc_multiselect, remember_widget, request_section, reset_remembered,
     section_navigation, valid_choice,
 )
 
@@ -1515,6 +1515,7 @@ tables = st.session_state.rc6_qc_tables
 
 if section == "Setup":
     st.success("QC results are current. Open Samples to review them.")
+    next_step("qc", section)
     st.stop()
 output_ready = show_output_directory(
     output, "QC reports and snapshots", directory, *known_spectra_folders(),
@@ -1721,3 +1722,5 @@ elif section == "Calibration":
                        "groups awaiting confirmation.")
             show_table(pd.DataFrame(list(selection_preview["retained_counts"].items()),
                                     columns=["Sample ID", "Retained scans"]), hide_index=True)
+
+next_step("qc", section)

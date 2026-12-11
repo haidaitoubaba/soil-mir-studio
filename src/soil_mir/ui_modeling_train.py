@@ -400,15 +400,16 @@ def load_training_source(resume_dir):
     return opus_mode, ks_mode, qc
 
 
-def render_preflight(action):
+def render_preflight():
     state = st.session_state
+    action = None
     readiness = st.container()
     left, right = st.columns(2)
     train = left.button("Check and train", type="primary")
     check = right.button("Check only")
     if train:
         action = "train"
-    elif check and not action:
+    elif check:
         action = "check"
 
     with readiness:

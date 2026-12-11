@@ -79,6 +79,23 @@ def section_navigation(page, *, disabled=(), compact=False):
     return current
 
 
+NEXT_STEP_PAGES = ("qc", "modeling", "predict")
+
+
+def next_step(page, current):
+    """Show a bottom-of-step button that only switches to the following step."""
+    if page not in NEXT_STEP_PAGES:
+        raise ValueError(f"{page} is not a step-by-step page")
+    steps = SECTIONS[page]
+    position = steps.index(current)
+    if position + 1 == len(steps):
+        return
+    following = steps[position + 1]
+    st.divider()
+    st.button(f"Next: {following}", key=f"rc7_next_{page}_{current}",
+              on_click=request_section, args=(page, following))
+
+
 def browse_button(container, *, key, kind, prompt):
     if container.button("Browse…", key=key, use_container_width=True, wrap=True):
         try:
