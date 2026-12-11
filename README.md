@@ -8,7 +8,7 @@ The app follows your system appearance by default, including the Cleanup workben
 
 ## Spectra sources and replicate QC
 
-Choose a local folder containing Bruker OPUS, PerkinElmer `.sp`, `.csv`, `.dpt`, or a mix.
+Select a local folder containing Bruker OPUS, PerkinElmer `.sp`, `.csv`, or `.dpt` spectra, or use a single `.csv` or `.dpt` file to load only its scans.
 Spectral QC, Modeling, Predict, and new Cleanup sessions use the same reader. Use MIR
 wavenumbers in cm⁻¹ and absorbance. Ascending and descending axes are accepted.
 

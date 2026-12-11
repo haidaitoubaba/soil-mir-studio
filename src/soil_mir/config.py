@@ -82,7 +82,10 @@ class AnalysisConfig:
         self.validation.validate()
         if not check_paths:
             return
-        if self.spectra_dir is None or not self.spectra_dir.is_dir():
-            raise FileNotFoundError(f"Spectra directory not found: {self.spectra_dir}")
+        if self.spectra_dir is None:
+            raise FileNotFoundError("Choose a spectra folder or CSV/.dpt file.")
+        from soil_mir.io.spectra import validate_spectra_source
+
+        validate_spectra_source(self.spectra_dir)
         if self.reference_excel is None or not self.reference_excel.is_file():
             raise FileNotFoundError(f"Reference workbook not found: {self.reference_excel}")

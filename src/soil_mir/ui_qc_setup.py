@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from soil_mir.io.spectra import csv_identities
+from soil_mir.io.spectra import csv_identities, spectra_source_available
 from soil_mir.qc import (
     COMPARISON_METHODS, DECISION_STRATEGIES, REGIONS, Criteria, group_issues,
     match_filename, pattern_has_setting, plan_completeness,
@@ -149,25 +149,25 @@ def render_setup():
                 selected=mode == "independent", on_click=choose_source, args=(state, "independent"))
     if mode == "linked":
         directory = applied_directory(state)
-        st.text_input("Spectra source folder (linked)", value=directory, disabled=True)
-        if not directory or not Path(directory).is_dir():
-            invalidate_source(state, "The linked Modeling spectra folder is unavailable.")
+        st.text_input("Spectra source (linked)", value=directory, disabled=True)
+        if not spectra_source_available(directory):
+            invalidate_source(state, "The linked Modeling spectra source is unavailable.")
             st.warning(
-                "Check the folder again in Modeling → Data or choose an independent folder."
+                "Check the source again in Modeling → Data or choose an independent source."
             )
             st.stop()
     else:
         a, b = st.columns([5, 1], vertical_alignment="bottom")
         if b.button("Browse", key="qc_browse", wrap=True):
             try:
-                chosen = choose_local_path("directory", prompt="Choose the spectra source folder")
+                chosen = choose_local_path("spectra", prompt="Choose a spectra folder or CSV/.dpt file")
                 if chosen:
                     reset_remembered("qc_dir", str(chosen))
                     state.rc7_qc_source_mode = "independent"
             except RuntimeError as exc:
                 st.warning(str(exc))
         directory = remember_widget(a, "text_input",
-                                    "Spectra source folder (OPUS / CSV / .dpt / PerkinElmer .sp)",
+                                    "Spectra folder or CSV/.dpt file",
                                     key="qc_dir", help="Use CSV long tables, QC-style wide tables "
                                     "(one row or column per scan), or two-column CSV or .dpt "
                                     "files with or without a header.")
@@ -176,9 +176,10 @@ def render_setup():
     source_summary = st.empty()
     if directory.strip():
         st.code(directory.strip(), language=None, wrap_lines=True)
-        source_path = Path(directory.strip()).expanduser()
-        folder_name = source_path.name or source_path.anchor
-        source_summary.caption(f"Selected folder · {folder_name}")
+        chosen_path = Path(directory.strip()).expanduser()
+        label = "Selected file" if chosen_path.is_file() else "Selected folder"
+        source_label = f"{label} · {chosen_path.name or chosen_path.anchor}"
+        source_summary.caption(source_label)
     stale = guard_source(state, directory)
     if stale:
         st.warning(f"{stale} Run QC again before reviewing, exporting or freezing.")
@@ -196,7 +197,7 @@ def render_setup():
         "QC reports and calibration manifests go to the project folder. "
         "You can choose another folder." if project else
         "Where QC reports and calibration manifests are saved. It follows the spectra "
-        "folder until you choose or type another folder."
+        "source until you choose or type another folder."
     )
     output = remember_widget(
         text_col, "text_input", "QC output directory", key="qc_output",
@@ -213,7 +214,7 @@ def render_setup():
     file_grouping = st.expander(grouping_label, key="qc_file_grouping")
     scoring_rules = st.expander(scoring_label, key="qc_advanced_settings")
     if not directory.strip():
-        grouping.info("Choose a spectra folder to preview sample grouping.")
+        grouping.info("Choose a spectra folder or CSV/.dpt file to preview sample grouping.")
     with file_grouping:
         mapping = None
         with st.container():
@@ -422,7 +423,7 @@ def render_setup():
         setting_label_text = "instrument setting" if len(settings) == 1 else "instrument settings"
         scan_label = "scan" if len(names) == 1 else "scans"
         source_summary.caption(
-            f"Selected folder · {folder_name} · {len(physical)} {sample_label} · "
+            f"{source_label} · {len(physical)} {sample_label} · "
             f"{len(settings)} {setting_label_text} · {len(names)} {scan_label}"
         )
         count_mode = remember_widget(

@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 from soil_mir.ui_tables import edit_table, show_table
 
+from soil_mir.io.spectra import spectra_source_available
 from soil_mir.ui_projects import (
     apply_project_default, keep_project_path, known_spectra_folders, project_folder,
     show_output_directory,
@@ -1443,10 +1444,9 @@ else:
     state = st.session_state
     current_directory = effective_directory(state)
     stale = guard_source(state, current_directory)
-    if source_mode(state) == "linked" and (
-            not current_directory or not Path(current_directory).is_dir()):
-        invalidate_source(state, "The linked Modeling spectra folder is unavailable.")
-        stale = "The linked Modeling spectra folder is unavailable."
+    if source_mode(state) == "linked" and not spectra_source_available(current_directory):
+        stale = "The linked Modeling spectra source is unavailable."
+        invalidate_source(state, stale)
     if stale:
         st.warning(f"{stale} Previous QC results are not current. Run QC again in Setup.")
         previous = state.get("qc_config")

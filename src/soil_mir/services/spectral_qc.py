@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from soil_mir.io.scan_sources import scan_inventory, source_hashes
-from soil_mir.io.spectra import csv_identities, load_spectra_cached, read_spectrum
+from soil_mir.io.spectra import csv_identities, load_spectra_cached, read_spectrum, scan_path, source_path
 from soil_mir.io.opus import resample_spectrum, validate_wavenumbers
 from soil_mir.quick_compare import REPLICATE_1, SAMPLE_AVERAGE, read_scan_weights, score_group
 from soil_mir.preprocessing import NO_SG_METHODS, PREPROCESSING_NAMES, fit_transform_preprocessor
@@ -146,7 +146,7 @@ def prepare_review_batch(
     except Exception:
         for name in names:
             try:
-                raw[name] = read_spectrum(Path(directory) / name, require_absorbance=True)
+                raw[name] = read_spectrum(scan_path(directory, name), require_absorbance=True)
             except Exception as exc:
                 errors[name] = str(exc)
     read_errors = errors.copy()
@@ -375,7 +375,7 @@ def _sp_metadata(directory, names):
     metadata = {}
     for name in names:
         try:
-            metadata[name] = read_pe_sp_metadata(Path(directory) / name)
+            metadata[name] = read_pe_sp_metadata(source_path(directory, name))
         except (OSError, ValueError):
             continue  # The read error is already reported for this scan.
     return metadata

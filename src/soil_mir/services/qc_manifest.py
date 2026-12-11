@@ -4,7 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from soil_mir.io.scan_sources import match_scan_keys, source_hashes
-from soil_mir.io.spectra import source_path
+from soil_mir.io.spectra import source_path, spectra_source_folder
 import hashlib
 import json
 import re
@@ -512,7 +512,7 @@ def export_decision_spectra(batch, tables, decisions, choices, destination, crit
             row[column] = score.get(column)
     source = Path(batch.directory).resolve()
     target = Path(destination).expanduser().resolve()
-    if target == source or source in target.parents:
+    if target.is_relative_to(spectra_source_folder(source)):
         raise ValueError("Choose an export location outside the original spectra directory.")
     if _inventory(source, batch.laboratory) != batch.inventory:
         raise ValueError("Spectra files changed since QC; rerun before exporting.")
@@ -765,7 +765,7 @@ def validate_manifest(payload, directory, *, frozen=False):
         raise ValueError("Invalid QC manifest identity.")
     directory = str(Path(directory).expanduser().resolve())
     if directory != payload["input"]["directory"]:
-        raise ValueError("QC manifest belongs to a different spectra folder.")
+        raise ValueError("QC manifest belongs to a different spectra source.")
     if frozen and not payload["selection"]["frozen"]:
         raise ValueError("QC selection is not frozen and approved.")
     expected = {item["filename"]: item for item in payload["files"]}
@@ -779,7 +779,7 @@ def validate_manifest(payload, directory, *, frozen=False):
             raise ValueError("QC selection is incomplete or inconsistent.")
     inventory = _inventory(directory, payload["input"].get("laboratory"))
     if set(expected) != {name for name, _, _ in inventory}:
-        raise ValueError("Spectra folder membership changed; QC review is stale.")
+        raise ValueError("The scans in the spectra source changed; QC review is stale.")
     hashes = source_hashes(directory, expected, digest_file)
     for name, size, _mtime in inventory:
         row = expected[name]

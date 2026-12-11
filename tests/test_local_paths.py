@@ -153,6 +153,24 @@ def test_macos_native_picker_returns_selected_path(
     assert selected == Path("/tmp/soil spectra")
 
 
+@pytest.mark.parametrize("selected", ["/tmp/soil spectra", "/tmp/soil spectra/export.dpt", ""])
+def test_macos_spectra_picker_accepts_folders_and_tables(monkeypatch, selected):
+    def fake_run(args, capture_output, text, check):
+        assert args[:4] == ["osascript", "-l", "JavaScript", "-e"]
+        script = args[4]
+        assert "NSOpenPanel" in script
+        assert "canChooseFiles = true" in script
+        assert "canChooseDirectories = true" in script
+        assert "['csv', 'dpt']" in script
+        assert capture_output and text and not check
+        return SimpleNamespace(returncode=0, stdout=selected + "\n", stderr="")
+
+    monkeypatch.setattr(local_paths.subprocess, "run", fake_run)
+    assert choose_local_path("spectra", prompt="Choose spectra", platform_name="darwin") == (
+        Path(selected) if selected else None
+    )
+
+
 @pytest.mark.parametrize("message", ["User canceled. (-128)", "用户已取消。 (-128)"])
 def test_macos_native_picker_cancel_returns_none(
     monkeypatch, message,
@@ -176,7 +194,8 @@ def test_macos_native_picker_cancel_returns_none(
     assert selected is None
 
 
-def test_windows_native_picker_returns_unicode_path(monkeypatch):
+@pytest.mark.parametrize("kind", ["directory", "spectra"])
+def test_windows_native_picker_returns_unicode_path(monkeypatch, kind):
     selected_text = r"C:\\Soil 数据\\Spectra"
     encoded = base64.b64encode(selected_text.encode("utf-8")).decode("ascii")
 
@@ -193,7 +212,7 @@ def test_windows_native_picker_returns_unicode_path(monkeypatch):
     monkeypatch.setattr(local_paths.subprocess, "run", fake_run)
 
     selected = choose_local_path(
-        "directory",
+        kind,
         prompt="Choose spectra",
         platform_name="win32",
     )
@@ -201,7 +220,8 @@ def test_windows_native_picker_returns_unicode_path(monkeypatch):
     assert selected == Path(selected_text)
 
 
-def test_windows_native_picker_cancel_returns_none(monkeypatch):
+@pytest.mark.parametrize("kind", ["file", "spectra"])
+def test_windows_native_picker_cancel_returns_none(monkeypatch, kind):
     monkeypatch.setattr(
         local_paths.subprocess,
         "run",
@@ -213,7 +233,7 @@ def test_windows_native_picker_cancel_returns_none(monkeypatch):
     )
 
     selected = choose_local_path(
-        "file",
+        kind,
         prompt="Choose workbook",
         platform_name="win32",
     )

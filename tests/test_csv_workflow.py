@@ -71,6 +71,19 @@ def test_qc_matrix_selection_survives_freeze_export_and_modeling(tmp_path):
     data = load_calibration_dataset(folder, workbook, "TC", 600, 4000, False,
                                     qc_manifest=manifest)
     assert data.X.shape == (8, 171)
+    file_batch = prepare_batch(file, laboratory="A")
+    file_tables = evaluate_batch(file_batch, criteria)
+    file_manifest = build_manifest(file_batch, criteria, file_tables, reviews, freeze=True)
+    assert file_manifest["input"]["directory"] == str(file)
+    validate_manifest(file_manifest, file, frozen=True)
+    file_data = load_calibration_dataset(file, workbook, "TC", 600, 4000, False,
+                                         qc_manifest=file_manifest)
+    assert file_data.scan_names == data.scan_names
+    for field in ("X", "y", "sample_ids", "group_labels", "wavenumbers"):
+        np.testing.assert_array_equal(getattr(file_data, field), getattr(data, field))
+    with pytest.raises(ValueError, match="outside the original spectra directory"):
+        export_decision_spectra(file_batch, file_tables, reviews, ["Exclude"],
+                                folder / "export", criteria)
     with pytest.raises(ValueError, match="same scan"):
         match_scan_keys([excluded, excluded.split("::")[1]], list_spectrum_names(folder))
     with file.open("a") as stream:

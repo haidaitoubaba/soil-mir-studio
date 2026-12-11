@@ -13,7 +13,7 @@ from soil_mir.ui_tables import show_table
 
 from soil_mir.io.opus import OPUS_LEGACY, OPUS_NATIVE
 from soil_mir.io.scan_sources import reference_keys
-from soil_mir.io.spectra import list_spectrum_names, source_path
+from soil_mir.io.spectra import list_spectrum_names, source_path, validate_spectra_source
 from soil_mir.methods import validation_method_label
 from soil_mir.rank_selection import MANUAL_RANK_NOTE
 from soil_mir.services.model_catalog import NOT_RECORDED, list_model_catalog, model_file_identity
@@ -329,10 +329,10 @@ if section == "Input and run":
              "Prediction only treats each scan as its own sample.",
     )
     spectra_dir = path_widget(
-        "External spectra source folder (OPUS / CSV / .dpt / PerkinElmer .sp)",
+        "External spectra folder or CSV/.dpt file",
         "soil_mir_predict_spectra_input",
-        kind="directory", prompt="Choose external spectra folder",
-        placeholder="/path/to/external/spectra",
+        kind="spectra", prompt="Choose an external spectra folder or CSV/.dpt file",
+        placeholder="/path/to/spectra or /path/to/spectra.csv",
     )
     st.caption("Use CSV long tables, QC-style wide tables (one row or column per scan), "
                "or two-column CSV or .dpt files with or without a header.")
@@ -460,10 +460,8 @@ if section == "Input and run":
 
 def input_identity():
     if not active_model_available() or not spectra_dir.strip():
-        raise ValueError("Select a model and external spectra directory.")
-    directory = Path(spectra_dir).expanduser().resolve()
-    if not directory.is_dir():
-        raise ValueError(f"External spectra folder not found: {directory}")
+        raise ValueError("Select a model and a spectra folder or CSV/.dpt file.")
+    directory = validate_spectra_source(Path(spectra_dir).expanduser().resolve())
     reference = None
     reference_id = None
     if mode == "External validation":
@@ -491,7 +489,7 @@ def input_identity():
         paths = [source_path(directory, key) for key in resolved.values()]
     else:
         paths = [source_path(directory, name) for name in list_spectrum_names(directory)]
-        if not paths:
+        if not paths and directory.is_dir():
             paths = sorted(p for p in directory.iterdir()
                            if p.is_file() and not p.name.startswith("."))
     if not paths:

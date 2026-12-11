@@ -10,7 +10,7 @@ from soil_mir.ui_tables import edit_table, show_table
 
 from soil_mir.config import ColumnConfig
 from soil_mir.io.scan_sources import scan_inventory
-from soil_mir.io.spectra import inspect_spectra_directory
+from soil_mir.io.spectra import inspect_spectra_directory, spectra_source_available
 from soil_mir.ui_modeling_config import (
     cfg_widget, changed_title, config_bulk_buttons, configuration_edited,
 )
@@ -72,17 +72,16 @@ def render_data():
         if not preferences:
             st.info("No previously inspected paths are saved on this computer.")
         missing = []
-        for saved_key, widget_key, label, is_file in (
-            ("spectra_dir", "soil_mir_spectra_input", "Spectra source folder", False),
-            ("reference_excel", "soil_mir_reference_input", "Reference workbook", True),
-            ("output_dir", "soil_mir_output_input", "Results directory", False),
+        for saved_key, widget_key, label, available in (
+            ("spectra_dir", "soil_mir_spectra_input", "Spectra source", spectra_source_available),
+            ("reference_excel", "soil_mir_reference_input", "Reference workbook", Path.is_file),
+            ("output_dir", "soil_mir_output_input", "Results directory", Path.is_dir),
         ):
             if value := preferences.get(saved_key):
                 reset_remembered(widget_key, value)
                 if saved_key == "output_dir":
                     keep_project_path(widget_key)
-                path = Path(value).expanduser()
-                if not (path.is_file() if is_file else path.is_dir()):
+                if not available(Path(value).expanduser()):
                     missing.append(label)
         if missing:
             st.warning("Saved paths unavailable. Browse to update " + ", ".join(missing) + ".")
@@ -130,8 +129,8 @@ def render_data():
     ):
         try:
             selected = local_paths.choose_local_path(
-                "directory",
-                prompt="Choose OPUS, CSV, .dpt or PerkinElmer .sp spectra folder",
+                "spectra",
+                prompt="Choose a spectra folder or CSV/.dpt file",
             )
         except Exception as exc:
             st.error(str(exc))
@@ -140,11 +139,11 @@ def render_data():
                 reset_remembered("soil_mir_spectra_input", str(selected))
     with spectra_path_col:
         spectra_text = remember_widget(
-            st, "text_input", "Spectra source folder (OPUS / CSV / .dpt / PerkinElmer .sp)",
+            st, "text_input", "Spectra folder or CSV/.dpt file",
             key="soil_mir_spectra_input",
             help="Use CSV long tables, QC-style wide tables (one row or column per scan), "
                  "or two-column CSV or .dpt files with or without a header.",
-            placeholder="/path/to/data/spectra/Complete",
+            placeholder="/path/to/spectra or /path/to/spectra.csv",
         ).strip()
 
     reference_path_col, reference_choose_col = st.columns([5, 1], vertical_alignment="bottom")
@@ -231,7 +230,8 @@ def render_data():
             spectra_path = Path(spectra_text).expanduser()
             spectra = inspect_spectra_directory(spectra_path)
             if not spectra.file_count:
-                raise ValueError("The folder contains no supported spectra")
+                raise ValueError("The folder contains no supported spectra. Choose a folder with spectra "
+                                 "or a CSV/.dpt file with wavenumber and absorbance data.")
             source = "reference"
             reference_path = Path(reference_text).expanduser()
             if reference_path.is_dir():
