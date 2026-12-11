@@ -4,14 +4,23 @@ import numpy as np
 import pandas as pd
 
 
-def selected_rank_path(search, settings):
-    """Return the successful ranks for the saved candidate, including window-free recipes."""
-    selected = search["Status"].eq("Success")
-    for field in ("Region", "Preprocessing", "Smoothing points", "Trial", "Phase"):
+RANK_CANDIDATE_FIELDS = ("Region", "Preprocessing", "Smoothing points", "Trial", "Phase")
+
+
+def selected_candidate_rows(search, settings):
+    """Match the saved candidate, including blank windows and trial IDs."""
+    selected = pd.Series(True, index=search.index)
+    for field in RANK_CANDIDATE_FIELDS:
         if field in search and field in settings:
             value = settings[field]
             selected &= search[field].isna() if pd.isna(value) else search[field].eq(value)
-    return search.loc[selected, ["Rank", "RMSECV"]].sort_values("Rank")
+    return search.loc[selected]
+
+
+def selected_rank_path(search, settings):
+    """Return the successful ranks for the saved candidate, including window-free recipes."""
+    candidate = selected_candidate_rows(search, settings)
+    return candidate.loc[candidate["Status"].eq("Success"), ["Rank", "RMSECV"]].sort_values("Rank")
 
 
 def measured_vs_predicted_figure(

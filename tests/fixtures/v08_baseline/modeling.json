@@ -717,7 +717,7 @@
         }
       },
       "workbook": {
-        "sheet_order": ["Summary", "Outer Results", "Validation Predictions", "Split Assignments", "Optimization Results", "Final Calibration Search", "Final Model Selection", "General A Candidates", "Smoothing Comparison", "Calibration Roster", "Region Windows", "Resolved Settings"],
+        "sheet_order": ["Summary", "Outer Results", "Validation Predictions", "Split Assignments", "Optimization Results", "Final Calibration Search", "Final Model Selection", "Rank Selection", "General A Candidates", "Smoothing Comparison", "Calibration Roster", "Region Windows", "Resolved Settings"],
         "sheets": {
           "Summary": {
             "columns": ["Metric", "Value", "Scope"],
@@ -1397,6 +1397,16 @@
               [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
               [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
               [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+            ]
+          },
+          "Rank Selection": {
+            "columns": ["Rank", "Calibration R² (%)", "RMSEE", "Calibration RPD", "CV R² (%)", "RMSECV", "CV RPD", "RMSE diff", "RPD diff", "Recommended"],
+            "rows": [
+              [1, 99.89507797069378, 0.03967153185337548, 29.82531556868149, 99.40051502741132, 0.08870310177906134, 13.33905954683566, 0.04903156992568586, -16.48625602184583, true],
+              [2, 99.9390373890856, 0.03138121472868903, 37.70459387406106, 98.14262455379784, 0.156134726218748, 7.578172936123211, 0.124753511490059, -30.12642093793785, false],
+              [null, null, null, null, null, null, null, null, null, null],
+              [null, null, null, null, null, null, null, null, null, null],
+              [null, null, null, null, null, null, null, null, null, null]
             ]
           },
           "General A Candidates": {
@@ -2305,7 +2315,7 @@
         }
       },
       "workbook": {
-        "sheet_order": ["Summary", "Outer Results", "Validation Predictions", "Split Assignments", "Optimization Results", "Final Calibration Search", "Final Model Selection", "General A Candidates", "Smoothing Comparison", "Calibration Roster", "Region Windows", "Resolved Settings"],
+        "sheet_order": ["Summary", "Outer Results", "Validation Predictions", "Split Assignments", "Optimization Results", "Final Calibration Search", "Final Model Selection", "Rank Selection", "General A Candidates", "Smoothing Comparison", "Calibration Roster", "Region Windows", "Resolved Settings"],
         "sheets": {
           "Summary": {
             "columns": ["Metric", "Value", "Scope"],
@@ -2985,6 +2995,16 @@
               [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
               [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
               [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+            ]
+          },
+          "Rank Selection": {
+            "columns": ["Rank", "Calibration R² (%)", "RMSEE", "Calibration RPD", "CV R² (%)", "RMSECV", "CV RPD", "RMSE diff", "RPD diff", "Recommended"],
+            "rows": [
+              [1, 99.89507797069378, 0.0396715318533755, 29.82531556868147, 99.40051502741132, 0.08870310177906136, 13.33905954683565, 0.04903156992568587, -16.48625602184582, true],
+              [2, 99.9390373890856, 0.03138121472868909, 37.704593874061, 98.14262455379784, 0.156134726218748, 7.578172936123212, 0.1247535114900589, -30.12642093793778, false],
+              [null, null, null, null, null, null, null, null, null, null],
+              [null, null, null, null, null, null, null, null, null, null],
+              [null, null, null, null, null, null, null, null, null, null]
             ]
           },
           "General A Candidates": {

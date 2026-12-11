@@ -577,6 +577,13 @@ def fit_general_a(X, y_original, groups, wavenumbers, cfg, group_labels):
         co2_exclude_min=excluded[0] if excluded else None,
         co2_exclude_max=excluded[1] if excluded else None,
     )
+    if bundle["model_role"] != "calibration_subset":
+        # Keep the exact full-grid input to the selected recipe. An SG base may
+        # have been prepared before cutting the acquisition to the method grid.
+        bundle["rank_selection_calibration"] = {
+            "spectral_base": dx[rec.order] if rec.uses_window else aligned,
+            "thread_limit": limit,
+        }
     return bundle, best, [], curves
 
 

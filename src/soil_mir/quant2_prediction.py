@@ -118,40 +118,63 @@ class Quant2Predictor:
 
 
 def fit_predictor(model, regions, method, rank, differentiated=None, *, thread_limit=2):
+    predictors = _fit_predictors(model, regions, method, (rank,), differentiated, thread_limit)
+    if not predictors:
+        raise ValueError("The calibration has too few independent PLS components.")
+    return predictors[0]
+
+
+def fit_predictor_path(model, regions, method, max_rank, differentiated=None, *, thread_limit=2):
+    """Fit the available calibration ranks using the same fits as fit_predictor."""
+    return _fit_predictors(
+        model, regions, method, range(1, max_rank + 1), differentiated, thread_limit
+    )
+
+
+def _fit_predictors(model, regions, method, ranks, differentiated, thread_limit):
     calibration = model.roles == 0
     rec = recipe(method)
     x = _base(model, method, differentiated)[calibration]
     with threadpool_limits(limits=thread_limit, user_api="blas"):
         train, reference = preprocess(x, model.axis, regions, method, slice(None))
-        if not 1 <= rank <= min(len(train) - 1, train.shape[1]):
+        if not ranks or not 1 <= ranks[-1] <= min(len(train) - 1, train.shape[1]):
             raise ValueError("Rank exceeds the calibration data.")
         y = model.reference[calibration].astype(float)
         fit_rule = calibration_fit_rule(method)
+        coefficients = []
         if fit_rule:
-            mean, mean_y = calibration_centers(train, y)
             # PLSRegression would recompute both centers, even with scaling disabled.
-            coefficients = list(calibration_coefficients(train, y, mean, mean_y, rank, fit_rule))
-            if len(coefficients) != rank:
-                raise ValueError("The calibration has too few independent PLS components.")
-            coefficient = coefficients[-1]
+            mean, mean_y = calibration_centers(train, y)
+            path = calibration_coefficients(train, y, mean, mean_y, ranks[-1], fit_rule)
+            coefficients = [(rank, coef) for rank, coef in enumerate(path, 1) if rank in ranks]
         else:
-            pls = PLSRegression(n_components=rank, scale=False).fit(train, y)
-            if not np.all(np.linalg.norm(pls.x_weights_, axis=0) > 0):
-                raise ValueError("The calibration has too few independent PLS components.")
-            mean, mean_y, coefficient = train.mean(axis=0), float(y.mean()), pls.coef_.ravel()
-    return Quant2Predictor(model.component, model.axis, tuple(regions), method, model.smoothing,
-                           rank, reference if reference is not None else np.empty(0),
-                           mean, coefficient, mean_y, RECIPE_VERSION, rec.identifier, fit_rule)
+            mean, mean_y = train.mean(axis=0), float(y.mean())
+            for rank in ranks:
+                pls = PLSRegression(n_components=rank, scale=False).fit(train, y)
+                if not np.all(np.linalg.norm(pls.x_weights_, axis=0) > 0):
+                    break
+                coefficients.append((rank, pls.coef_.ravel()))
+    return [
+        Quant2Predictor(model.component, model.axis, tuple(regions), method, model.smoothing,
+                        rank, reference if reference is not None else np.empty(0),
+                        mean, coefficient, mean_y, RECIPE_VERSION, rec.identifier, fit_rule)
+        for rank, coefficient in coefficients
+    ]
 
 
-def calibration_statistics(model, predictor, differentiated=None):
+def calibration_statistics(model, predictor, differentiated=None, *, prediction_to_reference=None):
     calibration = model.roles == 0
     y = model.reference[calibration].astype(float)
     x = model.spectra[calibration]
     dx = None
     if predictor.spectral_recipe.uses_window:
         dx = _base(model, predictor.method, differentiated)[calibration]
-    residual = y - predictor.predict_prepared(x, dx)
+    predicted = predictor.predict_prepared(x, dx)
+    if prediction_to_reference is not None:
+        predicted = prediction_to_reference(predicted)
+        if not np.isfinite(predicted).all():
+            predicted = np.full_like(predicted, np.nan)
+    residual = y - predicted
     sse = residual @ residual
     centered = y - y.mean()
     sst = centered @ centered
