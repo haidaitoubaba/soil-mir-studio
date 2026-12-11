@@ -22,10 +22,10 @@ from soil_mir.services.metric_guide import (
     guide_table, ratio_band,
 )
 from soil_mir.services.qc_manifest import (
-    PERKINELMER, batch_settings, decision_source, digest_file, group_setting, resolve_expected,
-    resolve_groups, scan_instrument,
+    PERKINELMER, batch_settings, decision_source, digest_file, resolve_expected,
+    resolve_groups, resolved_group_setting, scan_instrument, scan_setting,
 )
-from soil_mir.setting_tags import setting_label, setting_sort_key, split_setting
+from soil_mir.setting_tags import setting_sort_key, split_setting
 from soil_mir.qc import (
     QUICK_COMPARE_VERSION, REGIONS, align_group, classify_advanced, classify_pair,
     compare_strategies, diagnose, group_issues, mad_threshold, pair_metrics,
@@ -82,7 +82,8 @@ class Batch:
     disabled_tags: tuple[str, ...] = ()
 
     def expected_for(self, sample):
-        fallback = (self.instrument_expected or {}).get(group_setting(sample), self.expected)
+        setting = resolved_group_setting(sample, self.groups.get(sample, []))
+        fallback = (self.instrument_expected or {}).get(setting, self.expected)
         return (self.expected_overrides or {}).get(sample, fallback)
 
 
@@ -112,7 +113,7 @@ def prepare_review_batch(
     directory = str(Path(directory).expanduser().resolve())
     inventory = file_inventory(directory, laboratory)
     if not inventory:
-        raise ValueError("No OPUS, CSV or PerkinElmer .sp spectra were found for this source.")
+        raise ValueError("No OPUS, CSV, .dpt or PerkinElmer .sp spectra found for this source.")
     names = [name for name, _, _ in inventory]
     content_hashes = source_hashes(directory, names, digest_file)
     embedded = csv_identities(directory, names)
@@ -241,7 +242,8 @@ def prepare_review_batch(
         min((v[0] for v in native_bounds.values()), default=None),
         max((v[1] for v in native_bounds.values()), default=None),
         expected_overrides={sample: count for sample, count in plans.items()
-                            if count != setting_targets.get(group_setting(sample), expected)
+                            if count != setting_targets.get(
+                                resolved_group_setting(sample, groups[sample]), expected)
                             or sample in (expected_overrides or {})},
         laboratory=laboratory, raw_errors=raw_errors,
         sp_metadata=sp_metadata,
@@ -301,7 +303,8 @@ def _cross_setting(groups, raw, invalid, lower, upper, exclude_co2, regions):
     samples = defaultdict(dict)
     for key, scans in groups.items():
         if scans and key != scans[0].sample:
-            samples[scans[0].sample][group_setting(key)] = sorted(scans, key=lambda s: s.filename)
+            setting = resolved_group_setting(key, scans)
+            samples[scans[0].sample][setting] = sorted(scans, key=lambda s: s.filename)
     result = {}
     for sample, parts in samples.items():
         for a, b in combinations(sorted(parts, key=setting_sort_key), 2):
@@ -319,7 +322,7 @@ def cross_setting_pairs(batch: Batch) -> list[tuple[str, str]]:
 def setting_list(batch: Batch) -> pd.DataFrame:
     samples, counts = defaultdict(set), Counter()
     for key, scans in batch.groups.items():
-        setting = group_setting(key)
+        setting = resolved_group_setting(key, scans)
         if scans and key != scans[0].sample:
             samples[setting].update(scan.sample for scan in scans)
             counts[setting] += len(scans)
@@ -336,7 +339,7 @@ def cross_setting_spectra(batch, sample, settings, method="Raw Spectra", window=
         # A single setting can also be displayed for an unsplit QC group.
         if not members:
             members = [s for s in batch.groups.get(sample, ())
-                       if setting_label(scan_instrument(s.filename), s.tag) == setting]
+                       if scan_setting(s) == setting]
         for scan in sorted(members, key=lambda s: s.filename):
             scans[scan.filename] = (scan, setting)
     pair_key = (sample, *selected)
@@ -419,8 +422,8 @@ def _metadata_warnings(batch):
     for key, scans in batch.groups.items():
         for scan in scans:
             if scan.filename in batch.sp_metadata:
-                setting = (group_setting(key) if key != scan.sample
-                           else setting_label(scan_instrument(scan.filename), scan.tag))
+                setting = (resolved_group_setting(key, scans) if key != scan.sample
+                           else scan_setting(scan))
                 metadata[setting][scan.filename] = batch.sp_metadata[scan.filename]
     for setting, group in sorted(metadata.items(), key=lambda item: setting_sort_key(item[0])):
         corrected, spacings = {}, {}
@@ -666,7 +669,7 @@ def _pair_results(batch, method, window, polyorder):
     if method != "Raw Spectra":
         batch, failed = _preprocessed_cross_batch(batch, method, window, polyorder)
     regions = _cross_regions(batch)
-    settings_by_file = {scan.filename: group_setting(key)
+    settings_by_file = {scan.filename: resolved_group_setting(key, group)
                         for key, group in batch.groups.items() for scan in group}
     by_pair = defaultdict(list)
     for (sample, a, b), result in sorted(batch.cross_setting.items()):

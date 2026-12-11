@@ -10,6 +10,7 @@ import json
 import re
 import shutil
 from collections import Counter, defaultdict
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
@@ -97,7 +98,7 @@ def resolve_expected(
     # A setting group inherits the mapping plan of its physical sample.
     resolved = {}
     for sample, scans in groups.items():
-        fallback = setting_targets.get(group_setting(sample), expected)
+        fallback = setting_targets.get(resolved_group_setting(sample, scans), expected)
         physical = scans[0].sample if scans else sample
         resolved[sample] = plans.get(sample, plans.get(physical, fallback))
     resolved.update(expected_overrides or {})
@@ -112,6 +113,10 @@ def scan_instrument(name):
     return BRUKER if suffix[1:].isdigit() else CSV_SOURCE
 
 
+def scan_setting(scan: Scan) -> str:
+    return scan.setting or setting_label(scan_instrument(scan.filename), scan.tag)
+
+
 def group_setting(key: str) -> str | None:
     """Read a recognized setting from a split QC group key."""
     _, delimiter, label = key.rpartition(" [")
@@ -122,17 +127,23 @@ def group_setting(key: str) -> str | None:
     return None
 
 
+def resolved_group_setting(key: str, scans: list[Scan]) -> str | None:
+    if scans and scans[0].setting:
+        return scans[0].setting if key != scans[0].sample else None
+    return group_setting(key)
+
+
 def batch_settings(batch) -> list[str]:
-    settings = {group_setting(key) for key, scans in batch.groups.items()
+    settings = {resolved_group_setting(key, scans) for key, scans in batch.groups.items()
                 if scans and key != scans[0].sample}
     return sorted(settings - {None}, key=setting_sort_key)
 
 
 def split_settings(groups):
-    labels = {scan.filename: setting_label(scan_instrument(scan.filename), scan.tag)
-              for scans in groups.values() for scan in scans}
+    labels = {scan.filename: scan_setting(scan) for scans in groups.values() for scan in scans}
     settings = {split_setting(label) for label in set(labels.values())}
-    if len(settings) < 2 or not any(i == PERKINELMER or tag for i, tag in settings):
+    explicit = any(scan.setting for scans in groups.values() for scan in scans)
+    if len(settings) < 2 or not (explicit or any(i == PERKINELMER or tag for i, tag in settings)):
         return groups
     split = defaultdict(list)
     for sample, scans in groups.items():
@@ -151,7 +162,7 @@ def detect_expected(groups: dict[str, list[Scan]]) -> dict[str | None, ExpectedG
     """Estimate the planned count from observed sample groups."""
     distributions: dict[str | None, Counter[int]] = defaultdict(Counter)
     for key, scans in groups.items():
-        setting = group_setting(key) if scans and key != scans[0].sample else None
+        setting = resolved_group_setting(key, scans) if scans and key != scans[0].sample else None
         distributions[setting][len(scans)] += 1
     guesses = {}
     for setting, counts in distributions.items():
@@ -167,6 +178,13 @@ def resolve_groups(names, pattern, mapping=None, *, embedded=None, disabled_tags
     groups, unmatched, detected = _resolve_groups(names, pattern, mapping, embedded=embedded)
     if mapping is None and not pattern_has_setting(pattern):
         groups, _ = detect_tags(groups, disabled=disabled_tags)
+    if embedded:
+        for sample, scans in groups.items():
+            groups[sample] = [
+                replace(scan, setting=setting)
+                if (setting := embedded.get(scan.filename, {}).get("setting")) else scan
+                for scan in scans
+            ]
     return split_settings(groups), unmatched, detected
 
 
@@ -438,8 +456,8 @@ def _write_spectra_tables(target, rows, batch, identities, group_of, orientation
         order = np.argsort(axis)[::-1]  # High to low wavenumber, as OPUS shows it.
         axis, values = np.asarray(axis, float)[order], np.asarray(values, float)[order]
         scan = identities.get(name)  # Unmatched files have no sample identity.
-        setting = (group_setting(group_of[name]) if scan else None) or setting_label(
-            scan_instrument(name), scan.tag if scan else "")
+        setting = (resolved_group_setting(group_of[name], [scan]) or scan_setting(scan)
+                   if scan else scan_instrument(name))
         identity = {"Sample ID": scan.sample if scan else row["Sample"], "File Name": name,
                     "Replicate ID": scan.replicate if scan and scan.replicate > 0 else "",
                     "Setting": setting, "Decision": row["Decision"]}
@@ -613,12 +631,13 @@ def review_selection(batch, tables, decisions, *, freeze=False,
     file_status = dict(zip(tables["File QC"]["File Name"], tables["File QC"]["File Diagnosis"]))
     retained, excluded, pending, not_included = [], [], [], []
     for name in sorted(names):
-        if setting is not None and group_setting(group_of.get(name, "")) != setting:
-            not_included.append(name)
-            continue
+        key = group_of.get(name)
+        if setting is not None:
+            if key is None or resolved_group_setting(key, batch.groups[key]) != setting:
+                not_included.append(name)
+                continue
         decision = decisions.get(name, {})
         choice = decision.get("decision", "Pending review")
-        key = group_of.get(name)
         if choice in {"Exclude", "Rescan required"}:
             excluded.append(name)
         elif choice == "Keep":
@@ -631,7 +650,7 @@ def review_selection(batch, tables, decisions, *, freeze=False,
             pending.append(name)
     counts = {
         key: 0 for key in batch.groups
-        if setting is None or group_setting(key) == setting
+        if setting is None or resolved_group_setting(key, batch.groups[key]) == setting
     }
     for name in retained:
         counts[group_of[name]] += 1

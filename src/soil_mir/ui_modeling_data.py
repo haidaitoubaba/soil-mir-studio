@@ -131,7 +131,7 @@ def render_data():
         try:
             selected = local_paths.choose_local_path(
                 "directory",
-                prompt="Choose OPUS, CSV or PerkinElmer .sp spectra folder",
+                prompt="Choose OPUS, CSV, .dpt or PerkinElmer .sp spectra folder",
             )
         except Exception as exc:
             st.error(str(exc))
@@ -140,8 +140,10 @@ def render_data():
                 reset_remembered("soil_mir_spectra_input", str(selected))
     with spectra_path_col:
         spectra_text = remember_widget(
-            st, "text_input", "Spectra source folder (OPUS / CSV / PerkinElmer .sp)",
+            st, "text_input", "Spectra source folder (OPUS / CSV / .dpt / PerkinElmer .sp)",
             key="soil_mir_spectra_input",
+            help="Use CSV long tables, QC-style wide tables (one row or column per scan), "
+                 "or two-column CSV or .dpt files with or without a header.",
             placeholder="/path/to/data/spectra/Complete",
         ).strip()
 

@@ -1,12 +1,13 @@
-"""Read OPUS, PerkinElmer .sp and native-grid CSV scans through a common interface."""
+"""Read OPUS, PerkinElmer .sp, CSV and .dpt scans through a common interface."""
 from __future__ import annotations
 
 import csv
 from array import array
 from collections import Counter, OrderedDict, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
-from itertools import islice
+from itertools import chain, islice, zip_longest
 from math import isfinite
 from pathlib import Path
 import re
@@ -18,7 +19,7 @@ import numpy as np
 
 from soil_mir.io.cache import OpusCacheStats, load_opus_spectra_cached
 from soil_mir.io.opus import (
-    OPUS_NATIVE, OpusDirectorySummary, read_opus_spectrum, validate_wavenumbers,
+    OPUS_NATIVE, OpusDirectorySummary, read_opus_spectrum, validate_mir_wavenumbers,
 )
 from soil_mir.io.perkinelmer import PE_SP_SUFFIX, read_pe_sp
 
@@ -49,7 +50,10 @@ def _replicate(text: str) -> str:
 
 _SIGNAL = {"a", "abs", "absorbance", "absorbanceau", "absorbanceabs"}
 _ID = {"spectrumid", "scanid"}
-_FIELDS = ("sample_id", "source_replicate", "measurement_position", "laboratory")
+_FIELDS = ("sample_id", "source_replicate", "measurement_position", "laboratory", "setting")
+DELIMITED_SUFFIXES = {".csv", ".dpt"}
+_DELIMITERS = (",", ";", "\t")
+_MIN_AXIS_POINTS = 50
 _SEPARATOR = "::"
 
 
@@ -66,6 +70,8 @@ class _Layout:
     decimal_pairs: bool = False
     sidecar: bool = False
     error: str = ""
+    wide_axis: tuple[int, int] | None = None
+    scans_as_columns: bool = False
 
 
 def _stamp(path: Path) -> tuple[int, int, int, int]:
@@ -90,12 +96,15 @@ def _read_layout(path: Path) -> _Layout:
         for number, line in enumerate(islice(stream, 24), 1):
             if line.lower().startswith("creado como nuevo conjunto de datos,"):
                 spanish_export = True
-            for delimiter in (",", ";", "\t"):
+            for delimiter in _DELIMITERS:
                 cells = next(csv.reader([line], delimiter=delimiter))
                 labels = [_column(cell) for cell in cells]
                 columns = set(labels)
                 if {"filename", "sample"} <= columns or {"spectrumid", "sourcesha256"} <= columns:
                     return _Layout(sidecar=True)
+                if number == 1 and len(cells) >= _MIN_AXIS_POINTS:
+                    if block := _axis_run(cells):
+                        return _Layout(delimiter=delimiter, wide_axis=block)
                 axes = [i for i, cell in enumerate(cells) if _wavenumber_column(cell)]
                 if not axes or not _SIGNAL.intersection(columns):
                     continue
@@ -106,7 +115,7 @@ def _read_layout(path: Path) -> _Layout:
                 ass_indices = [i for i, label in enumerate(labels) if label == "ass"]
                 if len(ass_indices) > 1:
                     return _Layout(error="Multiple ASS columns in the same CSV.")
-                if not ids and len(labels) != 2 + len(ass_indices):
+                if not ids and len(labels) != 2 + len(ass_indices) + ("setting" in columns):
                     return _Layout(error="A multi-column CSV needs a spectrum_id or scan_id.")
                 identities = tuple((name, labels.index(_column(name)))
                                    for name in _FIELDS if _column(name) in columns)
@@ -116,8 +125,51 @@ def _read_layout(path: Path) -> _Layout:
                     identities=identities, ass=ass_indices[0] if ass_indices else None,
                     decimal_pairs=spanish_export and delimiter == "," and labels == ["cm1", "a"],
                 )
+    return _read_vertical_layout(path)
+
+
+def _axis_run(cells: Iterable[str]) -> tuple[int, int] | None:
+    """Find the longest consecutive run of finite, strictly monotonic coordinates."""
+    best = None
+    best_length = _MIN_AXIS_POINTS - 1
+    start, direction, previous = 0, 0, None
+    for index, cell in enumerate(cells):
+        try:
+            value = _numeric(cell)
+        except ValueError:
+            previous, direction, start = None, 0, index + 1
+            continue
+        if previous is not None:
+            step = (value > previous) - (value < previous)
+            if not step or direction not in (0, step):
+                start = index - bool(step)
+            direction = step
+        previous = value
+        length = index + 1 - start
+        if length > best_length:
+            best, best_length = (start, index + 1), length
+    return best
+
+
+def _read_vertical_layout(path: Path) -> _Layout:
+    for delimiter in _DELIMITERS:
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = csv.reader(stream, delimiter=delimiter)
+            first = next(rows, [])
+            if len(first) < 2:
+                continue
+            block = _axis_run(_cell(row, 0) for row in chain((first,), rows))
+            if block is None:
+                continue
+            start, _ = block
+            if (len(first) == 2 and start <= 1
+                    and _column(first[0]) not in {"filename", "spectrumid", "scanid", "sampleid"}):
+                return _Layout(delimiter=delimiter, header_row=start, width=2)
+            if start > 0:
+                return _Layout(delimiter=delimiter, wide_axis=block, scans_as_columns=True)
     return _Layout(error="Expected a wavenumber column in cm^-1 and an absorbance column; "
-                         "use spectrum_id for a multi-scan long table.")
+                         "wide tables and two-column files without a cm^-1 header "
+                         "need at least 50 consecutive wavenumbers.")
 
 
 @dataclass
@@ -144,6 +196,10 @@ def _numeric(value: str) -> float:
     return number
 
 
+def _cell(row: list[str] | tuple[str, ...], index: int) -> str:
+    return row[index] if index < len(row) else ""
+
+
 def _decimal_pair(cells: list[str]) -> list[str]:
     # This vendor's localized two-column export writes 4000,00,0,5963, without quoting.
     # Accept only its exact fixed precision under its own preamble and two-field header.
@@ -166,6 +222,8 @@ def _scan_key(path: Path, scan: str) -> str:
 def _parse_csv(path: Path, layout: _Layout) -> _Document:
     if layout.error or layout.sidecar:
         raise ValueError(f"{path.name}: {layout.error or 'This is an identity/metadata table.'}")
+    if layout.wide_axis is not None:
+        return _parse_wide(path, layout, layout.wide_axis)
     points: dict[str, _Points] = {}
     fields = [name for name, _ in layout.identities]
     rep_offset = fields.index("source_replicate") if "source_replicate" in fields else None
@@ -212,12 +270,79 @@ def _parse_csv(path: Path, layout: _Layout) -> _Document:
                         series.identity = tuple(
                             old if old == new else "" for old, new in zip(series.identity, identity)
                         )
-                        raise ValueError("Inconsistent sample, replicate, position or laboratory.")
+                        message = "Inconsistent sample, replicate, position or laboratory."
+                        if "setting" in fields:
+                            message = ("Inconsistent sample, replicate, position, "
+                                       "laboratory or setting.")
+                        raise ValueError(message)
                 axis, value = _numeric(cells[layout.axis]), _numeric(cells[layout.signal])
                 series.axis.append(axis)
                 series.values.append(value)
             except ValueError as exc:
                 series.error = f"row {layout.header_row + rows.line_num}: {exc}"
+    return _make_document(path, points, layout.identities)
+
+
+def _parse_wide(path: Path, layout: _Layout, block: tuple[int, int]) -> _Document:
+    start, stop = block
+    points: dict[str, _Points] = {}
+    locations: dict[str, list[int]] = defaultdict(list)
+    dimension = "column" if layout.scans_as_columns else "row"
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        records = csv.reader(stream, delimiter=layout.delimiter)
+        scans = iter(zip_longest(*records, fillvalue="")) if layout.scans_as_columns else records
+        labels = next(scans)
+        axis = [_numeric(cell) for cell in labels[start:stop]]
+        metadata = {_column(cell): i for i, cell in enumerate(labels)
+                    if not start <= i < stop}
+        scan_labels = ("filename", "spectrumid", "scanid", "sampleid")
+        scan_index = next((metadata[label] for label in scan_labels if label in metadata), None)
+        if scan_index is None:
+            raise ValueError(
+                "A wide table needs File Name, spectrum_id, scan_id or unique Sample ID."
+            )
+        # Source replicate is the long-table name; QC exports it as Replicate ID.
+        if "replicateid" in metadata:
+            metadata.setdefault("sourcereplicate", metadata["replicateid"])
+        identities = tuple((name, metadata[_column(name)]) for name in _FIELDS
+                           if _column(name) in metadata)
+        for index, cells in enumerate(scans, 2):
+            if not any(cell.strip() for cell in cells):
+                continue
+            scan = _cell(cells, scan_index).strip()
+            if not scan:
+                raise ValueError(f"Missing scan name in {dimension} {index}.")
+            locations[scan].append(index)
+            if scan in points:
+                continue
+            series = points[scan] = _Points()
+            values = [_cell(cells, i).strip() for _, i in identities]
+            series.identity = tuple(values)
+            try:
+                for offset, (name, _) in enumerate(identities):
+                    if name == "source_replicate":
+                        values[offset] = _replicate(values[offset])
+                series.identity = tuple(values)
+                for i, coordinate in enumerate(axis, start):
+                    if value := _cell(cells, i).strip():
+                        try:
+                            series.values.append(_numeric(value))
+                        except ValueError as exc:
+                            raise ValueError(
+                                f"Invalid absorbance at {coordinate:g} cm⁻¹ ({exc})."
+                            ) from exc
+                        series.axis.append(coordinate)
+            except ValueError as exc:
+                series.error = f"{dimension} {index}: {exc}"
+    duplicates = [f"{name!r} ({dimension}s {', '.join(map(str, indices))})"
+                  for name, indices in locations.items() if len(indices) > 1]
+    if duplicates:
+        raise ValueError("Duplicate scan names: " + "; ".join(duplicates) + ".")
+    return _make_document(path, points, identities)
+
+
+def _make_document(path: Path, points: dict[str, _Points],
+                   identities: tuple[tuple[str, int], ...]) -> _Document:
     if not points:
         raise ValueError(f"{path.name}: no spectral data rows.")
     doc = _Document()
@@ -226,12 +351,12 @@ def _parse_csv(path: Path, layout: _Layout) -> _Document:
         if series.scan_count is not None:
             doc.scan_counts[key] = series.scan_count
         doc.identities[key] = {
-            name: value for (name, _), value in zip(layout.identities, series.identity or ())
+            name: value for (name, _), value in zip(identities, series.identity or ())
             if value
         }
         if not series.error:
             try:
-                axis = validate_wavenumbers(np.frombuffer(series.axis, dtype=np.float64))
+                axis = validate_mir_wavenumbers(np.frombuffer(series.axis, dtype=np.float64))
                 values = np.frombuffer(series.values, dtype=np.float64)
                 axis.flags.writeable = values.flags.writeable = False
                 doc.scans[key] = (values, axis)
@@ -274,7 +399,7 @@ def _document(path: Path) -> tuple[_Document, bool]:
 
 
 def source_path(directory: str | Path, key: str) -> Path:
-    """Return the physical source for a filename or a table.csv::scan identifier."""
+    """Return the physical source for a filename or a qualified scan identifier."""
     name = str(key).partition(_SEPARATOR)[0]
     if not name or name in {".", ".."} or "/" in name or "\\" in name:
         raise ValueError(f"Expected a source filename in the selected directory: {key!r}")
@@ -292,11 +417,11 @@ def list_spectrum_names(directory: str | Path) -> list[str]:
             continue
         if path.suffix[1:].isdigit() or path.suffix.lower() == PE_SP_SUFFIX:
             names.append(path.name)
-        elif path.suffix.lower() == ".csv":
+        elif path.suffix.lower() in DELIMITED_SUFFIXES:
             layout = _layout(path, _stamp(path))
             if layout.sidecar:
                 continue
-            if layout.scan is None:
+            if layout.scan is None and layout.wide_axis is None:
                 names.append(path.name)
             else:
                 doc, _ = _document(path)
@@ -319,7 +444,7 @@ def _csv_sources(directory: Path, names) -> dict[Path, list[str]]:
     groups = defaultdict(list)
     for name in names:
         path = source_path(directory, name)
-        if path.suffix.lower() == ".csv":
+        if path.suffix.lower() in DELIMITED_SUFFIXES:
             groups[path].append(name)
     return groups
 
@@ -328,7 +453,7 @@ def csv_identities(directory: str | Path, names) -> dict[str, dict[str, str]]:
     result = {}
     for path, keys in _csv_sources(Path(directory), names).items():
         layout = _layout(path.resolve(), _stamp(path))
-        if not layout.identities:
+        if not layout.identities and layout.wide_axis is None:
             continue
         doc, _ = _document(path)
         for key in keys:
@@ -362,7 +487,7 @@ def read_spectrum(
     """Read one scan without changing the measured coordinates or signal."""
     path = Path(path).expanduser()
     physical = source_path(path.parent, path.name)
-    if physical.suffix.lower() == ".csv":
+    if physical.suffix.lower() in DELIMITED_SUFFIXES:
         doc, _ = _document(physical)
         return _select(doc, path.name)
     if physical.suffix.lower() == PE_SP_SUFFIX:

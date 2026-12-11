@@ -8,17 +8,21 @@ The app follows your system appearance by default, including the Cleanup workben
 
 ## Spectra sources and replicate QC
 
-Choose a local folder containing Bruker OPUS files, CSV spectra, PerkinElmer `.sp` files, or a
-mix. Spectral QC, Modeling, Predict, and new Cleanup sessions use the same spectral reader.
-CSV inputs use measured wavenumbers in cm⁻¹ and absorbance. Ascending and descending axes are
-accepted.
+Choose a local folder containing Bruker OPUS, PerkinElmer `.sp`, `.csv`, `.dpt`, or a mix.
+Spectral QC, Modeling, Predict, and new Cleanup sessions use the same reader. Use MIR
+wavenumbers in cm⁻¹ and absorbance. Ascending and descending axes are accepted.
 
 | Source | Example | Scan identity |
 | --- | --- | --- |
 | Bruker OPUS | `NSDA-1030_1_D4.0` | Filename |
 | PerkinElmer `.sp` | `NSDA-1030_1.sp` | Filename |
-| CSV, one spectrum per file | `wavenumber_cm_1,absorbance` | Filename |
+| Two-column CSV or `.dpt` | Wavenumber and absorbance, with or without a header | Filename |
 | CSV, multiple scans in one long table | `spectrum_id,wavenumber_cm_1,absorbance` | One scan per distinct `spectrum_id` |
+| CSV, wide table | QC export with one row or one column per scan | Unique `File Name`, `spectrum_id`, `scan_id` or `Sample ID` |
+
+Wide tables and two-column files without a cm⁻¹ header need at least 50 consecutive wavenumbers.
+Wide tables can include `Sample ID`, `Replicate ID` and `Setting` for QC grouping. Empty spectral
+cells are skipped for that scan.
 
 PerkinElmer `.sp` files must hold absorbance in cm⁻¹, as exported by Spectrum Two. They do not
 record the number of co-added scans, so Quick Compare's **Sample average** gives each `.sp` scan
@@ -60,7 +64,7 @@ All-pairwise Pearson and regional diagnostics use the diagnostic range and CO₂
 Review file scores and sample decisions, export the report, or freeze a reviewed selection.
 
 Spectral QC compares scans of the same sample measured with different **settings**. A setting is
-the instrument, read from the file format (Bruker OPUS `.0`, PerkinElmer `.sp`, CSV), plus an
+the instrument, read from the file format (Bruker OPUS, PerkinElmer `.sp`, CSV or `.dpt`), plus an
 optional tag in the file name. `NSDA-1030-noCO2_1.sp`, `NSDA-1030_noCO2_1.sp`,
 `NSDA-1030_well_1_D4.0` and `25333noCO2XS01.0` are scans of `NSDA-1030` (or `25333`) with the
 tags `noCO2` and `well`. A tag is recognized only when the name without it is also a sample in the
@@ -99,7 +103,7 @@ Bruker and PerkinElmer scans gives the same values as v0.7.1.
 For a folder with more than one setting, **Calibration** asks which setting to use and freezes
 only that setting's reviewed scans for calibration.
 Review exports
-copy single-scan files and write selected long-table scans to individual CSV files with a source
+copy single-scan files and write selected table scans to individual CSV files with a source
 key and checksums in the export index. The decision folder includes an identity mapping for
 reopening extracted table scans in QC. Original input files stay in place.
 
@@ -164,7 +168,7 @@ settings. You can close a project on **Home** and work with individual paths.
    **Check only** stops after preflight. Cancel safely and resume incomplete runs from **Run History**.
 5. **Results** — review outer validation, model selection, diagnostics, and exports.
 6. **Predict → Model** — select a saved model from the results library or browse to a compatible
-   `.joblib`, then preview and confirm it. In **Input and run**, select external OPUS, CSV or
+   `.joblib`, then preview and confirm it. In **Input and run**, select external OPUS, CSV, `.dpt` or
    PerkinElmer `.sp` spectra and select prediction-only or external validation. External validation
    uses the reference worksheet's exact `File Name` → `Sample` mapping. **Results** shows the metrics
    and offers a four-sheet Excel workbook.

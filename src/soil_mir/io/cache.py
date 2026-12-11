@@ -7,7 +7,9 @@ from pathlib import Path
 import joblib
 import numpy as np
 
-from soil_mir.io.opus import OPUS_NATIVE, read_opus_spectrum, validate_wavenumbers
+from soil_mir.io.opus import (
+    OPUS_NATIVE, read_opus_spectrum, validate_mir_wavenumbers, validate_wavenumbers,
+)
 from soil_mir.io.perkinelmer import PE_SP_SUFFIX, read_pe_sp
 
 
@@ -137,7 +139,7 @@ def load_opus_spectra_cached(
 
         if _valid_entry(entry, signature):
             values = np.asarray(entry["values"], dtype=float)
-            axis = validate_wavenumbers(entry["axis"])
+            axis = validate_mir_wavenumbers(entry["axis"], name)
             hits += 1
         else:
             if is_sp:

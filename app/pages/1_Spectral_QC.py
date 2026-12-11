@@ -49,7 +49,7 @@ from soil_mir.services.metric_guide import (
 )
 from soil_mir.services.qc_manifest import (
     CSV_TABLE, DECISION_ORDER, ORIGINAL_FILES, SCANS_AS_ROWS, WAVENUMBERS_AS_ROWS,
-    apply_review_edits, batch_settings, build_manifest, group_setting,
+    apply_review_edits, batch_settings, build_manifest, resolved_group_setting,
     decision_export_rows, export_decision_spectra, review_history_push, review_history_undo,
     review_matches_criteria, review_matches_inputs, review_selection, save_manifest,
     saved_score_method, validate_manifest,
@@ -874,8 +874,8 @@ def sample_evidence(data, criteria, tables, sample, sample_row, filenames, selec
         if results is not None:
             by_sample, _ = results
             # Inspector groups are per setting; cross-setting rows use the physical sample.
-            setting = group_setting(sample)
             scans = data.groups[sample]
+            setting = resolved_group_setting(sample, scans)
             rows = by_sample.loc[
                 (by_sample["Sample ID"] == (scans[0].sample if scans else sample))
                 & ((setting is None) | by_sample["Setting A"].eq(setting)
@@ -1058,7 +1058,7 @@ def sample_workbench(data, criteria, tables, queue_rows, counts):
         sample_decision_form(criteria, sample, file_rows, filenames, feedback)
     with detail:
         physical = scans[0].sample
-        setting = group_setting(sample) if sample != physical else None
+        setting = resolved_group_setting(sample, scans) if sample != physical else None
         st.subheader(f"{sample} · {len(scans)} {'scan' if len(scans) == 1 else 'scans'}")
         st.caption(f"Physical sample: {physical}")
         st.caption(f"Scope: sample × setting · {setting}" if setting else "Scope: physical sample")
