@@ -163,29 +163,27 @@ def _applescript_string(value: str) -> str:
 
 
 def _choose_macos_path(kind: str, prompt: str) -> Path | None:
-    command = ["osascript"]
+    safe_prompt = _applescript_string(prompt)
     if kind == "spectra":
-        script = f"""
-ObjC.import('AppKit');
-const app = $.NSApplication.sharedApplication;
-const panel = $.NSOpenPanel.openPanel;
-panel.message = {json.dumps(prompt)};
-panel.canChooseFiles = true;
-panel.canChooseDirectories = true;
-panel.allowedFileTypes = $(['csv', 'dpt']);
-app.activateIgnoringOtherApps(true);
-panel.runModal === $.NSModalResponseOK ? ObjC.unwrap(panel.URL.path) : '';
-"""
-        command.extend(["-l", "JavaScript", "-e", script])
+        # An NSOpenPanel run from osascript never appears on screen, so ask first
+        # whether the source is a folder or one table, then use the standard choosers.
+        script = (
+            f'set picked to button returned of (display dialog "{safe_prompt}" '
+            'buttons {"Cancel", "CSV or .dpt file", "Folder"} default button "Folder" '
+            'cancel button "Cancel" with title "Spectra source")\n'
+            'if picked is "Folder" then\n'
+            f'POSIX path of (choose folder with prompt "{safe_prompt}")\n'
+            'else\n'
+            f'POSIX path of (choose file with prompt "{safe_prompt}" of type {{"csv", "dpt"}})\n'
+            'end if'
+        )
+    elif kind == "directory":
+        script = f'POSIX path of (choose folder with prompt "{safe_prompt}")'
+    elif kind == "file":
+        script = f'POSIX path of (choose file with prompt "{safe_prompt}")'
     else:
-        safe_prompt = _applescript_string(prompt)
-        if kind == "directory":
-            chooser = f'choose folder with prompt "{safe_prompt}"'
-        elif kind == "file":
-            chooser = f'choose file with prompt "{safe_prompt}"'
-        else:
-            raise ValueError("kind must be 'directory', 'file', or 'spectra'.")
-        command.extend(["-e", f"POSIX path of ({chooser})"])
+        raise ValueError("kind must be 'directory', 'file', or 'spectra'.")
+    command = ["osascript", "-e", script]
 
     completed = subprocess.run(
         command,

@@ -156,12 +156,10 @@ def test_macos_native_picker_returns_selected_path(
 @pytest.mark.parametrize("selected", ["/tmp/soil spectra", "/tmp/soil spectra/export.dpt", ""])
 def test_macos_spectra_picker_accepts_folders_and_tables(monkeypatch, selected):
     def fake_run(args, capture_output, text, check):
-        assert args[:4] == ["osascript", "-l", "JavaScript", "-e"]
-        script = args[4]
-        assert "NSOpenPanel" in script
-        assert "canChooseFiles = true" in script
-        assert "canChooseDirectories = true" in script
-        assert "['csv', 'dpt']" in script
+        assert args[:2] == ["osascript", "-e"]
+        script = args[2]
+        assert "display dialog" in script and "choose folder" in script
+        assert 'choose file with prompt "Choose spectra" of type {"csv", "dpt"}' in script
         assert capture_output and text and not check
         return SimpleNamespace(returncode=0, stdout=selected + "\n", stderr="")
 
