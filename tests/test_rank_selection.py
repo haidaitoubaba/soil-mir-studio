@@ -162,3 +162,27 @@ def test_calibration_and_cv_use_the_same_response_scale(transform):
         assert row["RMSEE"] == pytest.approx(np.sqrt(sse / (len(y) - rank - 1)), rel=1e-12, abs=0)
         assert row["Calibration R² (%)"] == pytest.approx(100 * (1 - sse / sst), rel=1e-12, abs=0)
     _assert_rpd_and_differences(table, reference)
+
+
+def test_manual_rank_refit_is_labelled_and_saves_its_rank_table(rank_run):
+    from soil_mir.rank_selection import MANUAL_RANK_NOTE
+    from soil_mir.services.model_catalog import list_model_catalog
+    from soil_mir.services.refit import refit_saved_run_rank
+
+    _, result = rank_run
+    run_dir = Path(result["artifacts"]["directory"]).parents[1]
+    recommended = int(result["final_model"]["recommended_rank"])
+    manual = 2 if recommended == 1 else 1
+    refit = refit_saved_run_rank(run_dir, property_name="STC", method="kfold", saved_rank=manual)
+    assert refit["final_model"]["rank_chosen_manually"] is True
+    sheet = pd.read_excel(refit["artifacts"]["workbook"], sheet_name="Rank Selection")
+    assert sheet["Recommended"].tolist() == (sheet["Rank"] == recommended).tolist()
+    entry = next(item for item in list_model_catalog(run_dir.parent)
+                 if item["record"].get("refit_saved_rank") == manual)
+    assert entry["record"]["rank_chosen_manually"] is True
+    assert entry["variant"].endswith("· rank chosen manually")
+    assert MANUAL_RANK_NOTE == "Rank chosen manually; outer validation reflects the automatic choice."
+
+    same = refit_saved_run_rank(run_dir, property_name="STC", method="kfold",
+                                saved_rank=recommended)
+    assert same["final_model"]["rank_chosen_manually"] is False

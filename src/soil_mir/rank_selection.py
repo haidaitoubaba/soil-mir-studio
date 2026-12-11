@@ -20,6 +20,8 @@ from soil_mir.quant2_recipes import RECIPE_VERSION
 from soil_mir.transforms import back_transform
 
 
+MANUAL_RANK_NOTE = "Rank chosen manually; outer validation reflects the automatic choice."
+
 RANK_SELECTION_COLUMNS = (
     "Rank",
     "Calibration R² (%)",

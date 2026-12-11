@@ -22,6 +22,7 @@ from soil_mir.reporting import (
     safe_name,
     write_json,
 )
+from soil_mir.rank_selection import rank_selection_table
 from soil_mir.services.calibration import load_calibration_dataset, refit_final_model_only
 from soil_mir.services.history import load_run_config
 from soil_mir.services.qc_manifest import digest_file
@@ -111,6 +112,7 @@ def refit_saved_run_rank(
     )
     model = refit["final_model"]
     model.update(
+        rank_chosen_manually=model["selected_rank"] != model.get("recommended_rank"),
         source_run_id=run_dir.name,
         prior_model_selection=previous_selection,
         prior_calibration_scans=list(original_names),
@@ -143,7 +145,9 @@ def refit_saved_run_rank(
         preprocessing=model["selected_preprocessing"],
         region=model["selected_region"],
         rank=model["selected_rank"],
+        rank_chosen_manually=model["rank_chosen_manually"],
     )
+    rank_table = rank_selection_table(model, refit["final_search"], refit["final_settings"])
     with TemporaryDirectory(dir=parent) as directory:
         stage = Path(directory) / refit_id
         stage.mkdir()
@@ -157,6 +161,7 @@ def refit_saved_run_rank(
             refit["final_search"].to_excel(
                 writer, sheet_name="Final Calibration Search", index=False
             )
+            rank_table.to_excel(writer, sheet_name="Rank Selection", index=False)
         stage.rename(target)
     artifacts = {k: str(target / v) for k, v in names.items()}
     artifacts["directory"] = str(target)
@@ -167,6 +172,7 @@ def refit_saved_run_rank(
         final_model=metadata,
         algorithm_version=ALGORITHM_VERSION,
         refit_saved_rank=model["selected_rank"],
+        rank_chosen_manually=model["rank_chosen_manually"],
         model_sha256=model_sha256,
         created_at=timestamp.isoformat(),
         artifacts=artifacts,

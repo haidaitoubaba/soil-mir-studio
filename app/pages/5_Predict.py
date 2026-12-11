@@ -15,6 +15,7 @@ from soil_mir.io.opus import OPUS_LEGACY, OPUS_NATIVE
 from soil_mir.io.scan_sources import reference_keys
 from soil_mir.io.spectra import list_spectrum_names, source_path
 from soil_mir.methods import validation_method_label
+from soil_mir.rank_selection import MANUAL_RANK_NOTE
 from soil_mir.services.model_catalog import NOT_RECORDED, list_model_catalog, model_file_identity
 from soil_mir.services.projects import protect_spectra
 from soil_mir.ui_models import render_model_preview, render_model_preview_details
@@ -255,6 +256,8 @@ if section == "Model":
             if candidate.get("alias_error"):
                 st.warning(f"Run name unavailable: {candidate['alias_error']}")
             st.caption(f"Selected artifact: {candidate['path']}")
+            if candidate["record"].get("rank_chosen_manually"):
+                st.caption(MANUAL_RANK_NOTE)
             already_applied = bool(active_model_available() and state.get(
                 "rc6_predict_model_identity", (None, None))[1] == candidate["id"])
             preview = render_model_preview(
