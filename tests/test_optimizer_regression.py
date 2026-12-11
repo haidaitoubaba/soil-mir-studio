@@ -214,7 +214,7 @@ def test_optimizer_searches_explicit_new_preprocessing_candidates():
         if not row["Selectable"] and row["Method"] in cfg["preprocessing_methods"]
     }
     if unavailable:
-        with pytest.raises(ValueError, match="Unsupported General A preprocessing") as error:
+        with pytest.raises(ValueError, match="Unsupported preprocessing") as error:
             fit_calibration_model(X, y, keys, axis, cfg, labels)
         assert all(name in str(error.value) for name in unavailable)
     else:
