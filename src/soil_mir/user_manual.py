@@ -12,8 +12,9 @@ from __future__ import annotations
 import base64
 import html
 import re
-import tempfile
+import threading
 import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -262,20 +263,47 @@ def manual_file():
     return BUILT
 
 
-def open_manual(page="home"):
-    """Open the manual in the default browser at the chapter for a sidebar page.
+class _ManualHandler(BaseHTTPRequestHandler):
+    """Serve the manual, and nothing else, to this computer's browser."""
 
-    Browsers drop the #chapter part of file links passed on the command line, so this opens a
-    small local page that forwards to the chapter.
+    def do_GET(self):
+        if self.path.split("?")[0] != "/" + FILE_NAME:
+            self.send_error(404)
+            return
+        body = manual_file().read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+_server = None
+_server_lock = threading.Lock()
+
+
+def manual_url():
+    """Address of the manual on a small server only this computer can reach.
+
+    Browsers refuse to load a file from disk when another page asks for it (Safari also when a
+    local file forwards to it), so Help serves the manual over http like the app itself.
     """
-    target = manual_file().resolve().as_uri() + "#" + PAGE_CHAPTERS.get(page, "top")
-    forward = Path(tempfile.gettempdir()) / "soil_mir_help.html"
-    forward.write_text(
-        '<!DOCTYPE html><meta charset="utf-8">'
-        f'<meta http-equiv="refresh" content="0;url={html.escape(target)}">'
-        f'<a href="{html.escape(target)}">Open the Soil MIR Studio User Manual</a>',
-        encoding="utf-8",
-    )
-    if not webbrowser.open(forward.as_uri()):
-        raise RuntimeError(f"Could not open a web browser. Open this file instead: {target}")
+    global _server
+    with _server_lock:
+        if _server is None:
+            _server = ThreadingHTTPServer(("127.0.0.1", 0), _ManualHandler)
+            threading.Thread(target=_server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{_server.server_port}/{FILE_NAME}"
+
+
+def open_manual(page="home"):
+    """Open the manual in a browser tab at the chapter for a sidebar page."""
+    manual_file()  # Build or find it first, so a problem is reported here.
+    target = manual_url() + "#" + PAGE_CHAPTERS.get(page, "top")
+    if not webbrowser.open_new_tab(target):
+        raise RuntimeError(f"Could not open a web browser. Open {target} in your browser.")
     return target
