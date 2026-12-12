@@ -36,7 +36,7 @@ Run these checks from the Windows ZIP artifact, not from a development checkout.
 - [ ] Send a saved model from Run History to Predict.
 - [ ] Run prediction-only with a normal numeric-extension OPUS directory.
 - [ ] Run prediction-only with readable OPUS files that use non-numeric names/extensions.
-- [ ] Run external validation once and verify the four-sheet workbook.
+- [ ] Run external validation once and verify the six-sheet workbook.
 - [ ] Quit and relaunch; confirm saved runs remain discoverable.
 
 ## Current CI limitation
