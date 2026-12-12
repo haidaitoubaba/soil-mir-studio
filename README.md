@@ -3,6 +3,9 @@
 A local-first Streamlit app for soil MIR data import, spectral QC, PLSR calibration and validation,
 model export, and prediction.
 
+**New to the app?** Read the [User Manual](docs/user-manual/README.md). It covers installation, a
+worked example with synthetic data, every page of the app, and what to do when something goes wrong.
+
 Choose **System**, **Light**, or **Dark** under **⋮ → Settings → Theme**.
 The app follows your system appearance by default, including the Cleanup workbench.
 
@@ -178,7 +181,7 @@ settings. You can close a project on **Home** and work with individual paths.
    `.joblib`, then preview and confirm it. In **Input and run**, select external OPUS, CSV, `.dpt` or
    PerkinElmer `.sp` spectra and select prediction-only or external validation. External validation
    uses the reference worksheet's exact `File Name` → `Sample` mapping. **Results** shows the metrics
-   and offers a four-sheet Excel workbook.
+   and offers a six-sheet Excel workbook.
 
 In every table in the app, the header row and the leading columns that name the row (such as
 Sample ID, File Name, Setting or Preprocessing, at most three) stay in view while you scroll.
@@ -273,11 +276,13 @@ Outer validation splits can run in parallel using the legacy-compatible default 
 workers while numerical libraries inside each worker are limited to one thread. This avoids nested
 BLAS/OpenMP oversubscription while preserving deterministic split seeds and result ordering.
 
-Each run creates a timestamped local directory containing a run manifest and, for each
-property/method combination:
+Each run creates a timestamped local directory containing `Run_Manifest.json`, `Run_Config.json`,
+`Validation_Comparison.xlsx` and, for each property/method combination (for example `SOC/kfold/`):
 
-- `Results.xlsx`
-- `Final_Model.joblib`
+- `PLSR_<method>_<property>_Results.xlsx`
+- `PLSR_<method>_<property>_Plots.pdf`
+- `PLSR_<method>_<property>_Final_Model.joblib`
+- `Model_Metadata.json`
 - `Resolved_Config.json`
 - `Split_Info.json`
 

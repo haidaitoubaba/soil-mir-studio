@@ -1,0 +1,123 @@
+# 3. Prepare Your Spectra and Reference Workbook
+
+Spectral QC, Cleanup, Modeling and Predict all read spectra the same way, so a source that works on
+one page works on the others.
+
+## 3.1 Supported Spectra
+
+A spectra source is either a **folder** or a **single CSV or `.dpt` file**.
+
+| Format | Typical file name | What one file holds |
+| --- | --- | --- |
+| Bruker OPUS | `NSDA-1030_1_D4.0` (extension `.0`, `.1`, `.2`, …) | One scan |
+| PerkinElmer | `NSDA-1030_1.sp` | One scan |
+| Two-column CSV or OPUS `.dpt` | `SOIL-001_1.csv` | One scan: wavenumber and absorbance |
+| CSV long table | `scans.csv` | Many scans, one row per scan and wavenumber |
+| CSV wide table | a Spectral QC export | Many scans, one row or one column per scan |
+
+Rules for every format:
+
+- Spectra must be **mid-infrared absorbance** with the x-axis in **wavenumbers (cm⁻¹)**. Axes may run
+  from high to low or from low to high. Files whose x-axis is clearly something else (near-infrared,
+  or wavelengths in nm) are stopped with a message.
+- Only files directly inside the folder are read; subfolders are ignored, and so are hidden files.
+- Keep one kind of spectra per folder where you can. A folder can mix formats, but then each format
+  becomes a separate [setting](#33-samples-replicates-wells-and-settings).
+- PerkinElmer `.sp` files must hold absorbance in cm⁻¹, as exported by Spectrum Two.
+
+## 3.2 Spectra Table Layouts
+
+**Two-column file (CSV or `.dpt`).** One scan per file. A header row is optional:
+
+```
+wavenumber_cm_1,absorbance
+4000.0,0.4213
+3996.0,0.4220
+...
+```
+
+Without a header that names cm⁻¹, the file needs at least 50 consecutive wavenumbers so the app can
+recognise the axis.
+
+**Long table.** Many scans in one CSV, one row per scan and wavenumber:
+
+```
+spectrum_id,wavenumber_cm_1,absorbance
+SOIL-001_1,4000.0,0.4213
+SOIL-001_1,3996.0,0.4220
+...
+SOIL-001_2,4000.0,0.4198
+```
+
+Each distinct `spectrum_id` is one scan. Optional columns `sample_id`, `source_replicate`,
+`measurement_position` and `laboratory` are used for QC grouping. If the table holds more than one
+laboratory, Spectral QC asks which one to check.
+
+**Wide table.** One row (or one column) per scan, with the wavenumbers as the other dimension. This
+is the layout Spectral QC writes when you export spectra as a **CSV table**, so an exported table can
+be read back anywhere in the app. Each scan needs a unique `File Name`, `spectrum_id`, `scan_id` or
+`Sample ID`. Optional `Sample ID`, `Replicate ID` and `Setting` columns keep the original grouping.
+Empty cells are skipped for that scan. A wide table needs at least 50 consecutive wavenumbers.
+
+## 3.3 Samples, Replicates, Wells and Settings
+
+Spectral QC needs to know which scans belong to the same soil. It reads this from the file name:
+
+- **Sample**: the soil, for example `SOIL-001` or `NSDA-1030`.
+- **Replicate**: the repeat number, for example `_1`, `_2`. Use numbers.
+- **Well** (optional): a position on a sample plate.
+- **Setting**: how the scan was measured. The instrument (Bruker OPUS, PerkinElmer `.sp`, CSV or
+  `.dpt`) is always part of the setting. A tag in the file name, such as `noCO2` or `well`, adds to it.
+
+For example, `NSDA-1030_1.sp` and `NSDA-1030_2.sp` are two replicates of sample NSDA-1030, and
+`NSDA-1030-noCO2_1.sp` is a scan of the same sample with the setting tag `noCO2`. A tag is recognised
+only when the name without it is also a sample in the same folder, so a name like `NSDA-1030` is
+never split by accident.
+
+Replicates are compared only within the same setting. Scans of one sample measured with different
+settings are compared separately in **Spectral QC → Compare → Cross-setting**.
+
+The automatic rule recognises common naming styles such as `471-H1-1.0`, `25333XS01.0` and
+`SOIL-001_1.csv`. If your names follow a different pattern, or you need a fixed list, see
+[Spectral QC Setup](04-spectral-qc.md#41-setup-choose-and-group-the-scans).
+
+## 3.4 The Reference Workbook
+
+The reference workbook is an Excel file (`.xlsx`) with the measured laboratory values. Put **one
+worksheet per property**, named after the property (for example `SOC`, `Clay`, `pH`). Each property
+sheet needs these columns, spelled exactly like this:
+
+| Column | Required | Meaning |
+| --- | --- | --- |
+| `Sample` | Yes | The soil sample ID. Several scans of one soil share the same Sample. |
+| `File Name` | Yes | The exact spectrum file name, including the extension (for example `SOIL-001_1.csv`). |
+| `Reference Value` | Yes | The measured value. Leave empty when there is no value. Must be a number. |
+| `Group` | No | A site, field, treatment or batch. Needed for Leave-One-Group-Out validation; can also balance K-fold and Monte Carlo splits. |
+
+Write one row per scan, so a soil scanned twice appears in two rows with the same `Sample` and
+`Reference Value`:
+
+| Sample | File Name | Group | Reference Value |
+| --- | --- | --- | --- |
+| SOIL-001 | SOIL-001_1.csv | North | 23.4 |
+| SOIL-001 | SOIL-001_2.csv | North | 23.4 |
+| SOIL-002 | SOIL-002_1.csv | South | 11.0 |
+
+For a table source, `File Name` can be the scan ID shown in the preview. If the same ID appears in
+two tables, use the full key the app shows, such as `scans.csv::25333XS01.0`.
+
+**Optional Property Metadata sheet.** Add a sheet named `Property Metadata` to record units and a
+transformation for each property:
+
+| Property | Units | Transform | Exclude CO2 |
+| --- | --- | --- | --- |
+| SOC | g/kg | none | Yes |
+| Clay | g/kg | none | Yes |
+
+- **Transform** is applied to the reference values before modelling and reversed for the results.
+  Allowed values: `none`, `sqrt`, `log`, `log10`, `cbrt`, `boxcox`, `yeojohnson`.
+- **Exclude CO2** (`Yes` or `No`) removes the atmospheric CO₂ band (2300–2400 cm⁻¹) for that
+  property. Leave it empty to use the setting chosen in Modeling.
+
+Sheets named `Property Metadata`, `Lookup table` and `Transformation` are never read as properties.
+The example `calibration_reference.xlsx` follows this layout.

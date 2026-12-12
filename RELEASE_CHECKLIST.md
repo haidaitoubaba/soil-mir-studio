@@ -34,7 +34,7 @@ Run these checks from the generated tar.gz artifact, not from the development ch
 - [ ] Confirm Run History can reopen a saved run and send a final model to Predict.
 - [ ] Confirm Run History deletion requires a second confirmation, removes a finished run, and does not offer deletion for a running run.
 - [ ] Run prediction-only mode once.
-- [ ] Run external-validation mode once and verify the four-sheet workbook.
+- [ ] Run external-validation mode once and verify the six-sheet workbook.
 - [ ] Quit and relaunch; confirm saved runs remain discoverable.
 
 ## Release decision
