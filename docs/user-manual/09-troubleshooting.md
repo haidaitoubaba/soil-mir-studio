@@ -69,6 +69,8 @@ report the problem.
   This changes *1st Deriv + SLS* values in Spectral QC cross-setting statistics and in Cleanup.
   Calibration runs already used least squares and are unchanged. Models saved before v0.8.0 keep their
   old rule when they predict, so their predictions do not change.
+- **Help shows "Safari Can't Open the Page".** This happens in v0.8.1. Update to v0.8.2 or later, or
+  double-click `User_Manual.html` in the app folder to read the manual.
 - **Metrics show N/A.** With fewer than two soils, no metric can be calculated. RPD is N/A when the
   measured values do not vary, and CCC when measured and predicted values are the same constant.
   Older runs may also lack metrics that were added later; rerun validation to get them.
