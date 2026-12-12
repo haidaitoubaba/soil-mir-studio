@@ -1,7 +1,8 @@
 # 3. Prepare Your Spectra and Reference Workbook
 
-Spectral QC, Cleanup, Modeling and Predict all read spectra the same way, so a source that works on
-one page works on the others.
+Spectral QC, Cleanup, Modeling and Predict all accept the same file formats. A file that QC can read
+can still be unsuitable for a model: Modeling and Predict also need evenly spaced points that cover
+the model's wavenumber range, and a matching reference workbook.
 
 ## 3.1 Supported Spectra
 
@@ -18,11 +19,13 @@ A spectra source is either a **folder** or a **single CSV or `.dpt` file**.
 Rules for every format:
 
 - Spectra must be **mid-infrared absorbance** with the x-axis in **wavenumbers (cm⁻¹)**. Axes may run
-  from high to low or from low to high. Files whose x-axis is clearly something else (near-infrared,
-  or wavelengths in nm) are stopped with a message.
+  from high to low or from low to high. The app checks only that the numbers look plausible (the
+  lowest below 100 is refused, and the highest must lie between 2500 and 8000), so confirm the units
+  in your instrument export. A spectrum cropped to, say, 600–1800 cm⁻¹ is refused by this check.
 - Only files directly inside the folder are read; subfolders are ignored, and so are hidden files.
-- Keep one kind of spectra per folder where you can. A folder can mix formats, but then each format
-  becomes a separate [setting](#33-samples-replicates-wells-and-settings).
+- Keep one kind of spectra per folder where you can. A folder can mix formats; check in Spectral QC's
+  **Grouping preview** how they were assigned to
+  [settings](#33-samples-replicates-wells-and-settings).
 - PerkinElmer `.sp` files must hold absorbance in cm⁻¹, as exported by Spectrum Two.
 
 ## 3.2 Spectra Table Layouts
@@ -66,8 +69,10 @@ Spectral QC needs to know which scans belong to the same soil. It reads this fro
 - **Sample**: the soil, for example `SOIL-001` or `NSDA-1030`.
 - **Replicate**: the repeat number, for example `_1`, `_2`. Use numbers.
 - **Well** (optional): a position on a sample plate.
-- **Setting**: how the scan was measured. The instrument (Bruker OPUS, PerkinElmer `.sp`, CSV or
-  `.dpt`) is always part of the setting. A tag in the file name, such as `noCO2` or `well`, adds to it.
+- **Setting**: how the scan was measured. A `Setting` column in a spectra table is used when present.
+  Otherwise the setting comes from the file type (Bruker OPUS, PerkinElmer `.sp`, or CSV and `.dpt`
+  together) and from tags in the file name, such as `noCO2` or `well`. A folder that mixes untagged
+  OPUS and CSV files is not always split into settings.
 
 For example, `NSDA-1030_1.sp` and `NSDA-1030_2.sp` are two replicates of sample NSDA-1030, and
 `NSDA-1030-noCO2_1.sp` is a scan of the same sample with the setting tag `noCO2`. A tag is recognised
@@ -91,8 +96,8 @@ sheet needs these columns, spelled exactly like this:
 | --- | --- | --- |
 | `Sample` | Yes | The soil sample ID. Several scans of one soil share the same Sample. |
 | `File Name` | Yes | The exact spectrum file name, including the extension (for example `SOIL-001_1.csv`). |
-| `Reference Value` | Yes | The measured value. Leave empty when there is no value. Must be a number. |
-| `Group` | No | A site, field, treatment or batch. Needed for Leave-One-Group-Out validation; can also balance K-fold and Monte Carlo splits. |
+| `Reference Value` | Yes | The measured value. Must be a number. Modeling skips rows left empty. |
+| `Group` | For LOGO and Cleanup | A site, field, treatment or batch. Needed for Leave-One-Group-Out validation and for Cleanup; can also help balance K-fold and Monte Carlo splits. |
 
 Write one row per scan, so a soil scanned twice appears in two rows with the same `Sample` and
 `Reference Value`:
@@ -106,18 +111,22 @@ Write one row per scan, so a soil scanned twice appears in two rows with the sam
 For a table source, `File Name` can be the scan ID shown in the preview. If the same ID appears in
 two tables, use the full key the app shows, such as `scans.csv::25333XS01.0`.
 
-**Optional Property Metadata sheet.** Add a sheet named `Property Metadata` to record units and a
-transformation for each property:
+**Property Metadata sheet.** Add a sheet named `Property Metadata` to record units and a
+transformation for each property. Modeling can do without it; [Cleanup](05-cleanup.md) requires it,
+with complete rows (every scan with a value and a Group) in each property sheet:
 
 | Property | Units | Transform | Exclude CO2 |
 | --- | --- | --- | --- |
 | SOC | g/kg | none | Yes |
 | Clay | g/kg | none | Yes |
 
-- **Transform** is applied to the reference values before modelling and reversed for the results.
-  Allowed values: `none`, `sqrt`, `log`, `log10`, `cbrt`, `boxcox`, `yeojohnson`.
+- **Transform** is applied to the reference values before modelling and reversed for the results, so
+  enter the values on their original scale. Allowed values: `none`, `sqrt`, `log`, `log10`, `cbrt`,
+  `boxcox`, `yeojohnson`. `log` means ln(1 + value) and `log10` means log₁₀(1 + value); these and
+  `sqrt` need values of zero or more. `boxcox` needs values above zero. For `boxcox` and
+  `yeojohnson` the parameter is estimated from the training values in each split.
 - **Exclude CO2** (`Yes` or `No`) removes the atmospheric CO₂ band (2300–2400 cm⁻¹) for that
-  property. Leave it empty to use the setting chosen in Modeling.
+  property. Leave it empty to use the setting chosen in Modeling (in Cleanup, empty means No).
 
 Sheets named `Property Metadata`, `Lookup table` and `Transformation` are never read as properties.
 The example `calibration_reference.xlsx` follows this layout.

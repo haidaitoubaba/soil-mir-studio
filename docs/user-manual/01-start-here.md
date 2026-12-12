@@ -8,7 +8,7 @@ Soil MIR Studio has six pages, listed in the sidebar on the left of the window:
 | --- | --- |
 | **Home** | Open a project and jump to a task. |
 | **Spectral QC** | Check that the repeat scans of each soil sample agree, and decide which scans to keep. |
-| **Cleanup** | Find unusual spectra and reference values before modelling, property by property. |
+| **Cleanup** | Find spectra and reference values that do not fit the rest, property by property, and record why you exclude any. |
 | **Modeling** | Build PLSR models, validate them and save a final model. |
 | **Predict** | Apply a saved model to new spectra, with or without measured values to compare. |
 | **Run History** | Find, reopen, resume or delete earlier model runs. |
@@ -16,11 +16,15 @@ Soil MIR Studio has six pages, listed in the sidebar on the left of the window:
 A typical project goes from Spectral QC to Cleanup to Modeling to Predict, but each page also works on
 its own. You can, for example, train a model without running Spectral QC first.
 
-Each page is split into steps, shown as large buttons across the top. A **Next** button at the bottom
-of each step takes you to the following one. Moving between steps never starts a calculation by
-itself.
+Use the sidebar to switch pages; **Home** has shortcuts to the main tasks. Spectral QC, Modeling,
+Predict and Run History are split into steps, shown as large buttons across the top, and many steps
+have a **Next** button. Cleanup has its own stages, which open in order. Moving between steps never
+starts a calculation by itself.
 
-This manual is for v0.8.0. If you downloaded a different version, use the manual that came with it.
+This manual is for v0.8.0. For another version, use the manual for that version: it is in the
+`docs/user-manual` folder of the
+[project's GitHub page](https://github.com/haidaitoubaba/soil-mir-studio), under that version's tag.
+The v0.8.0 download does not include this manual or its example data.
 
 ## 1.2 Install and Launch on Windows
 
@@ -95,8 +99,9 @@ your default browser.
   over an icon to see the page name.
 
 **Installing a new version.** Extract the new version to a new folder and start it from there. The
-first start installs packages again. Your projects, QC folders and model results are not inside the app
-folder, so the new version finds them. You can delete the old app folder afterwards.
+first start installs packages again. Projects are kept in your Documents folder, so the new version
+finds them. Before you delete the old app folder, check that none of your data, QC folders or results
+were saved inside it, and move them out if they were.
 
 ## 1.5 Follow the Worked Example
 
@@ -128,6 +133,11 @@ inside `example-data`), then click **Check data**. In **Properties**, use **Sele
 **Train**. In **Validation**, choose **K-fold Cross-Validation**. In **Train**, click
 **Check and train**. *Checkpoint:* after a minute or two, **Results** shows R², RMSE and the other
 validation metrics for SOC and Clay. See [Modeling](06-modeling.md).
+
+This model uses every scan with a reference value, including SOIL-007 and SOIL-024: running QC alone
+excludes nothing. To train on the QC-screened scans instead, save decisions in **Spectral QC →
+Samples**, freeze them in **Calibration**, and select the frozen selection in **Modeling → Data**
+([4.8](04-spectral-qc.md#48-calibration-freeze-a-reviewed-selection)).
 
 **Task 3: predict new soils.**
 Open **Predict**. In **Model**, enter the same results folder, choose the SOC model, click

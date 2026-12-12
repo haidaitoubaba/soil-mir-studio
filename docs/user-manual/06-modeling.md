@@ -12,17 +12,24 @@ Two numbers answer two different questions:
 - The **final model** is built afterwards on all eligible soils, with its settings chosen again on
   that full set. It is the model you use in Predict. Its own fit is not a validation score.
 
+If you removed soils in [Cleanup](05-cleanup.md) using their reference values, the validation metrics
+describe the soils you kept. To estimate performance on new soils, also test the model on independent
+soils that were not part of Cleanup or model building (see [Predict](07-predict.md)).
+
 ## 6.1 Data
 
 ![The Data step with the example paths filled in](images/modeling-data.png)
 
 1. Enter or browse to the **Spectra folder or CSV/.dpt file**, the **Reference workbook** and the
-   **Results directory** (where runs are saved). With a project open, these are filled in for you.
+   **Results directory** (where runs are saved). With a project open, the results directory is filled
+   in for you; enter the spectra and workbook if their fields are empty.
 2. Optional inputs:
    - **Optional frozen QC manifest (JSON path)**: train only on the scans you kept in
      [Spectral QC](04-spectral-qc.md#48-calibration-freeze-a-reviewed-selection). **Use current frozen
-     selection** picks the one you just froze. Leave it blank to use all scans.
-   - **Choose a Cleanup export**: use a cleaned workbook from [Cleanup](05-cleanup.md).
+     selection** picks the one you just froze. Leave it blank to train on every scan that has a
+     reference value, including scans that failed QC: running QC alone excludes nothing.
+   - **Choose a Cleanup export** opens [Cleanup](05-cleanup.md), where **Use in PLSR** sends a cleaned
+     workbook back here.
    - **Use last-used paths** restores the three paths you checked last time on this computer.
 3. Click **Check data**. The app reads the workbook, finds the spectra and moves to **Properties**.
 
@@ -52,16 +59,18 @@ Choose one or more **Validation methods**. None is selected at first, so you alw
 | **K-fold Cross-Validation** | Splits the soils into folds and tests on each fold once. | A good default for most datasets. |
 | **Monte Carlo Repeated Holdout** | Sets aside a new random set of soils for each repeat. | You want a spread of results across many splits. |
 | **Leave-One-Sample-Out (LOSO)** | Holds out one soil at a time. | Small datasets. |
-| **Leave-One-Group-Out (LOGO)** | Holds out one group (site, field, treatment) at a time. Requires a complete `Group` column. | You need to know how the model does at a new site. |
-| **Kennard–Stone Holdout** | Uses spectral differences to choose a fixed holdout set. | You want a holdout set that spans the spectral range. |
+| **Leave-One-Group-Out (LOGO)** | Holds out one group at a time. Needs a `Group` value for every soil and at least three groups. | You need to know how the model does at a new site: use the site as Group. (With treatments as Group, it tests new treatments.) |
+| **Kennard–Stone Holdout** | Picks a calibration set spread across the spectral differences between soils; the remaining soils form one holdout. | You want a fixed calibration set that covers the spectral diversity. The holdout does not test soils more extreme than the calibration set. |
 
 Replicate scans of one soil always stay together, so a soil is never in training and test at the same
 time.
 
 **Validation settings** depend on the methods chosen: **Internal CV folds** (used inside each
 training set to choose the rank), **Random seed**, **Outer K-fold folds**, **Monte Carlo repeats** and
-**Holdout fraction**. Under **More options**, **Use Group for stratification when available** balances
-K-fold and Monte Carlo splits across groups; Kennard–Stone has its own sampling options.
+**Holdout fraction**. Under **More options**, **Use Group for stratification when available** tries to
+balance groups across K-fold and Monte Carlo splits. When the groups are too small for that, the app
+splits by soil instead; Results shows whether Group stratification was used. Kennard–Stone has its own
+sampling options.
 
 ## 6.4 Train: Settings
 
@@ -69,15 +78,16 @@ The line at the top of **Train** summarises the settings, for example
 *1st Derivative, 1st Deriv + SLS, 1st Deriv + SNV, 1st Deriv + MSC · 600–4000 cm⁻¹ · ranks 1–15*.
 Open **Change settings** to adjust them:
 
-- **Training spectral range (cm⁻¹)**: only measured points inside these bounds are used (default
-  600–4000).
+- **Training spectral range (cm⁻¹)**: the range the region search works in (default 600–4000). The
+  selected regions are recorded with the model.
 - **Exclude CO₂ region (2300–2400 cm⁻¹)**: the setting in a property's
   [metadata](03-prepare-your-data.md#34-the-reference-workbook) takes priority.
 - **Preprocessing methods to compare**: the four first-derivative methods are selected by default.
   Other methods (such as MSC or 2nd Derivative) can be added; methods marked *App extension* go
   beyond the OPUS QUANT2 procedure. **Preprocessing support in this version** lists them.
 - **Savitzky–Golay window** (default 17 points) and **Additional smoothing windows to compare**
-  (5, 9, 13, 17, 21 or 25 points). Each extra window runs a complete optimization, so it adds time.
+  (5, 9, 13, 17, 21 or 25 points). Extra windows add run time for the smoothing and derivative
+  methods. Results records the requested and the window actually used.
 - **Maximum PLS rank** (default 15, up to 50).
 - **Performance settings**: **Outer parallel workers** (default 4) runs validation splits at the same
   time. Keep **Inner numerical threads per worker** at 1.
@@ -107,9 +117,11 @@ A profile saves your Validation and Train settings under a name, so you can reus
 - **Check only** runs the preflight checks and stops: are there enough soils and groups for each
   method, do the spectra cover the range, are any samples excluded? **Check details** lists the
   result for each property and method.
-- **Check and train** runs the same checks and starts training only if they pass cleanly. If a check
-  fails, or samples would be excluded, or there is a warning, it stops and asks you. Read the
-  details, then choose **Continue training** or **Go back**.
+- **Check and train** runs the same checks and starts training when they pass cleanly.
+  - If a check fails, training is blocked. Read **Check details**, correct the data or settings and
+    check again.
+  - If all checks pass but there are warnings or excluded samples, it stops and asks you. Read the
+    details, then choose **Continue training** or **Go back**.
 
 While training runs, **Active validation** shows the progress and **Recent run messages** lists each
 completed split. Training continues if you visit other pages. **Cancel validation** stops it at a safe
@@ -124,8 +136,10 @@ Choose a **Soil property** and **Validation method**. The Overview shows:
 
 - the number of held-out samples and the seven validation metrics: **R²**, **RMSE**, **RPIQ**,
   **Bias**, **RPD**, **MAE** and Lin's **CCC** (see the
-  [glossary](09-troubleshooting.md#95-glossary-of-metrics-and-decisions)). They are calculated on
-  sample means, in the original units of the property;
+  [glossary](09-troubleshooting.md#95-glossary-of-metrics-and-decisions)). Replicate predictions are
+  averaged for each held-out soil, on the property's original scale; RMSE, MAE and Bias are in the
+  property's units. K-fold, LOSO and LOGO score all held-out soils together; Kennard–Stone scores its
+  one holdout; Monte Carlo scores each repeat and shows the mean over the repeats;
 - **Validation comparison**: the metrics of every method side by side;
 - the final model's preprocessing, spectral regions and rank, and whether Group stratification was
   used;
@@ -139,17 +153,21 @@ Choose a **Soil property** and **Validation method**. The Overview shows:
 
 - **Fit**: measured against predicted values for the held-out soils, with the 1:1 line.
 - **Residuals**: residuals and their distribution.
-- **Rank & splits**: how the final model's error changes with rank, and the RMSE of each outer split.
+- **Rank & splits**: how the final model's error changes with rank, and the RMSE of each outer split
+  where one can be calculated (not for LOSO, where each split is a single soil).
 
 ![Choosing the rank in Diagnostics › Rank & splits](images/modeling-rank.png)
 
 **Choosing the rank** compares the final model's fit to its calibration spectra (**RMSEE**) with its
 own internal cross-validation (**RMSECV**) at every rank. The dashed line marks the rank recommended
-by the OPUS F-test. A rank where RMSEE keeps falling but RMSECV does not is likely overfitting. The
-table lists calibration and CV R², RMSE and RPD for each rank; it is also the **Rank Selection** sheet
-of the results workbook.
+by the OPUS PRESS F-test, which can be lower than the rank with the lowest error. A rank where RMSEE
+keeps falling but RMSECV does not is likely overfitting. The table lists calibration and CV R² (as a
+percentage), RMSE and RPD for each rank; it is also the **Rank Selection** sheet of the results
+workbook. These are internal numbers for choosing the rank. Report the outer validation metrics in
+**Overview** as the model's performance.
 
-The Diagnostics charts have **Download figure (PNG)**, which saves a 300 dpi image suitable for a manuscript.
+The measured-versus-predicted, residual and rank charts have **Download figure (PNG)**, which saves a
+300 dpi image suitable for a manuscript.
 
 **Detailed Results** has the tables behind the charts: **Validation predictions**, **Outer split
 details** and **Final calibration search**.

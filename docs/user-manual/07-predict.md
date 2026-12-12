@@ -28,16 +28,23 @@ model in Predict** in Run History open this page with the model already chosen.
 
 Choose the **Prediction mode**:
 
-- **Prediction only**: predicts every scan as its own sample. No measured values are needed.
+- **Prediction only**: predicts every scan as its own sample (two scans of one soil give two rows).
+  No measured values are needed.
 - **External validation**: compares the predictions with measured values. Choose the **Reference
   workbook** and the **Reference sheet** for the property. Scans are matched to soils by the exact
   `File Name` → `Sample` mapping in that sheet, and replicate scans of one soil are averaged.
+  Metrics are calculated for soils with a measured value. They estimate performance on new soils
+  only when these soils were not used to build or clean the model, and when the property and its
+  units match the model.
 
 Then:
 
-1. Enter the **External spectra folder or CSV/.dpt file**. Any [supported format](03-prepare-your-data.md#31-supported-spectra) works.
-2. Enter the **Prediction results directory**. The app saves prediction workbooks in a `predictions`
-   folder inside it, so you can choose your usual results directory.
+1. Enter the **External spectra folder or CSV/.dpt file**. Any
+   [supported format](03-prepare-your-data.md#31-supported-spectra) works, if its points are evenly
+   spaced and cover the model's range.
+2. Enter the **Prediction results directory**. With a project open, the default is the project's
+   `predictions` folder and workbooks go straight into it. If you choose another directory, the app
+   creates a `predictions` folder inside it. **Results** shows where the workbook was saved.
 3. Click **Check only** to test compatibility, or **Run prediction** to predict.
 
 ## 7.3 Spectral Compatibility
@@ -45,13 +52,16 @@ Then:
 The new spectra must cover the wavenumbers the model was built on. **Spectral compatibility** reports
 the result, for example **Full coverage**, and **Spectral coverage details** lists each scan.
 
-- Models built with v0.8.0 need the new spectra to cover the model's whole spectral grid.
-- Models from older versions may allow a small extrapolation at the ends of the range. If it exceeds
-  0.25 cm⁻¹, the app warns you to check its effect on the predictions.
+- Models built with the optimized (General A) procedure of v0.8.0 need the new spectra to span the
+  model's whole spectral grid. The point spacing may differ; the app resamples it.
+- Older (legacy) models may extend the new spectra a little at the ends of the range, up to a limit
+  (10 cm⁻¹ by default). Above 0.25 cm⁻¹ the app asks you to tick **Confirm calculated endpoint
+  extrapolation** before predicting; check the effect on the predictions. Larger gaps are refused.
 - **Change settings → Crop input spectra** limits the new spectra to a range before they are aligned
-  to the model. Leave a bound blank to keep that end.
-- **Change settings → OPUS wavenumber axis** is **Match saved model** for models that record how their
-  OPUS files were read; leave it there. The other choices are for diagnosing old models only.
+  to the model. Leave a bound blank to keep that end. At least two measured points must remain.
+  Click **Check only** again after cropping.
+- **Change settings → OPUS wavenumber axis** is **Match saved model**; leave it there. It uses the way
+  the model's own OPUS files were read. The other choices are for diagnosing old models only.
 
 ## 7.4 Results
 

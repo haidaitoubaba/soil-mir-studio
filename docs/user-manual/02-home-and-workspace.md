@@ -7,9 +7,10 @@
 **Home** offers four shortcuts: **Check spectra (QC)**, **Clean up data**, **Build a model** and
 **Predict**. They open Spectral QC, Cleanup, Modeling and Predict.
 
-The **sidebar** lists the six pages. Each page shows its steps as buttons across the top; the
-highlighted button is the step you are on. Click any step to go there, or use the **Next** button at
-the bottom of a step.
+The **sidebar** lists the six pages. Spectral QC, Modeling, Predict and Run History show their steps
+as buttons across the top; the highlighted button is the step you are on. Click an available step to
+go there, or use **Next** where a step has it. In Cleanup, PCA must be finished before Half A, and Half
+A before Half B.
 
 Things that work the same everywhere:
 
@@ -60,4 +61,5 @@ original spectra folder.
 Exports make copies or new files.
 
 The app keeps a short list of recent projects and last-used paths in a hidden folder in your home
-folder (`.soil_mir_app`). Deleting it only clears these lists.
+folder (`.soil_mir_app`), together with caches of spectra it has read. Deleting it clears these
+lists; the caches are rebuilt when needed.

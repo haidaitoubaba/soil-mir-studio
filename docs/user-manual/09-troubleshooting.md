@@ -18,7 +18,7 @@
 
 | What you see | What to do |
 | --- | --- |
-| The x-axis is not mid-infrared wavenumbers | The app reads MIR spectra in cm⁻¹ only (about 400–4000). NIR data or wavelengths in nm cannot be used. |
+| The x-axis is not mid-infrared wavenumbers | The app reads MIR spectra in cm⁻¹ only (about 400–4000). NIR data or wavelengths in nm cannot be used. A MIR spectrum cropped so that its highest wavenumber is below 2500 is also refused. |
 | A file is not read, or a two-column file is rejected | Make sure it has wavenumber and absorbance columns. Without a header naming cm⁻¹, it needs at least 50 consecutive wavenumbers. |
 | *… is an identity or metadata table. Choose a spectra table.* | You selected a mapping or reference table as the spectra source. Choose the spectra instead. |
 | *Ambiguous scan ID … Use its full source key* | The same scan ID is in two tables. In the reference workbook, use the full key the app shows, such as `scans.csv::25333XS01.0`. |
@@ -29,22 +29,24 @@
 | *No property sheets with the required columns were found* | No worksheet has the three required columns. Check the headers. |
 | A sheet shows files that were not found | **Properties → View → Sheet details** lists them. `File Name` must match the file name exactly, including the extension. |
 | Replicates are grouped wrongly in Spectral QC | Check **Grouping preview** and use a **Custom** filename pattern or an identity mapping. See [4.1](04-spectral-qc.md#41-setup-choose-and-group-the-scans). |
-| A sample is split into two settings, or a tag is not recognised | Untick or tick the setting tag in **File grouping**. A tag is used only if the sample also has untagged scans in the folder. |
+| A sample is split into two settings, or a tag is not recognised | Untick or tick the setting tag in **File grouping**. An automatically found tag is used only if the sample also has untagged scans in the folder; a `{setting}` part in a **Custom** pattern works without that. |
 
 ## 9.3 Cannot Freeze, Export, Train or Predict
 
 | What you see | What to do |
 | --- | --- |
-| *Cannot freeze yet · N unresolved scans* | Save a decision for every pending scan in **Samples** (or apply the recommendations). For a folder with several settings, choose the **Setting for calibration**. |
+| *Cannot freeze yet · N unresolved scans* | For a folder with several settings, choose the **Setting for calibration** first. Then save a decision for every pending scan of that setting in **Samples** (or apply the recommendations). |
+| Freezing refuses part of a sample | Under Routine QC only whole passing samples can be kept. To keep part of a sample, use a screening strategy. See [4.8](04-spectral-qc.md#48-calibration-freeze-a-reviewed-selection). |
 | *0 spectra selected* in **Export → Spectral files** | Export uses saved decisions. Apply the recommendations or save decisions first. |
 | *The spectral source changed* or *Input files have changed* | Go back to **Setup** and click **Run QC** again. |
 | *Paths edited. Check data to use these paths.* | Click **Check data** in **Modeling → Data**. |
 | *Check data, select training properties and choose a validation method.* | Complete the Data, Properties and Validation steps. Validation starts with no method selected. |
-| Preflight fails for LOGO | Leave-One-Group-Out needs a complete `Group` column with at least two groups. |
+| Preflight fails for LOGO | Leave-One-Group-Out needs a `Group` value for every soil, the same for all its scans, and at least three groups. |
+| Cleanup: *Add the Property Metadata sheet to the reference workbook.* or *The sheet is empty or has missing required values.* | Cleanup needs a Property Metadata sheet and a value for `Sample`, `File Name`, `Reference Value` and `Group` in every row. See [5.1](05-cleanup.md#51-create-open-and-save-a-session). |
 | Preflight fails for too few samples | The property has too few soils with values for the chosen method. Choose another method or add samples. |
 | *Results could not be written to this folder* | Choose a results folder you can write to, outside your original spectra folder. |
-| *Choose an output folder outside the original spectra folder.* | Outputs are never written next to the original spectra. Choose another folder. |
-| *The QC selection could not be used* | The frozen QC file belongs to a different spectra source. Select a frozen selection made from these spectra. |
+| *Choose an output folder outside the original spectra folder.* | Outputs are never written inside the folder that holds your spectra (for a single CSV or `.dpt` file, the folder containing it). A folder beside it, such as `study/Spectral_QC/` next to `study/spectra/`, is fine. |
+| *The QC selection could not be used* | Check that the frozen QC file was made from these spectra, that it was frozen, and that no scans were added, removed or changed since. Run QC and freeze again if they were. |
 | Prediction reports incomplete coverage | The new spectra do not cover the model's wavenumber range. Measure the full range, or use a model built on the range you have. See [7.3](07-predict.md#73-spectral-compatibility). |
 | *External validation requires a reference workbook and sheet.* | Choose the workbook and sheet, or switch to **Prediction only**. |
 | *Preview and confirm an available model before prediction.* | In **Predict → Model**, click **Preview selected model** and then **Use selected saved model**. |
@@ -67,8 +69,9 @@ report the problem.
   This changes *1st Deriv + SLS* values in Spectral QC cross-setting statistics and in Cleanup.
   Calibration runs already used least squares and are unchanged. Models saved before v0.8.0 keep their
   old rule when they predict, so their predictions do not change.
-- **Metrics show N/A.** RPD and CCC cannot be calculated when the measured values do not vary. Older
-  runs may also lack metrics that were added later; rerun validation to get them.
+- **Metrics show N/A.** With fewer than two soils, no metric can be calculated. RPD is N/A when the
+  measured values do not vary, and CCC when measured and predicted values are the same constant.
+  Older runs may also lack metrics that were added later; rerun validation to get them.
 
 ## 9.5 Glossary of Metrics and Decisions
 
@@ -76,27 +79,28 @@ report the problem.
 
 | Term | Meaning |
 | --- | --- |
-| Similarity (%) | Pearson correlation between two scans, as a percentage. 100 means the same shape. USDA-style passes at or above the threshold; all-pairwise Pearson passes only above it. |
-| NRMSE (%) | Typical absorbance difference between two scans, as a percentage of the sample's overall signal. Lower is better. |
+| Similarity (%) | Correlation × 100. USDA-style compares each scan with replicate 1 or the sample average (negative correlations score 0) and passes at or above the threshold; all-pairwise Pearson compares every pair of scans and passes only above it. 100 means the same shape, but a baseline or intensity difference can remain. |
+| NRMSE (%) | 100 × the RMSE between two scans, divided by the root mean square of their mean spectrum. Lower is better. |
 | SAM (degrees) | Spectral angle: compares the peak pattern regardless of overall intensity. 0 means the same pattern. |
 | Regional RMSE (AU) | Absorbance difference within one wavenumber region, showing where scans differ. |
 | Mean difference (AU) | Average absorbance of one scan minus another; shows a shift up or down. |
-| Pass / Review / Fail / Incomplete | Result for a sample. Incomplete means it cannot be judged (for example only one scan). |
+| Pass / Review / Fail / Incomplete | Result for a sample (and setting). See [4.3](04-spectral-qc.md#43-samples-review-one-sample). |
 | Keep / Exclude / Rescan required / Pending review | Decision for a scan. Pending review means no decision is saved yet. |
 
-**Model validation** (calculated on sample means, in the property's original units)
+**Model validation** (replicate predictions averaged per soil, on the property's original scale; see
+[6.7](06-modeling.md#67-results-overview))
 
 | Metric | Meaning | Better |
 | --- | --- | --- |
-| R² | Share of the variation in measured values explained by the predictions. | Closer to 1 |
+| R² | 1 minus the sum of squared prediction errors divided by the sum of squared differences of the measured values from their mean. 1 is perfect, 0 is no better than predicting the mean, and it can be negative. | Closer to 1 |
 | RMSE | Root mean squared error: the typical prediction error, in the property's units. | Lower |
 | Bias | Mean of measured minus predicted. Positive means the model predicts too low on average. | Closer to 0 |
 | MAE | Mean absolute error, in the property's units. | Lower |
 | RPD | Standard deviation of the measured values divided by RMSE. | Higher |
 | RPIQ | Interquartile range of the measured values divided by RMSE. | Higher |
 | CCC | Lin's concordance correlation: agreement with the 1:1 line. | Closer to 1 |
-| RMSEE | Error of the final model on its own calibration spectra. | Lower, but compare with RMSECV |
-| RMSECV | Error of the final model in its own internal cross-validation. | Lower |
+| RMSEE | Error of the final model on its own calibration spectra, adjusted for the number of spectra and the rank. Used for choosing the rank, not for reporting. | Lower, but compare with RMSECV |
+| RMSECV | Error of the final model in its own internal cross-validation. Used for choosing the rank, not for reporting. | Lower |
 
 ## 9.6 Output File Index
 
@@ -105,11 +109,12 @@ report the problem.
 | Excel QC report | **Spectral QC → Export → Save Excel QC report** | You |
 | Review snapshot (`.json`) | **Spectral QC → Export → Save review snapshot** | **Export → Inspect a QC manifest**, to restore decisions |
 | Frozen calibration selection (`.json`) | **Spectral QC → Calibration** | **Modeling → Data → Optional frozen QC manifest** |
-| Exported spectra and `Exported_Spectra.csv` | **Spectral QC → Export → Spectral files** | Any page, as a spectra source |
+| Exported spectra and `Exported_Spectra.csv` | **Spectral QC → Export → Spectral files** | Any page, as a spectra source (choose the exported folder or table); `Exported_Spectra.csv` lists what was exported |
 | Cleanup session folder (`session.json`) | **Cleanup → New session** or **Save copy…** | **Cleanup → Open desktop session…** |
 | Cleanup review workbook and cleaned dataset | **Cleanup → Export** | **Modeling → Data** (cleaned dataset) |
 | Run folder, for example `Results/20261211_230850_632015/` | **Modeling → Train** | **Run History**, **Predict** |
-| `Run_Manifest.json`, `Run_Config.json`, `Validation_Comparison.xlsx` | One per run | **Run History** |
+| `Run_Manifest.json`, `Run_Config.json` | One per run | **Run History** |
+| `Validation_Comparison.xlsx` | One per run, once at least one property and method has finished | You |
 | `<property>/<method>/…_Results.xlsx` | Each property and method | You (validation details, Rank Selection sheet) |
 | `…_Final_Model.joblib`, `Model_Metadata.json` | Each property and method | **Predict** |
 | `…_Plots.pdf` | Each property and method | You |

@@ -10,7 +10,7 @@ steps: **Run Library**, **Run Details**, **Saved Models** and **Management**.
 
 1. Enter or browse to the **Results directory** used in Modeling. **Use current project results**
    fills in the project's folder. You can also choose a single run's own folder (the one holding
-   `Run_Manifest.json`) to see just that run.
+   `Run_Manifest.json`) to look at just that run; to delete it, choose its parent results directory.
 2. The table lists every run with its ID, date, status, properties and validation methods. Use
    **Search run name, ID, property or method** and the **Filters** (status, property, method) to
    narrow it.
@@ -46,8 +46,9 @@ and method, and any refits you saved. A refit shows that it was not validated ag
 - **Failed analyses** lists property and method combinations that could not be completed, with the
   reason.
 - **Delete this run** permanently removes the run's saved results, models, refits, plots, reports,
-  display name and resume information. The app asks you to confirm with **Delete permanently**. A run
-  that is still running cannot be deleted. Deleting a run never touches your spectra or reference
+  display name and resume information. The app asks you to confirm with **Delete permanently**. Select
+  the run from its parent results directory in Run Library first. A run that is still running cannot
+  be deleted. Deleting a run never touches your spectra or reference
   workbook.
 
 ## 8.5 OPUS QUANT2 Method Archive
@@ -55,13 +56,17 @@ and method, and any refits you saved. A refit shows that it was not validated ag
 If you have an OPUS QUANT2 method, you can rebuild it in Soil MIR Studio and compare the results.
 
 1. In **Run Library**, open **OPUS QUANT2 method archive**.
-2. Enter the **Method file (.q2)**. The matching validation file (`.q2v`) must be next to it; an
-   optional `.q2o` optimization file can be used for a historical replay.
+2. Enter the **Method file (.q2)**. It must contain its spectra (absorbance), and the matching
+   validation file (`.q2v`) must be next to it; an optional `.q2o` optimization file can be used for a
+   historical replay.
 3. Choose the **Calibration operation**: **Reconstruct saved method** rebuilds the archived method
    as it is; **Run optimization** searches again within the limits you set (preprocessing, spectral
-   range, smoothing and maximum rank). If the method's spectra are not embedded, enter the
-   **Original acquisition folder**.
-4. Click **Build from archive**.
+   range, smoothing and maximum rank). The **Original acquisition folder (optional)** can supply the
+   original scans to recover points needed at the edges of the range; it cannot replace missing
+   spectra in the method file.
+4. If the method's reference values were transformed, choose the matching **Inverse transform for
+   prediction**.
+5. Click **Build from archive**.
 
-The app compares the archived validation with its own and offers the tables and a model you can use
-in Predict.
+**Reconstruct saved method** compares the archived validation with its own. **Run optimization**
+gives a new search and its candidate table. Both offer a model you can use in Predict.
