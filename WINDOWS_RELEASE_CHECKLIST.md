@@ -38,6 +38,11 @@ Run these checks from the Windows ZIP artifact, not from a development checkout.
 - [ ] Run prediction-only with readable OPUS files that use non-numeric names/extensions.
 - [ ] Run external validation once and verify the six-sheet workbook.
 - [ ] Quit and relaunch; confirm saved runs remain discoverable.
+- [ ] The User Manual's 'Software v…' line names this release, and the screenshots were retaken
+      with `scripts/capture_manual_screenshots.py` or checked to be unchanged.
+- [ ] With the network off, double-click `User_Manual.html` in the extracted folder; confirm it opens
+      with its pictures. In the app, click **Help** in the sidebar on two pages and confirm it opens
+      the matching chapter in a new tab.
 
 ## Current CI limitation
 

@@ -3,7 +3,8 @@
 A local-first Streamlit app for soil MIR data import, spectral QC, PLSR calibration and validation,
 model export, and prediction.
 
-**New to the app?** Read the [User Manual](docs/user-manual/README.md). It covers installation, a
+**New to the app?** Read the [User Manual](docs/user-manual/README.md), also included as
+`User_Manual.html` in each download and opened by **Help** in the app's sidebar. It covers installation, a
 worked example with synthetic data, every page of the app, and what to do when something goes wrong.
 
 Choose **System**, **Light**, or **Dark** under **⋮ → Settings → Theme**.

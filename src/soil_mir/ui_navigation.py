@@ -6,6 +6,8 @@ from urllib.parse import quote
 
 import streamlit as st
 
+from soil_mir.user_manual import open_manual
+
 
 MODELING_PAGE = "pages/2_Modeling.py"
 LEGACY_MODELING_PAGES = (
@@ -173,6 +175,13 @@ def _toggle_compact():
     st.session_state[COMPACT_KEY] = not st.session_state.get(COMPACT_KEY, False)
 
 
+def _open_help(page):
+    try:
+        open_manual(page)
+    except Exception as exc:  # Shown in the sidebar; the manual is optional for the work.
+        st.session_state["sidebar_help_error"] = str(exc)
+
+
 def render_sidebar(home):
     """Register routes and show a single sidebar link for Modeling."""
     pages = [
@@ -202,6 +211,13 @@ def render_sidebar(home):
             st.page_link(page, label=title, icon=material(icon),
                          help=title, use_container_width=True)
         st.divider()
+        current = next((identifier for identifier, _, page, _ in pages
+                        if page.url_path == active.url_path), "modeling")
+        st.button("" if compact else "Help", key="sidebar_help", type="tertiary",
+                  icon=material("help"), help="Open the User Manual",
+                  on_click=_open_help, args=(current,))
+        if error := st.session_state.pop("sidebar_help_error", None):
+            st.error(error)
         if not compact:
             st.caption(f"{material('hard_drive')} Local workspace")
     return active

@@ -36,6 +36,11 @@ Run these checks from the generated tar.gz artifact, not from the development ch
 - [ ] Run prediction-only mode once.
 - [ ] Run external-validation mode once and verify the six-sheet workbook.
 - [ ] Quit and relaunch; confirm saved runs remain discoverable.
+- [ ] The User Manual's 'Software v…' line names this release, and the screenshots were retaken
+      with `scripts/capture_manual_screenshots.py` or checked to be unchanged.
+- [ ] With the network off, double-click `User_Manual.html` in the extracted folder; confirm it opens
+      with its pictures. In the app, click **Help** in the sidebar on two pages and confirm it opens
+      the matching chapter in a new tab.
 
 ## Release decision
 
