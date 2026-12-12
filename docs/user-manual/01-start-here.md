@@ -21,16 +21,16 @@ Predict and Run History are split into steps, shown as large buttons across the 
 have a **Next** button. Cleanup has its own stages, which open in order. Moving between steps never
 starts a calculation by itself.
 
-This manual is for v0.8.0. For another version, use the manual for that version: it is in the
+This manual is for v0.8.1. For another version, use the manual for that version: it is in the
 `docs/user-manual` folder of the
 [project's GitHub page](https://github.com/haidaitoubaba/soil-mir-studio), under that version's tag.
 
 Where to find this manual:
 
-- **In the app folder.** Downloads after v0.8.0 contain `User_Manual.html` and the `example-data`
+- **In the app folder.** Downloads from v0.8.1 on contain `User_Manual.html` and the `example-data`
   folder. Double-click `User_Manual.html` to read it in your browser, even when the app does not
   start.
-- **In the app.** In versions after v0.8.0, **Help** at the bottom of the sidebar opens this manual at
+- **In the app.** From v0.8.1 on, **Help** at the bottom of the sidebar opens this manual at
   the chapter for the page you are on.
 - **For v0.8.0.** Download `soil-mir-studio-v0.8.0-User_Manual.html` from the
   [v0.8.0 release page](https://github.com/haidaitoubaba/soil-mir-studio/releases/tag/v0.8.0).
@@ -45,7 +45,7 @@ start the app.
    installs the `py` launcher selected. Ticking **Add python.exe to PATH** also works.
 2. **Download the app.** Open the
    [latest release page](https://github.com/haidaitoubaba/soil-mir-studio/releases/latest) and
-   download the file ending in `-windows.zip`, for example `soil-mir-studio-v0.8.0-windows.zip`.
+   download the file ending in `-windows.zip`, for example `soil-mir-studio-v0.8.1-windows.zip`.
 3. **Extract it.** Right-click the ZIP file, choose **Extract All…**, and extract it to a folder you can
    write to, such as `Documents`. Do not run the app from inside the ZIP window, and avoid
    `C:\Program Files`, which ordinary users cannot write to.
@@ -78,7 +78,7 @@ app.
    [python.org/downloads](https://www.python.org/downloads/) and run it.
 2. **Download the app.** Open the
    [latest release page](https://github.com/haidaitoubaba/soil-mir-studio/releases/latest) and
-   download the file ending in `-mac.tar.gz`, for example `soil-mir-studio-v0.8.0-mac.tar.gz`.
+   download the file ending in `-mac.tar.gz`, for example `soil-mir-studio-v0.8.1-mac.tar.gz`.
 3. **Extract it.** Double-click the `.tar.gz` file. Move the extracted folder to a place you can write
    to, such as `Documents`.
 4. **Start the app.** Open the folder and double-click `run_app.command`. A Terminal window opens.
