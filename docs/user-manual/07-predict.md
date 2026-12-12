@@ -52,7 +52,7 @@ Then:
 The new spectra must cover the wavenumbers the model was built on. **Spectral compatibility** reports
 the result, for example **Full coverage**, and **Spectral coverage details** lists each scan.
 
-- Models built with the optimized (General A) procedure of v0.8.0 need the new spectra to span the
+- Models built with the optimized (General A) procedure (v0.8.0 and later) need the new spectra to span the
   model's whole spectral grid. The point spacing may differ; the app resamples it.
 - Older (legacy) models may extend the new spectra a little at the ends of the range, up to a limit
   (10 cm⁻¹ by default). Above 0.25 cm⁻¹ the app asks you to tick **Confirm calculated endpoint
