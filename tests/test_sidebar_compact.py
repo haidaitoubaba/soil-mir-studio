@@ -185,10 +185,11 @@ def test_help_opens_the_manual_at_the_current_page(monkeypatch):
     from soil_mir import user_manual
 
     opened = []
-    monkeypatch.setattr(user_manual.webbrowser, "open", lambda url: opened.append(url) or True)
+    monkeypatch.setattr(user_manual.webbrowser, "open_new_tab",
+                        lambda url: opened.append(url) or True)
     app = _home()
     app.sidebar.button(key="sidebar_help").click().run()
     assert not app.exception and len(opened) == 1
-    forward = Path(user_manual.tempfile.gettempdir()) / "soil_mir_help.html"
-    assert "#2-home-and-your-workspace" in forward.read_text(encoding="utf-8")
+    assert opened[0].startswith("http://127.0.0.1:")
+    assert opened[0].endswith("/User_Manual.html#2-home-and-your-workspace")
     assert not [node for node in _nodes(app) if node.type == "error"]

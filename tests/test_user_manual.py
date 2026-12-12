@@ -8,6 +8,8 @@ import re
 import shutil
 import sys
 import tarfile
+import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -136,15 +138,22 @@ def test_manual_facts_match_the_code():
         assert f"*{sheet}*" in predict, f"07-predict.md: prediction workbook sheet {sheet}"
 
 
-def test_help_opens_the_chapter_of_each_page(monkeypatch):
+def test_help_serves_the_manual_over_http_at_each_page_chapter(monkeypatch, page):
     opened = []
-    monkeypatch.setattr(user_manual.webbrowser, "open", lambda url: opened.append(url) or True)
+    monkeypatch.setattr(user_manual.webbrowser, "open_new_tab",
+                        lambda url: opened.append(url) or True)
     for identifier, *_ in PAGES:
         target = user_manual.open_manual(identifier)
-        assert target.endswith("#" + user_manual.PAGE_CHAPTERS[identifier])
-        forward = Path(user_manual.tempfile.gettempdir()) / "soil_mir_help.html"
-        assert opened[-1] == forward.as_uri()
-        assert html.escape(target) in forward.read_text(encoding="utf-8")
+        assert opened[-1] == target
+        assert target.startswith("http://127.0.0.1:")
+        assert target.endswith(f"/User_Manual.html#{user_manual.PAGE_CHAPTERS[identifier]}")
+    address = target.split("#")[0]
+    with urllib.request.urlopen(address) as response:
+        assert response.headers["Content-Type"] == "text/html; charset=utf-8"
+        assert response.read().decode("utf-8") == page
+    for other in ("/", "/../pyproject.toml", "/User_Manual.html/x"):
+        with pytest.raises(urllib.error.HTTPError, match="404"):
+            urllib.request.urlopen(address.rsplit("/", 1)[0] + other)
 
 
 @pytest.mark.parametrize("platform", ["mac", "windows"])
