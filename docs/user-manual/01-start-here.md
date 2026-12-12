@@ -24,7 +24,16 @@ starts a calculation by itself.
 This manual is for v0.8.0. For another version, use the manual for that version: it is in the
 `docs/user-manual` folder of the
 [project's GitHub page](https://github.com/haidaitoubaba/soil-mir-studio), under that version's tag.
-The v0.8.0 download does not include this manual or its example data.
+
+Where to find this manual:
+
+- **In the app folder.** Downloads after v0.8.0 contain `User_Manual.html` and the `example-data`
+  folder. Double-click `User_Manual.html` to read it in your browser, even when the app does not
+  start.
+- **In the app.** In versions after v0.8.0, **Help** at the bottom of the sidebar opens this manual at
+  the chapter for the page you are on.
+- **For v0.8.0.** Download `soil-mir-studio-v0.8.0-User_Manual.html` from the
+  [v0.8.0 release page](https://github.com/haidaitoubaba/soil-mir-studio/releases/tag/v0.8.0).
 
 ## 1.2 Install and Launch on Windows
 
@@ -106,7 +115,8 @@ were saved inside it, and move them out if they were.
 ## 1.5 Follow the Worked Example
 
 This exercise takes about 20 minutes and uses the example data in `example-data/`, next to this
-manual. If your app folder does not have it, download the repository as a ZIP from the
+manual in the app folder. If your app folder does not have it, download the repository as a ZIP
+from the
 [project page](https://github.com/haidaitoubaba/soil-mir-studio) (**Code → Download ZIP**) and use
 `docs/user-manual/example-data`.
 

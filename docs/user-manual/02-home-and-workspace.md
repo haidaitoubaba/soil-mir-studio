@@ -10,7 +10,8 @@
 The **sidebar** lists the six pages. Spectral QC, Modeling, Predict and Run History show their steps
 as buttons across the top; the highlighted button is the step you are on. Click an available step to
 go there, or use **Next** where a step has it. In Cleanup, PCA must be finished before Half A, and Half
-A before Half B.
+A before Half B. **Help**, below the pages, opens this manual in a new browser tab at the chapter for
+the page you are on; your work in the app is not interrupted.
 
 Things that work the same everywhere:
 

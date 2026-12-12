@@ -12,7 +12,8 @@ from pathlib import Path
 
 from release_common import (
     ROOT,
-    iter_release_files,
+    MANUAL_REQUIRED_NAMES,
+    release_contents,
     release_directories,
     release_identity,
     release_timestamp,
@@ -72,6 +73,12 @@ Start
 4. The first launch creates a private .venv beside the app and installs dependencies.
 5. Later launches reuse that environment unless pyproject.toml changes.
 
+Help
+----
+Open User_Manual.html in this folder with any web browser, even if the app does not start.
+In the app, click Help at the bottom of the sidebar. The example-data folder holds the
+synthetic data used in the manual's worked example.
+
 Build
 -----
 Label: {label}
@@ -83,18 +90,17 @@ For release validation, see RELEASE_CHECKLIST.md.
     build_info = f"version={version}\nlabel={label}\ncommit={commit}\n"
 
     timestamp = release_timestamp()
-    files = iter_release_files(MAC_INCLUDE_ENTRIES)
+    contents = release_contents(MAC_INCLUDE_ENTRIES)
     with archive.open("wb") as raw:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=timestamp) as compressed:
             with tarfile.open(fileobj=compressed, mode="w") as handle:
-                for name in release_directories(bundle_root, files):
+                for name in release_directories(bundle_root, contents):
                     info = tar_info(name, 0o755, 0, timestamp)
                     info.type = tarfile.DIRTYPE
                     handle.addfile(info)
-                for path in files:
-                    relative = path.relative_to(ROOT).as_posix()
+                for relative, source in contents.items():
                     mode = 0o755 if relative == "run_app.command" else 0o644
-                    content = path.read_bytes()
+                    content = source if isinstance(source, bytes) else source.read_bytes()
                     if relative == "run_app.command":
                         content = content.replace(b"\r\n", b"\n")
                     add_bytes(
@@ -136,6 +142,7 @@ def verify_bundle(archive: Path, bundle_root: str) -> None:
             f"{bundle_root}/src/soil_mir/__init__.py",
             f"{bundle_root}/MAC_RELEASE_README.txt",
             f"{bundle_root}/BUILD_INFO.txt",
+            *(f"{bundle_root}/{name}" for name in MANUAL_REQUIRED_NAMES),
         }
         missing = sorted(required - members.keys())
         if missing:

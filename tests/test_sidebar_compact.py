@@ -17,7 +17,7 @@ EXPANDED = [
     ("page_link", "Home"), ("page_link", "Spectral QC"), ("divider", "---"),
     ("caption", "Calibration"), ("page_link", "Cleanup"), ("page_link", "Modeling"),
     ("divider", "---"), ("page_link", "Predict"), ("page_link", "Run History"),
-    ("divider", "---"), ("caption", ":material/hard_drive: Local workspace"),
+    ("divider", "---"), ("button", "Help"), ("caption", ":material/hard_drive: Local workspace"),
 ]
 
 
@@ -33,7 +33,7 @@ def _nodes(app):
 
 
 def _sidebar(app):
-    return [(node.type, node.proto.label if node.type == "page_link" else node.value)
+    return [(node.type, node.proto.label if node.type in ("page_link", "button") else node.value)
             for node in _nodes(app)]
 
 
@@ -62,6 +62,8 @@ def test_compact_mode_shows_icons_only_and_keeps_every_page():
     assert all(link.proto.help == link.proto.label and not link.proto.disabled
                for link in links)
     assert [kind for kind, _ in items].count("divider") == 3
+    help_button = app.sidebar.button(key="sidebar_help")
+    assert help_button.proto.label == "" and help_button.proto.help == "Open the User Manual"
     assert not any(kind == "caption" for kind, _ in items)
     assert not any("Soil MIR Studio" in str(value) for _, value in items)
     styles = [node.value for node in _nodes(app) if node.type == "markdown"]
@@ -177,3 +179,16 @@ def test_running_icon_replaces_the_sports_icons_this_streamlit_renders():
     app = _home()
     # A style-only st.html goes to the event container, so it adds no space on the page.
     assert [node.proto.body for node in app.get("html")] == [css]
+
+
+def test_help_opens_the_manual_at_the_current_page(monkeypatch):
+    from soil_mir import user_manual
+
+    opened = []
+    monkeypatch.setattr(user_manual.webbrowser, "open", lambda url: opened.append(url) or True)
+    app = _home()
+    app.sidebar.button(key="sidebar_help").click().run()
+    assert not app.exception and len(opened) == 1
+    forward = Path(user_manual.tempfile.gettempdir()) / "soil_mir_help.html"
+    assert "#2-home-and-your-workspace" in forward.read_text(encoding="utf-8")
+    assert not [node for node in _nodes(app) if node.type == "error"]

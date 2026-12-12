@@ -161,8 +161,10 @@ diagnostic only: it never changes pass/fail or the scans you keep.
   sample's own repeat scans. Look at the mean difference before calling an offset a baseline shift.
 - **By sample** plots the scans of one sample, one colour per setting, and the mean difference between
   two settings.
-- **Preprocessing methods** compares all modelling preprocessing methods across samples, with a box
-  plot, tables and **Export sample metrics by method**.
+- **Preprocessing methods** compares all modelling preprocessing methods across samples, with a chart
+  for the chosen **Metric** and **Export sample metrics by method**. Below the chart, **Method
+  summary** gives one row per preprocessing method (median ratio, replicate r, number of samples) and
+  **Per-sample values** shows each sample under each method.
 - **How to read these metrics** and the column tooltips explain each value.
 
 ## 4.7 Export
