@@ -503,7 +503,8 @@ def _check_preflight(action):
                     protect_spectra(resume_dir, *sources)
             check_results_folder(output)
     except Exception as exc:
-        show_modeling_error(exc, "Training inputs could not be checked. Review your paths and try again.",
+        show_modeling_error(exc, "Training inputs could not be checked. "
+                                "Review your paths and try again.",
                             source=source)
         clear_run_preflight(state)
         if resume_dir:
@@ -570,6 +571,16 @@ def run_preflight(payload, qc, signature):
                         **({"qc_manifest": qc} if qc else {}),
                     )
                     datasets[sheet] = dataset
+                    if dataset.raw_spectra:
+                        lo, hi = settings["wn_min"], settings["wn_max"]
+                        low = max(a.min() for _, a in dataset.raw_spectra)
+                        high = min(a.max() for _, a in dataset.raw_spectra)
+                        if low > lo or high < hi:
+                            review.append(
+                                f"{sheet}: Requested {lo:g}–{hi:g} cm⁻¹. Measured overlap "
+                                f"{low:.4f}–{high:.4f} cm⁻¹. Review the narrower working "
+                                "grid in Check details before continuing."
+                            )
                     notices.append(
                         f"{sheet}: {dataset.rows:,} spectra, {dataset.unique_samples:,} soils, "
                         f"{len(dataset.wavenumbers):,} retained spectral points. "
@@ -587,12 +598,16 @@ def run_preflight(payload, qc, signature):
                         entry = f"{sheet}: QC excluded {dataset.excluded_qc_rows} reference rows."
                         (review if dataset.excluded_qc_rows else notices).append(entry)
                     # The loader removes incomplete rows before applying explicit filters.
-                    rows = len(read_property_sheet(payload["reference_excel"], sheet, ColumnConfig()))
+                    rows = len(read_property_sheet(
+                        payload["reference_excel"], sheet, ColumnConfig()
+                    ))
                     incomplete = (rows - dataset.rows - dataset.excluded_reference_rows
                                   - dataset.excluded_qc_rows)
                     if incomplete > 0:
                         review.append(f"{sheet}: {incomplete} incomplete reference rows excluded.")
-                    frames.append(preflight_validation_methods(dataset, methods=methods, **settings))
+                    frames.append(
+                        preflight_validation_methods(dataset, methods=methods, **settings)
+                    )
 
             review.extend(dict.fromkeys(str(item.message) for item in caught))
             table = pd.concat(frames, ignore_index=True)
@@ -605,7 +620,8 @@ def run_preflight(payload, qc, signature):
             state.soil_mir_preflight_notices = notices
     except Exception as exc:
         clear_run_preflight(state)
-        show_modeling_error(exc, "Preflight could not be completed. Check your inputs and try again.",
+        show_modeling_error(exc, "Preflight could not be completed. "
+                                "Check your inputs and try again.",
                             source="preflight")
         return False
     finally:

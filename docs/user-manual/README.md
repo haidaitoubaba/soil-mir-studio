@@ -1,6 +1,6 @@
 # Soil MIR Studio User Manual
 
-Software v0.8.2 · Manual revision 1
+Software v0.8.3 · Manual revision 1
 
 Soil MIR Studio checks mid-infrared (MIR) soil spectra, cleans reference data, builds PLSR
 calibration models and predicts new samples. It runs on your own computer and opens in your web
@@ -16,6 +16,7 @@ browser. Your spectra and results stay on your computer.
 | Find spectra and reference values that do not fit the rest | [Cleanup](05-cleanup.md) |
 | Build and validate a model | [Modeling](06-modeling.md) |
 | Predict new samples with a saved model | [Predict](07-predict.md) |
+| Use a saved Bruker model with PerkinElmer scans | [Check spectral compatibility](07-predict.md#73-spectral-compatibility) |
 | Find, reopen or delete earlier work | [Run History](08-run-history.md) |
 | Fix a problem or understand a message | [Troubleshooting and Reference](09-troubleshooting.md) |
 
@@ -33,8 +34,8 @@ browser. Your spectra and results stay on your computer.
 
 ## About this manual
 
-This manual describes Soil MIR Studio v0.8.2. The app version is shown in the name of the file you
-downloaded (for example `soil-mir-studio-v0.8.2-mac.tar.gz`). If your version is different, use the
+This manual describes Soil MIR Studio v0.8.3. The app version is shown in the name of the file you
+downloaded (for example `soil-mir-studio-v0.8.3-mac.tar.gz`). If your version is different, use the
 manual for that version in the `docs/user-manual` folder of the
 [project's GitHub page](https://github.com/haidaitoubaba/soil-mir-studio), under that version's tag.
 

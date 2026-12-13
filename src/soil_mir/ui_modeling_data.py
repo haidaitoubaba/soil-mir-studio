@@ -230,7 +230,8 @@ def render_data():
             spectra_path = Path(spectra_text).expanduser()
             spectra = inspect_spectra_directory(spectra_path)
             if not spectra.file_count:
-                raise ValueError("The folder contains no supported spectra. Choose a folder with spectra "
+                raise ValueError("The folder contains no supported spectra. "
+                                 "Choose a folder with spectra "
                                  "or a CSV/.dpt file with wavenumber and absorbance data.")
             source = "reference"
             reference_path = Path(reference_text).expanduser()
@@ -458,7 +459,8 @@ def render_properties():
         try:
             rows, details = property_quality(selected, spectra_summary, reference_path_text)
         except Exception as exc:
-            show_modeling_error(exc, "Property quality could not be checked. Review the reference workbook.",
+            show_modeling_error(exc, "Property quality could not be checked. "
+                                "Review the reference workbook.",
                                 source="reference")
             rows, details = [], {}
         by_property = {row["Property"]: row for row in rows}
@@ -471,7 +473,9 @@ def render_properties():
             render_property_editor(table, selected, training)
         if details:
             issue_count = sum(bool(zeros or missing) for zeros, missing in details.values())
-            st.caption(f"{issue_count} {'sheet has' if issue_count == 1 else 'sheets have'} issues.")
+            st.caption(
+                f"{issue_count} {'sheet has' if issue_count == 1 else 'sheets have'} issues."
+            )
             with st.expander("Sheet details"):
                 for sheet, (zero_samples, missing_files) in details.items():
                     if zero_samples:
@@ -645,7 +649,8 @@ def render_acceptance(selected):
         "The first run builds the local spectra cache; later properties "
         "and runs reuse unchanged spectra."
     )
-    acceptance_key = (identity, tuple(selected))
+    bounds = tuple(st.session_state.get("soil_mir_wn_range", (600., 4000.)))
+    acceptance_key = (identity, tuple(selected), bounds)
     if st.button(
         "Run full data acceptance check",
         type="secondary",
@@ -665,7 +670,7 @@ def render_acceptance(selected):
                     st.session_state[
                         "soil_mir_output_dir"
                     ],
-                    properties=list(selected),
+                    properties=list(selected), wn_min=bounds[0], wn_max=bounds[1],
                 )
                 acceptance_status.update(
                     label="Full data acceptance passed",
@@ -695,7 +700,8 @@ def render_acceptance(selected):
         st.caption(
             "Raw coverage shows the full range present across the "
             "measured spectral axes. Shared coverage is the no-extrapolation "
-            "intersection used for alignment. Final coverage is the "
+            "intersection used for alignment. The working grid is fixed before smoothing "
+            "or differentiation. Final coverage is the "
             "configured modelling range after optional CO₂ exclusion."
         )
         if not acceptance["alignment"].empty:

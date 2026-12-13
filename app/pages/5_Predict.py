@@ -390,7 +390,8 @@ if section == "Input and run":
             extrapolation_mode, max_extrapolation, automatic_limit = "Manual", 0.0, 0.0
             axis_mode = None
             st.caption(f"Optimized models use the saved {state.rc6_predict_saved_axis} OPUS reader "
-                       "and requires measured coverage of the model grid.")
+                       "and check measured coverage of the selected channels "
+                       "and preprocessing inputs.")
         else:
             extrapolation_mode = remember_widget(
                 st, "radio", "Endpoint extrapolation mode", key="predict_extrapolation_mode",
@@ -450,7 +451,9 @@ if section == "Input and run":
             cache_parent = output_root.parent if use_project_leaf else output_root
             proposed_cache = cache_parent / ".soil_mir_cache"
             sources = known_spectra_folders()
-            output_ready = show_output_directory(prediction_folder, "Prediction workbooks", *sources)
+            output_ready = show_output_directory(
+                prediction_folder, "Prediction workbooks", *sources
+            )
             if output_ready and show_output_directory(proposed_cache, "Prediction cache", *sources):
                 cache_root = proposed_cache
     if cache_root is None:
@@ -552,7 +555,8 @@ if section == "Input and run":
                 else:
                     state.pop("rc6_predict_confirmation", None)
         else:
-            st.error(report["reason"] + " Review ranges or retrain on shared coverage.")
+            st.error(report["reason"] + " Check crop settings or supply spectra "
+                     "covering the required intervals.")
     blocked = bool(report and (
         not report["compatible"] or (report["requires_confirmation"] and not confirmed_signature)
     ))

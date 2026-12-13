@@ -254,6 +254,7 @@ def _load_readable_external_candidates(
     *,
     cache_root: str | Path | None = None,
     opus_axis_mode: str = OPUS_NATIVE,
+    require_absorbance: bool = False,
 ) -> tuple[
     dict[str, tuple[np.ndarray, np.ndarray]],
     OpusCacheStats,
@@ -290,6 +291,7 @@ def _load_readable_external_candidates(
                 [path.name],
                 cache_root=cache_root,
                 opus_axis_mode=opus_axis_mode,
+                **({"require_absorbance": True} if require_absorbance else {}),
             )
         except Exception as exc:
             failures.append((path.name, str(exc)))
@@ -362,6 +364,7 @@ def load_external_opus_library(
             list(resolved.values()),
             cache_root=cache_root,
             opus_axis_mode=opus_axis_mode,
+            **({"require_absorbance": True} if source_rows is not None else {}),
         )
         raw = {name: loaded[key] for name, key in resolved.items()}
     else:
@@ -372,12 +375,14 @@ def load_external_opus_library(
                 files,
                 cache_root=cache_root,
                 opus_axis_mode=opus_axis_mode,
+                **({"require_absorbance": True} if source_rows is not None else {}),
             )
         else:
             raw, cache_stats = _load_readable_external_candidates(
                 spectra_dir,
                 cache_root=cache_root,
                 opus_axis_mode=opus_axis_mode,
+                **({"require_absorbance": True} if source_rows is not None else {}),
             )
 
     if coverage is not None:
@@ -387,7 +392,14 @@ def load_external_opus_library(
     if crop_min_cm1 is not None or crop_max_cm1 is not None:
         for name, (values, axis) in raw.items():
             try:
-                raw[name] = crop_spectrum(values, axis, crop_min_cm1, crop_max_cm1)
+                if source_rows is None:
+                    raw[name] = crop_spectrum(values, axis, crop_min_cm1, crop_max_cm1)
+                else:
+                    keep = ((axis >= (crop_min_cm1 if crop_min_cm1 is not None else -np.inf))
+                            & (axis <= (crop_max_cm1 if crop_max_cm1 is not None else np.inf)))
+                    if keep.sum() < 3:
+                        raise ValueError("Retain at least three measured points.")
+                    raw[name] = values[keep], axis[keep]
             except ValueError as exc:
                 raise ValueError(f"Cannot crop {name}: {exc}") from exc
 
@@ -511,6 +523,69 @@ def spectral_compatibility(model_axis, aligned_axis, coverage=None, *,
         "signature": signature, "reason": reason,
         "model_axis": model_axis, "aligned_axis": aligned_axis,
     }
+
+
+def _optimized_coverage(bundle, rows, aligned, coverage):
+    from soil_mir.io.quant2_spectra import uniform_axis
+    from soil_mir.model_grid import dependencies, intervals, prediction_grid
+
+    predictor = bundle["quant2_predictor"]
+    axis = predictor.axis
+    required = dependencies(predictor)
+    report = spectral_compatibility(axis, aligned, coverage, mode="Manual", manual_tolerance=0)
+    errors = []
+    resample = partial = False
+    for row in report["files"]:
+        name = row["File Name"]
+        source = rows[name][1]
+        suffix = Path(name.partition("::")[0]).suffix.lower()
+        row["Source file type"] = {".sp": "PerkinElmer .sp", ".csv": "CSV",
+                                   ".dpt": "DPT"}.get(suffix, "Bruker OPUS")
+        try:
+            source = uniform_axis(source)
+            cut, target, _, interpolate = prediction_grid(bundle, source)
+        except ValueError as exc:
+            if hasattr(exc, "coverage_percent"):
+                row["Required coverage (%)"] = exc.coverage_percent
+            errors.append(f"{name}: {exc}")
+            row["Decision"] = str(exc)
+            continue
+        outside = np.ones(len(axis), dtype=bool)
+        outside[target] = False
+        row["Required coverage (%)"] = 100
+        row["Unused outside coverage (cm⁻¹)"] = str(intervals(axis, outside))
+        row["Input used min"] = float(source[cut][-1])
+        row["Input used max"] = float(source[cut][0])
+        row["Interpolation"] = "Quadratic" if interpolate else "None"
+        row["Decision"] = "Required inputs covered" if outside.any() else "Full coverage"
+        resample |= interpolate
+        partial |= bool(outside.any())
+    reason = "Full coverage"
+    if partial:
+        reason = "All required inputs covered. Unused channels outside coverage were omitted."
+    if resample:
+        reason += " Resampling to the saved grid is required."
+    if errors:
+        reason = f"Insufficient measured coverage or invalid grid. {errors[0]}"
+    report.update(compatible=not errors, requires_confirmation=False, reason=reason)
+    meta = report["metadata"]
+    meta.update({
+        "Model source": bundle.get("source_format", "Unknown"),
+        "Model grid policy": bundle.get("grid_version", "Original acquisition"),
+        "Modeling bounds (cm⁻¹)": str(bundle.get("requested_search_bounds_cm1", "Unknown")),
+        "Selected regions (cm⁻¹)": str(bundle.get("selected_regions_cm1", predictor.regions)),
+        "Required intervals (cm⁻¹)": str(intervals(axis, required)),
+        "Required grid points": int(required.sum()),
+        "Endpoint extrapolation mode": "Measured coverage (optimized model)",
+        "Required extrapolation (cm⁻¹)": 0 if not errors else None,
+        "Extrapolated model points": 0, "Extrapolated model points (%)": 0,
+        "Extrapolation method": "None", "Model-grid interpolation needed": resample,
+        "Spectral range compatible": not errors, "Compatibility reason": reason,
+    })
+    report["signature"] = hashlib.sha256(json.dumps(
+        [meta, report["files"], report["signature"]], sort_keys=True, allow_nan=False
+    ).encode()).hexdigest()
+    return report
 
 
 class PredictionCompatibilityError(ValueError):
@@ -739,24 +814,14 @@ def predict_opus_directory(
             **({"source_rows": source_rows} if general_a else {}),
         )
     )
-    compatibility = spectral_compatibility(
-        bundle["wavenumbers"], raw_wavenumbers, coverage,
-        mode=("Manual" if general_a else extrapolation_mode),
-        manual_tolerance=(1e-6 * float(np.median(np.abs(np.diff(bundle["wavenumbers"]))))
-                          if general_a else max_extrapolation_cm1),
-        automatic_limit=automatic_limit_cm1,
-    )
     if general_a:
-        compatibility["requires_confirmation"] = False
-        compatibility["metadata"]["Endpoint extrapolation mode"] = "Measured coverage (optimized model)"
-        if not compatibility["compatible"]:
-            lo, hi = np.min(bundle["wavenumbers"]), np.max(bundle["wavenumbers"])
-            tol = compatibility["tolerance"]
-            gaps = [f"{name} ({r['minimum']:.4f}–{r['maximum']:.4f} cm⁻¹)"
-                    for name, r in coverage.get("effective", {}).items()
-                    if r["minimum"] > lo + tol or r["maximum"] < hi - tol]
-            compatibility["reason"] = (f"Model needs {lo:.4f}–{hi:.4f} cm⁻¹. "
-                                       f"Insufficient measured coverage: {', '.join(gaps)}")
+        compatibility = _optimized_coverage(bundle, source_rows, raw_wavenumbers, coverage)
+    else:
+        compatibility = spectral_compatibility(
+            bundle["wavenumbers"], raw_wavenumbers, coverage,
+            mode=extrapolation_mode, manual_tolerance=max_extrapolation_cm1,
+            automatic_limit=automatic_limit_cm1,
+        )
     if inspect_only:
         return {"compatibility": compatibility}
     if not compatibility["compatible"]:

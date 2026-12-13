@@ -18,6 +18,7 @@ from soil_mir.general_a_settings import (
 from soil_mir.io.spectra import DELIMITED_SUFFIXES, load_spectra_cached
 from soil_mir.io.scan_sources import reference_keys
 from soil_mir.io.opus import OPUS_NATIVE, align_spectral_library
+from soil_mir.model_grid import bounded, working_axis
 from soil_mir.io.reference import (
     load_property_metadata,
     read_property_sheet,
@@ -305,6 +306,15 @@ def load_calibration_dataset(
         alignment_reference_points
         - shared_spectral_points
     )
+    # Keep full coverage statistics, but never use out-of-range intensities
+    # to interpolate the KS split design at the requested boundaries.
+    shared_min, shared_max = float(target_axis.min()), float(target_axis.max())
+    if any(a.min() < wn_min or a.max() > wn_max for a in raw_axes.values()):
+        cuts = {key: bounded(a, (wn_min, wn_max)) for key, a in raw_axes.items()}
+        aligned_spectra, target_axis = align_spectral_library(
+            {key: row[cuts[key]] for key, row in raw_spectra.items()},
+            {key: a[cuts[key]] for key, a in raw_axes.items()},
+        )
     matrices = [
         aligned_spectra[filename]
         for filename in filenames
@@ -372,12 +382,8 @@ def load_calibration_dataset(
         ),
         raw_wavenumber_min=raw_wavenumber_min,
         raw_wavenumber_max=raw_wavenumber_max,
-        shared_wavenumber_min=float(
-            np.min(target_axis)
-        ),
-        shared_wavenumber_max=float(
-            np.max(target_axis)
-        ),
+        shared_wavenumber_min=shared_min,
+        shared_wavenumber_max=shared_max,
         alignment_reference_points=(
             alignment_reference_points
         ),
@@ -400,6 +406,33 @@ def load_calibration_dataset(
     )
 
 
+def calibration_axis(dataset, lo, hi):
+    axes = [a for _, a in dataset.raw_spectra]
+    # In a mixed native library PE count must never change the Bruker reference.
+    master = [a for a, name in zip(axes, dataset.scan_names)
+              if source_format([name]) == "bruker_opus"]
+    reference = working_axis(master, (lo, hi)) if master and len(master) < len(axes) else None
+    return working_axis(axes, (lo, hi), reference)
+
+
+def grid_summary(dataset, lo, hi):
+    """Report the method axis separately from the KS design and selected PLS bands."""
+    axes = [a for _, a in dataset.raw_spectra]
+    if not axes:
+        return {}
+    grid = calibration_axis(dataset, lo, hi)
+    return {
+        "Requested range (cm⁻¹)": f"{lo:g}–{hi:g}",
+        "Working min (cm⁻¹)": float(grid[-1]),
+        "Working max (cm⁻¹)": float(grid[0]),
+        "Working points": len(grid),
+        "Working grid": "Descending",
+        "Working step (cm⁻¹)": float((grid[0] - grid[-1]) / (len(grid) - 1)),
+        "Lower limit file": dataset.scan_names[int(np.argmax([a.min() for a in axes]))],
+        "Upper limit file": dataset.scan_names[int(np.argmin([a.max() for a in axes]))],
+    }
+
+
 def _general_a_dataset_config(dataset, cfg, sg_windows, ks_sg_window, ks_sg_polyorder):
     cfg = dict(cfg, sg_windows=sg_windows or [])
     validate_training_options(cfg)
@@ -417,6 +450,7 @@ def _general_a_dataset_config(dataset, cfg, sg_windows, ks_sg_window, ks_sg_poly
         cfg["_scan_names"] = dataset.scan_names
     if dataset.raw_spectra:
         cfg["_raw_spectra"] = dataset.raw_spectra
+        cfg["_working_axis"] = calibration_axis(dataset, cfg["wn_min"], cfg["wn_max"])
     cfg["ks_axis_mode"] = dataset.ks_axis_mode or dataset.opus_axis_mode
     return split_design_config(cfg, dataset.wavenumbers)
 
@@ -711,8 +745,7 @@ def preflight_validation_methods(
     if transform not in ("boxcox", "yeojohnson"):
         apply_transform(values, transform)
     if dataset.raw_spectra:
-        # Same coarsest calibration spacing used by common_calibration_axis.
-        spacing = max(abs(a[-1] - a[0]) / (len(a) - 1) for _, a in dataset.raw_spectra)
+        spacing = float(np.median(np.abs(np.diff(calibration_axis(dataset, wn_min, wn_max)))))
     else:
         spacing = float(np.median(np.abs(np.diff(dataset.wavenumbers))))
     records = []
@@ -864,6 +897,7 @@ def preflight_validation_methods(
                         else "No"
                     ),
                     "Outer splits": len(splits),
+                    **grid_summary(dataset, wn_min, wn_max),
                     "Final grid spacing (cm⁻¹)": spacing,
                     "SG spans on final grid (cm⁻¹)": window_spans(cfg, spacing),
                     "Details": split_info.get(

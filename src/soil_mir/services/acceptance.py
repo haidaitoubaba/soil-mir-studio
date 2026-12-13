@@ -12,7 +12,7 @@ from soil_mir.io.reference import (
 )
 from soil_mir.reporting import write_json
 from soil_mir.services.calibration import (
-    load_calibration_dataset,
+    grid_summary, load_calibration_dataset,
 )
 
 
@@ -109,6 +109,7 @@ def run_data_acceptance(
                 "Missing group samples": (
                     dataset.missing_group_samples
                 ),
+                **grid_summary(dataset, wn_min, wn_max),
                 "Raw coverage min": (
                     dataset.raw_wavenumber_min
                 ),

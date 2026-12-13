@@ -1,8 +1,9 @@
 # 3. Prepare Your Spectra and Reference Workbook
 
-Spectral QC, Cleanup, Modeling and Predict all accept the same file formats. A file that QC can read
-can still be unsuitable for a model: Modeling and Predict also need evenly spaced points that cover
-the model's wavenumber range, and a matching reference workbook.
+Spectral QC, Cleanup, Modeling and Predict accept the same file formats. Modeling needs a
+reference workbook. Predict needs one only for external validation. For optimized models, each
+scan must be evenly spaced and cover the [required inputs](07-predict.md#73-spectral-compatibility).
+Different instruments can have different point spacing.
 
 ## 3.1 Supported Spectra
 
@@ -23,10 +24,18 @@ Rules for every format:
   lowest below 100 is refused, and the highest must lie between 2500 and 8000), so confirm the units
   in your instrument export. A spectrum cropped to, say, 600–1800 cm⁻¹ is refused by this check.
 - Only files directly inside the folder are read; subfolders are ignored, and so are hidden files.
-- Keep one kind of spectra per folder where you can. A folder can mix formats; check in Spectral QC's
-  **Grouping preview** how they were assigned to
-  [settings](#33-samples-replicates-wells-and-settings).
 - PerkinElmer `.sp` files must hold absorbance in cm⁻¹, as exported by Spectrum Two.
+
+**Using two instruments.** To train a mixed model, put the Bruker OPUS and PerkinElmer `.sp`
+files in one folder. In **Modeling → Data**, select that folder and a workbook listing the
+scans to include. Give each scan its own row and exact file name. Use the same `Sample` and
+reference value for all scans of one physical soil. Keep all scans of any independent test
+soil out of training, including scans from the other instrument.
+
+Check instrument assignments in **Spectral QC → Grouping preview**. A frozen QC selection
+contains one setting. To train on more than one, use the folder and a workbook listing only
+reviewed scans. Leave the frozen selection blank. For prediction with an existing model,
+only the new scans are needed. No CSV conversion is required.
 
 ## 3.2 Spectra Table Layouts
 

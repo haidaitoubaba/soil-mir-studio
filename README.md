@@ -234,7 +234,12 @@ The independent Kennard–Stone derivative representation
 defaults to the existing 11-point, quadratic settings. An old run can reuse its legacy
 array-length grid for KS sampling while the new calibration uses native declared points.
 
-Derivatives and zero-order SG smoothing are computed on the full working grid before the
+Fresh calibrations first retain measured points inside the requested bounds (default
+600–4000 cm⁻¹). The shared descending working grid uses the Bruker reference for mixed
+OPUS and .sp inputs. The coarsest reference wins within an instrument. Review the effective
+endpoints, spacing and limiting scans in the data check or training preflight. The same
+grid is used across validation folds. A narrower range can change model selection.
+Derivatives and zero-order SG smoothing are computed on this bounded grid before the
 candidate regions are selected. SNV operates on the joined channels.
 Straight-line subtraction and MSC use individual contiguous regions. The model records its grid,
 MSC reference, fitted coefficients, response transform, rank and calibration membership. Normal
@@ -252,9 +257,28 @@ cross-validation. If every selected recipe uses unfiltered intensities, each rec
 searched once regardless of the saved smoothing windows.
 
 Results includes the candidate table, rank curves, calibration roster and saved versus
-recommended rank. Existing joblib models use their saved prediction path. A new model requires
-new spectra to cover its recorded grid. Modeling → Data also accepts paired OPUS .q2/.q2v files
-and an optional historical .q2o for controlled replay.
+recommended rank. Modeling → Data also accepts paired OPUS .q2/.q2v files and an optional
+historical .q2o for controlled replay.
+
+### Using a saved Bruker model with PerkinElmer scans
+
+In **Predict → Model**, select the original joblib model. Under **Input and run**, choose the
+folder of native .sp files. Leave crop bounds blank initially. Choose **Check only** and
+review **Spectral coverage details** before **Run prediction**. No training data is needed.
+An external validation workbook is optional and must match the input filenames.
+
+For optimized models, the check includes each selected region and its smoothing or derivative
+neighbors. Different sampling intervals can require quadratic interpolation. Missing unused
+endpoints no longer block prediction. Missing required points, internal grid irregularities
+or incompatible inputs stop the batch. Check the file details and remove a restrictive crop
+or supply a scan with sufficient coverage. Optimized prediction does not extrapolate.
+The exported workbook includes file-level decisions in **Spectral Coverage**.
+
+Existing optimized models preserve their original preprocessing order. Earlier conventional
+PLS models retain their original grid checks and extrapolation controls. New bounded models
+store the grid policy and must be opened in a build that supports it. Start a fresh run
+instead of combining earlier optimization checkpoints with bounded-grid results. Compatibility
+indicates that the calculation can run. Evaluate transfer accuracy on independent soils.
 
 After saving a manual refit in **Modeling → Results → Overview**, select the saved rank and use
 **Use this refit in Predict**. Predict verifies the model file and displays the active path and

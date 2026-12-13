@@ -72,6 +72,11 @@ def validate_release_inputs(additional_required=()) -> str:
             f"The User Manual describes v{manual_version} but this is v{pyproject_version}. "
             "Update the 'Software v…' line in docs/user-manual/README.md and the chapters."
         )
+    start = (user_manual.SOURCE / "01-start-here.md").read_text(encoding="utf-8")
+    for name in ("mac.tar.gz", "windows.zip"):
+        expected = f"soil-mir-studio-v{pyproject_version}-{name}"
+        if expected not in start:
+            raise RuntimeError(f"Update the User Manual download example to {expected}.")
     user_manual.Manual().build()
     return pyproject_version
 
@@ -85,6 +90,8 @@ def iter_release_files(additional_entries=()) -> list[Path]:
             continue
         for path in sorted(entry.rglob("*")):
             if not path.is_file():
+                continue
+            if any(part.endswith(".egg-info") for part in path.parts):
                 continue
             if "__pycache__" in path.parts or path.suffix in {".pyc", ".pyo"}:
                 continue

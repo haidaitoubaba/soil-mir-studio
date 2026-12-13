@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from soil_mir.general_a_settings import ALGORITHM_VERSION
+from soil_mir.model_grid import GRID_VERSION
 from soil_mir.io.opus import OPUS_NATIVE
 
 from soil_mir.methods import (
@@ -124,6 +125,7 @@ def execute_validation_run(
         input_fingerprints = _input_fingerprints(datasets)
         folders = property_folders(properties)
         run_identity = {
+            "grid_version": GRID_VERSION,
             "algorithm_version": ALGORITHM_VERSION, "input_fingerprints": input_fingerprints,
             "properties": properties, "methods": methods, "analysis_settings": settings,
             "reference_ranges": reference_ranges,

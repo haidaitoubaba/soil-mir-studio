@@ -2,6 +2,12 @@
 
 Run these checks on the macOS package for the candidate being evaluated.
 
+## User Manual maintenance during development
+
+- [ ] Update the affected chapters with every change and review their screenshots.
+- [ ] Check the version and download names in Start Here. Rebuild the offline HTML.
+- [ ] Verify the affected Help destinations and compare the standalone HTML with both bundles.
+
 ## Automated release gate
 
 - [ ] The versions in `pyproject.toml` and `src/soil_mir/__init__.py` match the release version.

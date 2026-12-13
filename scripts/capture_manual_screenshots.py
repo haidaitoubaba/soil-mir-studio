@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
+import tempfile
 import socket
 import subprocess
 import time
@@ -21,8 +21,8 @@ from playwright.sync_api import Page, expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = ROOT / "docs" / "user-manual" / "images"
-DEMO_HOME = Path("/Users/Shared/demo")
-DATA = DEMO_HOME / "Documents" / "Example data"
+DEMO_HOME: Path
+DATA: Path
 VIEWPORT = {"width": 1280, "height": 860}
 TIMEOUT = 120_000
 
@@ -34,8 +34,6 @@ def free_port():
 
 
 def prepare_home():
-    if DEMO_HOME.exists():
-        shutil.rmtree(DEMO_HOME)
     (DEMO_HOME / "Documents").mkdir(parents=True)
     subprocess.run(
         [str(ROOT / ".venv" / "bin" / "python"),
@@ -160,6 +158,8 @@ def capture(page: Page, base):
     idle(page)
     shot(page, "modeling-train-check")
     click(page, "Check and train")
+    if page.get_by_role("button", name="Continue training", exact=True).count():
+        click(page, "Continue training")
     page.get_by_text("Overview", exact=True).first.wait_for(timeout=TIMEOUT * 3)
     idle(page)
     shot(page, "modeling-results")
@@ -188,6 +188,7 @@ def capture(page: Page, base):
     fill(page, "Prediction results directory", str(DATA / "Results"))
     click(page, "Check only")
     scroll_to(page, "Spectral compatibility")
+    page.get_by_text("Spectral coverage details", exact=True).first.click()
     shot(page, "predict-input")
     click(page, "Run prediction")
     page.get_by_text("Prediction complete.").wait_for(timeout=TIMEOUT)
@@ -202,6 +203,14 @@ def capture(page: Page, base):
 
 
 def main():
+    with tempfile.TemporaryDirectory(prefix="studio-manual-") as work:
+        capture_demo(Path(work) / "demo")
+
+
+def capture_demo(home):
+    global DEMO_HOME, DATA
+    DEMO_HOME = home
+    DATA = home / "Documents" / "Example data"
     IMAGES.mkdir(parents=True, exist_ok=True)
     prepare_home()
     port = free_port()
