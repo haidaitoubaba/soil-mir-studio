@@ -198,7 +198,11 @@ def test_loader_uses_shared_spectral_coverage(
 
     assert dataset.rows == 6
     assert dataset.X.shape[0] == 6
-    assert dataset.X.shape[1] == 31
+    # The 600 point would require interpolation from 599 on the second
+    # instrument. The new design grid excludes that out-of-range signal.
+    assert dataset.shared_spectral_points == 31
+    assert dataset.X.shape[1] == 30
+    np.testing.assert_allclose(dataset.wavenumbers, np.linspace(600, 4000, 32)[1:-1])
     assert dataset.wavenumbers.min() >= 600.0
     assert dataset.wavenumbers.max() < 4000.0
 

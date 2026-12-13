@@ -78,8 +78,9 @@ The line at the top of **Train** summarises the settings, for example
 *1st Derivative, 1st Deriv + SLS, 1st Deriv + SNV, 1st Deriv + MSC · 600–4000 cm⁻¹ · ranks 1–15*.
 Open **Change settings** to adjust them:
 
-- **Training spectral range (cm⁻¹)**: the range the region search works in (default 600–4000). The
-  selected regions are recorded with the model.
+- **Training spectral range (cm⁻¹)** sets the bounds for alignment, smoothing, derivatives
+  and region selection (default 600–4000). You can enter decimal limits. The original scans
+  stay intact.
 - **Exclude CO₂ region (2300–2400 cm⁻¹)**: the setting in a property's
   [metadata](03-prepare-your-data.md#34-the-reference-workbook) takes priority.
 - **Preprocessing methods to compare**: the four first-derivative methods are selected by default.
@@ -94,8 +95,19 @@ Open **Change settings** to adjust them:
 - **Reference-value filters (optional)**: a minimum and maximum for each property. Leave blank for no
   limit.
 
+**How the working grid is chosen.** For new calibrations, v0.8.3 first keeps the measured
+points inside the requested bounds. For mixed Bruker and PerkinElmer files, it uses the
+Bruker spacing. Within one instrument, it uses the coarsest grid. Only reference points
+covered by every scan are retained. For example, a request for 600–4000 cm⁻¹ may give
+600.28–3996.61 cm⁻¹. The app does not invent endpoints or use readings below 600 in this case.
+
+The app aligns the scans to that grid, then computes smoothing or derivatives before selecting
+regions. All validation folds and the final fit use the same working grid. When comparing
+separate runs, check the endpoints, spacing and point count in each run. Earlier models keep
+their saved preprocessing rules. A fresh fit can give different results near the boundaries.
+
 **What the optimization does.** For each candidate preprocessing, the app follows the OPUS QUANT2
-*General A* procedure: it starts with ten spectral intervals, chooses the rank from each candidate's
+*General A* procedure. It starts with ten spectral intervals, chooses the rank from each candidate's
 PRESS curve, and removes intervals while the validation error keeps improving. This happens inside
 every training set of the outer validation, and once more on all soils for the final model.
 
@@ -116,7 +128,10 @@ A profile saves your Validation and Train settings under a name, so you can reus
 
 - **Check only** runs the preflight checks and stops: are there enough soils and groups for each
   method, do the spectra cover the range, are any samples excluded? **Check details** lists the
-  result for each property and method.
+  result for each property and method. Scroll across the table to compare the requested
+  range with the working minimum and maximum. Check `Working points` and `Working step (cm⁻¹)`.
+  Use `Lower limit file` and `Upper limit file` to locate the scans restricting coverage. If the range is narrower
+  than expected, review those files before continuing.
 - **Check and train** runs the same checks and starts training when they pass cleanly.
   - If a check fails, training is blocked. Read **Check details**, correct the data or settings and
     check again.

@@ -11,12 +11,14 @@ import pandas as pd
 from threadpoolctl import threadpool_limits
 
 from soil_mir.general_a_settings import ALGORITHM_VERSION
+from soil_mir.model_grid import (
+    GRID_VERSION, align, bounded, dependencies, intervals, predict_batch, working_axis,
+)
 from soil_mir.io.opus import OPUS_NATIVE
 from soil_mir.io.quant2 import companion_file, load_optimization
 from soil_mir.io.quant2_spectra import (
     Roster,
     acquisition_batches,
-    acquisition_matrix,
     common_calibration_axis,
     prepare_bases,
     uniform_axis,
@@ -167,6 +169,7 @@ def _cache_settings(cfg, axis, y, roster, search):
         ALGORITHM_VERSION,
         RECIPE_VERSION,
         "rank-summary-requested-width-v4",
+        GRID_VERSION,
         fold_fingerprint,
         roster,
         search,
@@ -246,12 +249,18 @@ def _bundle(predictor, method, regions, transform, lam, *, property_name, units)
     return bundle
 
 
-def _custom_regions(axis, request, excluded):
+def _custom_regions(axis, request, excluded, bounds=None):
     regions = []
     for interval in request:
         if len(interval) != 2 or not np.isfinite(interval).all():
             raise ValueError("Provide two finite endpoints per custom interval.")
         lo, hi = sorted(map(float, interval))
+        if bounds is not None:
+            if lo < bounds[0] or hi > bounds[1]:
+                raise ValueError("A requested region is outside the requested modeling range.")
+            # A decimal endpoint can lie between the last in-range and first
+            # out-of-range channels. Never reintroduce the latter for a fixed fit.
+            lo, hi = max(lo, axis[-1]), min(hi, axis[0])
         regions.append((hi, lo, 1, 1))
     regions.sort(reverse=True)
     spans = region_slices(axis, regions, outward=True)
@@ -279,7 +288,9 @@ def fit_general_a(X, y_original, groups, wavenumbers, cfg, group_labels):
         )
     validate_sample_ids(groups)
     if float(cfg.get("outlier_max_pct", 0)) != 0:
-        raise ValueError("The optimization requires a frozen calibration roster and outlier_max_pct=0.")
+        raise ValueError(
+            "The optimization requires a frozen calibration roster and outlier_max_pct=0."
+        )
     methods, windows, base_window, fixed_method = _methods_and_windows(cfg)
     maximum = _integer(cfg.get("max_rank", 15), "Maximum PLS rank", 50)
     transform = cfg.get("transform", "none").strip().lower() or "none"
@@ -299,6 +310,7 @@ def fit_general_a(X, y_original, groups, wavenumbers, cfg, group_labels):
     batches = acquisition_batches(raw)
     if sum(len(idx) for _, idx, _ in batches) != len(y):
         raise ValueError("The ordered acquisition list must match the calibration rows exactly.")
+    fingerprints = _fingerprints(batches)
     explicit_axis = cfg.get("_method_axis")
     axis = (
         uniform_axis(explicit_axis)
@@ -307,19 +319,30 @@ def fit_general_a(X, y_original, groups, wavenumbers, cfg, group_labels):
     )
     requested_low = float(cfg.get("wn_min", axis[-1]))
     requested_high = float(cfg.get("wn_max", axis[0]))
+    bounds = (requested_low, requested_high)
+    bounded_grid = explicit_axis is None and "wn_min" in cfg and "wn_max" in cfg
+    if bounded_grid:
+        axis = cfg.get("_working_axis")
+        if axis is None:
+            axis = working_axis([a for a, _, _ in batches], bounds)
+        original_batches = batches
+        batches = []
+        for source, idx, matrix in original_batches:
+            cut = bounded(source, bounds)
+            batches.append((axis, idx, align(matrix[:, cut], source[cut], axis)))
     high, low = search_bounds(axis, requested_high, requested_low)
     excluded = _exclusion(cfg)
     fixed_regions = (
         None
         if cfg.get("fixed_regions_cm1") is None
-        else _custom_regions(axis, cfg["fixed_regions_cm1"], excluded)
+        else _custom_regions(axis, cfg["fixed_regions_cm1"], excluded,
+                             bounds if bounded_grid else None)
     )
     ids, split_info = _fold_ids(groups, labels, cfg)
     roles = np.zeros(len(y), dtype=int)
     property_name = cfg.get("property_name", "Response")
     plan = validation_plan(reference, roles, ids, False, transform=transform, sample_ids=groups)
     limit = cfg.get("inner_thread_limit", 2)
-    fingerprints = _fingerprints(batches)
     candidate_cache = _cache_settings(
         cfg,
         axis,
@@ -577,6 +600,14 @@ def fit_general_a(X, y_original, groups, wavenumbers, cfg, group_labels):
         co2_exclude_min=excluded[0] if excluded else None,
         co2_exclude_max=excluded[1] if excluded else None,
     )
+    if bounded_grid:
+        saved = bundle["quant2_predictor"]
+        bundle.update(grid_version=GRID_VERSION, grid_bounds=bounds,
+                      required_intervals=intervals(axis, dependencies(saved)),
+                      grid_source="Shared measured grid inside requested bounds")
+        bundle["preprocessing"]["grid_rule"] = (
+            "Measured points within bounds, quadratic alignment, then working-grid SG"
+        )
     if bundle["model_role"] != "calibration_subset":
         # Keep the exact full-grid input to the selected recipe. An SG base may
         # have been prepared before cutting the acquisition to the method grid.
@@ -727,22 +758,11 @@ def fit_archived_bundle(
 
 def predict_method_scale(bundle, rows):
     """Predict ordered (values, axis) pairs using only state saved in the model bundle."""
-    predictor = bundle["quant2_predictor"]
     batches = acquisition_batches(rows)
-    rec = predictor.spectral_recipe
-    window = predictor.window if rec.uses_window else None
     predictions = np.empty(sum(len(idx) for _, idx, _ in batches))
     with threadpool_limits(limits=2, user_api="blas"):
         for source, indices, matrix in batches:
-            aligned, dx = acquisition_matrix(
-                matrix,
-                source,
-                predictor.axis,
-                window,
-                order=rec.order,
-                recipe_version=predictor.recipe_version,
-            )
-            predictions[indices] = predictor.predict_prepared(aligned, dx)
+            predictions[indices] = predict_batch(bundle, source, matrix)
     if not np.isfinite(predictions).all():
         raise ValueError("The optimization produced non-finite method-scale predictions.")
     return predictions

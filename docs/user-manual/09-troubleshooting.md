@@ -47,7 +47,10 @@
 | *Results could not be written to this folder* | Choose a results folder you can write to, outside your original spectra folder. |
 | *Choose an output folder outside the original spectra folder.* | Outputs are never written inside the folder that holds your spectra (for a single CSV or `.dpt` file, the folder containing it). A folder beside it, such as `study/Spectral_QC/` next to `study/spectra/`, is fine. |
 | *The QC selection could not be used* | Check that the frozen QC file was made from these spectra, that it was frozen, and that no scans were added, removed or changed since. Run QC and freeze again if they were. |
-| Prediction reports incomplete coverage | The new spectra do not cover the model's wavenumber range. Measure the full range, or use a model built on the range you have. See [7.3](07-predict.md#73-spectral-compatibility). |
+| Prediction reports incomplete coverage | Open **Spectral coverage details** and find the affected file. Remove cropping and click **Check only**. If necessary, rescan to cover the required intervals and derivative neighbors. See [7.3](07-predict.md#73-spectral-compatibility). |
+| My scan is shorter but the app says *All required inputs covered* | The missing endpoints do not contribute to this optimized model. You can predict without retraining. Use independent soils to evaluate transfer accuracy. |
+| Training reports a narrower working grid | In **Check details**, inspect the lower and upper limit files. Correct a wrong input or accept the shared range with **Continue training**. See [6.4](06-modeling.md#64-train-settings). |
+| A new fit differs from an older fit with the same settings | New fits apply range limits before smoothing and derivatives. Compare working grids, selected regions and rank. Use the original model to reproduce its predictions. |
 | *External validation requires a reference workbook and sheet.* | Choose the workbook and sheet, or switch to **Prediction only**. |
 | *Preview and confirm an available model before prediction.* | In **Predict → Model**, click **Preview selected model** and then **Use selected saved model**. |
 

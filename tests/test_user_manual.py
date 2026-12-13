@@ -134,6 +134,10 @@ def test_manual_facts_match_the_code():
     sheets = re.findall(r'sheet_name="([^"]+)"',
                         (ROOT / "src/soil_mir/services/prediction.py").read_text())
     assert sheets
+    for label in ("Working points", "Working step (cm⁻¹)", "Lower limit file", "Upper limit file"):
+        assert label in modeling and label in code_text(), f"Check the grid field {label}"
+    for label in ("Required intervals (cm⁻¹)", "Required coverage (%)", "Interpolation"):
+        assert label in predict and label in code_text(), f"Check the coverage field {label}"
     for sheet in sheets:
         assert f"*{sheet}*" in predict, f"07-predict.md: prediction workbook sheet {sheet}"
 

@@ -97,11 +97,15 @@ def test_user_bounds_enclose_both_ends_and_preserve_a_real_gap():
         "fixed_regions_cm1": [(125.4, 104.6), (100.1, 91.9)],
     }
     bundle, *_ = fit_calibration_model(x, 5 + x[:, 17], ids, axis, cfg, ids % 3)
-    assert bundle["general_a_trials"].iloc[0].Regions == ((126.0, 90.0, 1, 1),)
-    assert bundle["selected_regions_cm1"] == [(126.0, 104.0), (101.0, 91.0)]
+    # The archive helper still encloses endpoints, but fresh calibration now
+    # limits both search and fixed regions to the bounded working grid.
+    assert bundle["general_a_trials"].iloc[0].Regions == ((125.0, 91.0, 1, 1),)
+    assert bundle["selected_regions_cm1"] == [(125.0, 104.0), (101.0, 91.0)]
     assert bundle["requested_regions_cm1"] == [(125.4, 104.6), (100.1, 91.9)]
     assert bundle["requested_search_bounds_cm1"] == (125.4, 90.3)
-    selected = np.concatenate([axis[i : j + 1] for i, j in bundle["selected_channel_intervals"]])
+    working = bundle["wavenumbers"]
+    np.testing.assert_array_equal(working, axis[(axis >= 90.3) & (axis <= 125.4)])
+    selected = np.concatenate([working[i:j + 1] for i, j in bundle["selected_channel_intervals"]])
     assert not {102.0, 103.0}.intersection(selected) and len(selected) == len(np.unique(selected))
     with pytest.raises(ValueError, match="disjoint"):
         region_slices(axis, [(125.4, 104.6, 1, 1), (104.5, 91.9, 1, 1)], outward=True)

@@ -41,7 +41,7 @@ Then:
 
 1. Enter the **External spectra folder or CSV/.dpt file**. Any
    [supported format](03-prepare-your-data.md#31-supported-spectra) works, if its points are evenly
-   spaced and cover the model's range.
+   spaced and provide all the inputs required by the saved model.
 2. Enter the **Prediction results directory**. With a project open, the default is the project's
    `predictions` folder and workbooks go straight into it. If you choose another directory, the app
    creates a `predictions` folder inside it. **Results** shows where the workbook was saved.
@@ -49,19 +49,36 @@ Then:
 
 ## 7.3 Spectral Compatibility
 
-The new spectra must cover the wavenumbers the model was built on. **Spectral compatibility** reports
-the result, for example **Full coverage**, and **Spectral coverage details** lists each scan.
+**Using a Bruker model with PerkinElmer scans.** Load the original `.joblib` in **Model**.
+In **Input and run**, select the folder of new `.sp` scans. Leave cropping off and click
+**Check only**. Expand **Spectral coverage details**. You can use the original model without
+its training files when every scan supplies the required inputs.
 
-- Models built with the optimized (General A) procedure (v0.8.0 and later) need the new spectra to span the
-  model's whole spectral grid. The point spacing may differ; the app resamples it.
-- Older (legacy) models may extend the new spectra a little at the ends of the range, up to a limit
-  (10 cm⁻¹ by default). Above 0.25 cm⁻¹ the app asks you to tick **Confirm calculated endpoint
-  extrapolation** before predicting; check the effect on the predictions. Larger gaps are refused.
-- **Change settings → Crop input spectra** limits the new spectra to a range before they are aligned
-  to the model. Leave a bound blank to keep that end. At least two measured points must remain.
-  Click **Check only** again after cropping.
-- **Change settings → OPUS wavenumber axis** is **Match saved model**; leave it there. It uses the way
-  the model's own OPUS files were read. The other choices are for diagnosing old models only.
+| What you see | What to do |
+| --- | --- |
+| *Full coverage* | The measured range covers the saved grid. Click **Run prediction**. |
+| *All required inputs covered* | Only unused endpoints are missing. You can run the saved model directly. |
+| *Resampling to the saved grid is required* | The app aligns the scan automatically. This can accompany either successful result. |
+| *Insufficient measured coverage or invalid grid* | Check the file and missing interval in the details. Remove any restrictive crop and check again. If required points are still missing, supply a wider scan. The batch stops until the issue is resolved. |
+
+**Which points matter?** For optimized General A models, the check includes the selected
+regions and the neighboring points used by the saved smoothing or derivative window. A scan
+starting at 450 cm⁻¹ can work with an older model whose grid starts at 399 cm⁻¹ if the missing
+end is unused. Conversely, a scan starting at 600 may be too short for an older model whose
+first selected point is 600 if a derivative needs lower points. The app checks the saved
+recipe for each file. It does not extrapolate optimized models.
+
+**Change settings → Crop input spectra** restricts the measured input before the check.
+Keep at least three evenly spaced measured points for optimized models and enough points for
+the complete preprocessing window. Click **Check only** again after changing either bound.
+
+Older conventional PLS models retain their original coverage controls. In automatic mode the
+default maximum endpoint extrapolation is 10 cm⁻¹. Above 0.25 cm⁻¹, review the effect and tick
+**Confirm calculated endpoint extrapolation** to proceed. If **OPUS wavenumber axis** is shown,
+leave it at **Match saved model**.
+
+A successful check means the model can calculate a result. To assess accuracy on a new
+instrument, choose **External validation** and use independent soils with measured values.
 
 ## 7.4 Results
 
@@ -78,7 +95,9 @@ the result, for example **Full coverage**, and **Spectral coverage details** lis
 **Download prediction results Excel** saves the workbook (it is also saved automatically in the
 `predictions` folder), and **Download sample predictions CSV** saves the sample table. The workbook
 has the sheets *Replicate Predictions*, *Sample Predictions*, *Metrics*, *Model Info*, *Spectral
-Coverage* and *Wavenumber Grid*. **Open results folder** opens the folder.
+Coverage* and *Wavenumber Grid*. For optimized models, *Model Info* lists `Required intervals (cm⁻¹)`.
+*Spectral Coverage* shows the measured range, `Required coverage (%)`, `Interpolation` and
+the decision for each file. **Open results folder** opens the folder.
 
 If you change the inputs after a run, the old result stays visible with the note *Historical result —
 not a prediction for the current input settings* until you run the prediction again.
