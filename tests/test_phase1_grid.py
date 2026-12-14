@@ -108,3 +108,15 @@ def test_mixed_grid_uses_bruker_when_pe_is_coarser():
         np.testing.assert_array_equal(
             calibration_axis(dataset, 600., 4000.), np.arange(3999., 600., -1.)
         )
+
+
+@pytest.mark.parametrize("step", [0.5, 1.425828, 2.0])
+@pytest.mark.parametrize("end", ["lower", "upper"])
+def test_training_range_review_at_two_intervals(step, end):
+    from soil_mir.ui_modeling_train import needs_range_review
+
+    for count in (0, 1.39, 2, 2.001, 3):
+        offset = step * count
+        axis = np.arange(8001) * step
+        axis = 600 + offset + axis if end == "lower" else 4000 - offset - axis
+        assert needs_range_review(axis, 600, 4000) == (count > 2)

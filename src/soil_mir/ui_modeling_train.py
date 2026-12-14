@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import warnings
 from pathlib import Path
 
@@ -541,6 +542,14 @@ def _check_preflight(action):
         return payload, qc, signature, resume_dir
 
 
+def needs_range_review(axis, lo, hi):
+    """Allow two native sampling intervals at either end for this scan only."""
+    low, high = float(axis.min()), float(axis.max())
+    tolerance = 2 * (high - low) / (len(axis) - 1)
+    gap = max(low - lo, hi - high)
+    return gap > tolerance and not math.isclose(gap, tolerance, abs_tol=1e-12)
+
+
 def run_preflight(payload, qc, signature):
     state = st.session_state
     settings = payload["settings"]
@@ -575,7 +584,7 @@ def run_preflight(payload, qc, signature):
                         lo, hi = settings["wn_min"], settings["wn_max"]
                         low = max(a.min() for _, a in dataset.raw_spectra)
                         high = min(a.max() for _, a in dataset.raw_spectra)
-                        if low > lo or high < hi:
+                        if any(needs_range_review(a, lo, hi) for _, a in dataset.raw_spectra):
                             review.append(
                                 f"{sheet}: Requested {lo:g}–{hi:g} cm⁻¹. Measured overlap "
                                 f"{low:.4f}–{high:.4f} cm⁻¹. Review the narrower working "
