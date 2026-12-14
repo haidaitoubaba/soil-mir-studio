@@ -95,11 +95,21 @@ Open **Change settings** to adjust them:
 - **Reference-value filters (optional)**: a minimum and maximum for each property. Leave blank for no
   limit.
 
-**How the working grid is chosen.** For new calibrations, v0.8.3 first keeps the measured
+**How the working grid is chosen.** For new calibrations, v0.8.4 first keeps the measured
 points inside the requested bounds. For mixed Bruker and PerkinElmer files, it uses the
 Bruker spacing. Within one instrument, it uses the coarsest grid. Only reference points
 covered by every scan are retained. For example, a request for 600–4000 cm⁻¹ may give
 600.28–3996.61 cm⁻¹. The app does not invent endpoints or use readings below 600 in this case.
+
+**When to review a range.** Preflight checks both ends of each original scan. A shortfall
+of up to two sampling intervals at either end is accepted without a range warning. Each
+scan uses its own spacing, even in a mixed library. For example, at 1.426 cm⁻¹ per point,
+the allowance is 2.852 cm⁻¹. A scan ending at 3998.022 meets a request for 4000 within
+that allowance. A scan ending at 3997 does trigger a warning.
+
+The final working grid can be narrower after alignment. You can still inspect it in
+**Check details**. This allowance only affects the training prompt. It does not add points,
+change the fit or relax the channel requirements of a saved model in **Predict**.
 
 The app aligns the scans to that grid, then computes smoothing or derivatives before selecting
 regions. All validation folds and the final fit use the same working grid. When comparing
