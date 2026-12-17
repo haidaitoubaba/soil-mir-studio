@@ -10,6 +10,7 @@ projects, paths or research data from this computer appear in the pictures.
 from __future__ import annotations
 
 import os
+import sys
 import re
 import tempfile
 import socket
@@ -98,7 +99,29 @@ def scroll_to(page: Page, text):
     page.wait_for_timeout(600)
 
 
+def capture_fixed(page, base):
+    import shutil
+
+    parent = DATA / "Paired instruments"
+    for label in ["Instrument A", "Instrument B"]:
+        group = parent / label
+        shutil.copytree(DATA / "calibration_spectra", group / "Spectra")
+        shutil.copyfile(DATA / "calibration_reference.xlsx", group / "Reference.xlsx")
+    page.goto(f"{base}/Modeling")
+    idle(page)
+    click(page, "Train")
+    page.get_by_text("Fixed Model Comparison", exact=True).first.click()
+    idle(page)
+    fill(page, "Paired modeling folder", str(parent))
+    shot(page, "modeling-fixed")
+    click(page, "Run fixed LOSO")
+    page.get_by_text("Download comparison workbook", exact=True).first.wait_for(timeout=20000)
+
+
 def capture(page: Page, base):
+    if "--fixed" in sys.argv:
+        capture_fixed(page, base)
+        return
     page.goto(base)
     idle(page)
     page.get_by_text("New or open a project").click()

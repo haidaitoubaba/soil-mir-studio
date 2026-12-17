@@ -30,6 +30,10 @@ elif section == "Validation":
     if not active and state.get("rc6_data_applied_paths"):
         render_training_summary()
 elif section == "Train":
+    if not active and st.toggle("Fixed Model Comparison", key="use_fixed_loso"):
+        from soil_mir.ui_fixed_comparison import render_fixed
+        render_fixed()
+        st.stop()
     if output := state.get("soil_mir_output_dir"):
         show_output_directory(output, "Training results", *known_spectra_folders())
     if active:

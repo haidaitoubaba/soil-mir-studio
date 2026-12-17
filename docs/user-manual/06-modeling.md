@@ -95,7 +95,7 @@ Open **Change settings** to adjust them:
 - **Reference-value filters (optional)**: a minimum and maximum for each property. Leave blank for no
   limit.
 
-**How the working grid is chosen.** For new calibrations, v0.8.4 first keeps the measured
+**How the working grid is chosen.** For new calibrations, v0.8.5 first keeps the measured
 points inside the requested bounds. For mixed Bruker and PerkinElmer files, it uses the
 Bruker spacing. Within one instrument, it uses the coarsest grid. Only reference points
 covered by every scan are retained. For example, a request for 600–4000 cm⁻¹ may give
@@ -223,3 +223,37 @@ Predict with this model.
 
 Each run is saved in its own dated folder inside the results directory, for example
 `Results/20261211_230850_632015/`. See the [output file index](09-troubleshooting.md#96-output-file-index).
+
+## Fixed Model Comparison
+
+Go directly to **Modeling → Train** and switch on **Fixed Model Comparison**. This separate
+workflow compares instruments using the same physical soils. It ignores the ordinary Train
+settings, project QC decisions and optimization results. Prepare eligible rows before running.
+
+![Fixed comparison with two synthetic instruments](images/modeling-fixed.png)
+
+1. Choose the parent folder under **Paired modeling folder**. Give each instrument its own
+   subfolder with one reference workbook and a **Spectra** folder. Use distinct folder names.
+   Each Sample ID must represent one independent soil. Keep all replicates under that ID.
+2. Select matching property sheets. For each property the ID sets, measured values, units,
+   transform and effective CO₂ setting must match. Metadata overrides the CO₂ checkbox.
+3. Choose one preprocessing method and an odd quadratic SG window. Leave regions blank for
+   shared coverage or enter high and low bounds separated by a space, one band per line.
+   For example, enter 3700 2800 on one line and 1800 900 on the next. Each usable segment
+   must fit the window. Set both ranks equal for one rank or use 1 through 15 for a curve.
+4. Click **Run fixed LOSO**. Inspect the actual channels and rank limits under **Settings and
+   grid**. Use **Download comparison workbook** before leaving. This analysis saves no final
+   predictor or Run History entry.
+
+Each property uses the coarsest native grid clipped to shared measured support inside the
+bounds. Scans are aligned without extrapolation and averaged by soil before processing.
+The quadratic first derivative and straight-line subtraction operate separately on each
+retained segment. SNV uses the combined derivative channels. Absorbance skips smoothing.
+Each fold withholds one soil and fits centered PLS separately per instrument at every
+feasible rank. Transform parameters are learned within the training fold when required.
+The app applies the inverse transform before scoring. There is no automatic band or rank search.
+
+The workbook includes **Rank metrics**, **LOSO predictions**, **Settings**, **Grid** and
+**Scans**. RMSECV here measures soil-level leave-one-out error in original units. Bias and
+residuals use measured minus predicted. Compare only ranks present in every group. Selecting
+a rank after inspecting these curves requires separate validation for a performance claim.

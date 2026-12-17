@@ -43,7 +43,7 @@ and method, and any refits you saved. A refit shows that it was not validated ag
 
 - **Resume incomplete run** continues a run that was cancelled or interrupted. It loads the run's
   settings into **Modeling → Train**, where you start it again. To finish an interrupted
-  run from an earlier grid version, use the original app. For a new v0.8.4 calibration,
+  run from an earlier grid version, use the original app. For a new v0.8.5 calibration,
   start a fresh run. You can still open a saved model directly in **Predict**.
 - **Failed analyses** lists property and method combinations that could not be completed, with the
   reason.
