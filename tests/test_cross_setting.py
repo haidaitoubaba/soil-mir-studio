@@ -19,6 +19,18 @@ PAIRS = [(BRUKER, PE), (BRUKER, NOCO2), (PE, NOCO2)]
 CROSS_TABLES = {"Cross-setting summary", "Cross-setting QC", "Cross-setting mean diff"}
 
 
+def _golden_atol(column):
+    # Different vector math libraries round dot products differently. Near parallel
+    # spectra, arccos amplifies this in degrees, then division amplifies it again.
+    if column == "Cross ÷ replicate SAM":
+        return 3e-10
+    if column.endswith("SAM (degrees)"):
+        return 2e-11
+    if column == "Mean difference (preprocessed units)":
+        return 2e-17
+    return 0.0
+
+
 def _signal(axis, shift=0., noise=0.):
     return 1 + .3 * np.sin(axis / 150. + shift) + noise * np.cos(axis / 37.)
 
@@ -150,7 +162,7 @@ def test_bruker_perkinelmer_results_match_pr1k(batches, method):
             if expected[column].dtype.kind in "fi" or actual[column].dtype.kind == "f":
                 np.testing.assert_allclose(np.array(right, dtype=float),
                                            np.array(left, dtype=float),
-                                           rtol=1e-12, atol=0, equal_nan=True,
+                                           rtol=1e-12, atol=_golden_atol(column), equal_nan=True,
                                            err_msg=f"{new_name}: {column}")
             else:
                 assert right == left, (new_name, column)
@@ -169,7 +181,8 @@ def test_method_comparison_has_rows_per_pair(batches):
             assert first[column].tolist() == golden[column].tolist()
         elif column != "Preprocessing":
             np.testing.assert_allclose(first[column].astype(float), golden[column].astype(float),
-                                       rtol=1e-12, equal_nan=True, err_msg=column)
+                                       rtol=1e-12, atol=_golden_atol(column),
+                                       equal_nan=True, err_msg=column)
 
 
 def test_overlay_and_mean_difference_for_any_settings(batches):
